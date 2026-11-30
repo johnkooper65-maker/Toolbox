@@ -1,0 +1,530 @@
+"""Soundboard engine: the library of sounds (kept as 48 kHz stereo wav files) and the mixer that plays them.
+
+The mixer opens ONE output (for example a virtual cable that other programs use as a microphone), mixes every sound that
+is playing into it - and optionally the sound of a real microphone as well - and can send the sounds to a second output
+too, so you hear them yourself.  Talking to Windows is done through the same backend objects as the audio splitter
+(audio_engine.PawBackend); everything else works on any object with the same few methods, so it is tested without
+sound hardware."""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import wave
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+
+from toolbox_app.audio_engine import AudioError, Converter
+from toolbox_app.core import DATA_DIR, find_ffmpeg, yt_dlp, youtube_options
+
+RATE = 48000
+CHANNELS = 2
+CHUNK = 480                                   # frames per step: 10 ms
+MAX_SECONDS = 300                             # a sound is at most 5 minutes (the rest is cut off)
+MAX_LINK_SECONDS = 1800                       # a link longer than 30 minutes needs a start / end
+MAX_VOICES = 16
+MAX_NAME = 40
+NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
+AUDIO_TYPES = (("Sound files", "*.mp3 *.wav *.ogg *.m4a *.aac *.flac *.opus *.wma *.mp4 *.webm *.mkv"), ("All files", "*.*"))
+LIBRARY_FOLDER = DATA_DIR / "soundboard"
+
+
+# ================================================================ small helpers
+def parse_time(text):
+    """'83', '1:23', '1:23.5' or '' -> seconds (None for empty). Raises ValueError with a friendly message."""
+    text = (text or "").strip().replace(",", ".")
+    if not text:
+        return None
+    parts = text.split(":")
+    try:
+        if len(parts) > 3 or any(p.strip() == "" for p in parts):
+            raise ValueError
+        nums = [float(p) for p in parts]
+    except ValueError:
+        raise ValueError(f"\"{text}\" isn't a time. Use seconds (83) or minutes:seconds (1:23).") from None
+    if any(n < 0 for n in nums):
+        raise ValueError("A time can't be negative.")
+    secs = 0.0
+    for n in nums:
+        secs = secs * 60 + n
+    return secs
+
+
+def clean_name(text, fallback="Sound"):
+    name = re.sub(r"\s+", " ", str(text or "")).strip()
+    return (name or fallback)[:MAX_NAME].strip() or fallback
+
+
+def name_from_path(path):
+    return clean_name(Path(str(path)).stem.replace("_", " "))
+
+
+def looks_like_link(text):
+    return bool(re.match(r"\s*https?://\S+", text or "", re.I))
+
+
+def kind_color(sid):
+    """A steady colour per sound (so the grid isn't one flat colour, like on the sites that inspired it)."""
+    h = 0
+    for ch in str(sid):
+        h = (h * 31 + ord(ch)) & 0xFFFFFF
+    return PALETTE[h % len(PALETTE)]
+
+
+PALETTE = ["#e5484d", "#f76b15", "#e2a11b", "#30a46c", "#12a594", "#0091ff", "#3e63dd", "#8e4ec6", "#d6409f",
+           "#6e56cf", "#00a2c7", "#ab6400"]
+
+
+# ================================================================ making a wav out of anything ffmpeg can read
+def _is_mono(ffmpeg, src):
+    try:
+        r = subprocess.run([ffmpeg, "-nostdin", "-hide_banner", "-i", str(src)], capture_output=True,
+                           text=True, timeout=60, creationflags=NO_WINDOW)
+    except Exception:
+        return False
+    for line in (r.stderr or "").splitlines():
+        if "Audio:" in line:
+            return ", mono" in line or ", 1 channels" in line
+    return False
+
+
+def convert_to_wav(src, dst, start=None, end=None, max_seconds=MAX_SECONDS):
+    """Write `dst` as 48 kHz stereo 16 bit wav, optionally only from `start` to `end` seconds.
+    Returns (length in seconds, was it cut at the maximum).  Raises AudioError."""
+    ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise AudioError("ffmpeg wasn't found, so sounds can't be converted (rebuild with build.bat).")
+    if start is not None and end is not None and end <= start:
+        raise AudioError("The end time must be after the start time.")
+    length = None if end is None else end - (start or 0)
+    cut = length is None or length > max_seconds
+    cmd = [ffmpeg, "-nostdin", "-y", "-v", "error"]
+    if start:
+        cmd += ["-ss", f"{start:.3f}"]
+    cmd += ["-i", str(src), "-t", f"{min(length, max_seconds) if length else max_seconds:.3f}",
+            "-vn"]
+    if _is_mono(ffmpeg, src):
+        # ffmpeg's own mono -> stereo upmix is 3 dB quieter; copy the channel instead
+        cmd += ["-af", "pan=stereo|c0=c0|c1=c0"]
+    cmd += ["-ac", str(CHANNELS), "-ar", str(RATE), "-c:a", "pcm_s16le", str(dst)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise AudioError(f"The sound couldn't be converted: {e}") from None
+    if r.returncode != 0 or not Path(dst).exists():
+        tail = (r.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
+        raise AudioError(f"That doesn't look like a sound file ({tail[0][:120]}).")
+    seconds = wav_seconds(dst)
+    if seconds <= 0.01:
+        Path(dst).unlink(missing_ok=True)
+        raise AudioError("There is no sound in that file (or in the part you picked).")
+    return seconds, cut and seconds >= max_seconds - 0.5
+
+
+def wav_seconds(path):
+    try:
+        with wave.open(str(path), "rb") as w:
+            return w.getnframes() / float(w.getframerate() or RATE)
+    except (OSError, wave.Error, EOFError):
+        return 0.0
+
+
+def read_wav(path):
+    """int16 samples (frames, 2) of one of our wav files."""
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2:
+            raise AudioError("That sound file has an unexpected format.")
+        ch = w.getnchannels()
+        data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
+    data = data[: len(data) - len(data) % ch].reshape(-1, ch)
+    if ch == 1:
+        data = np.repeat(data, 2, axis=1)
+    elif ch > 2:
+        data = data[:, :2]
+    return data
+
+
+# ================================================================ sound from a link (YouTube, SoundCloud, a direct mp3 ...)
+def fetch_link(url, folder, start=None, end=None, progress=None, cancelled=None):
+    """Download the sound of one link into `folder`. Returns (path of the downloaded file, title).
+    Raises AudioError with a message that can be shown as it is."""
+    if yt_dlp is None:
+        raise AudioError("The downloader (yt-dlp) isn't available in this build.")
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def hook(d):
+        if cancelled and cancelled():
+            raise AudioError("Cancelled.")
+        if progress and d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            if total:
+                progress(min(99, int(d.get("downloaded_bytes", 0) * 100 / total)))
+    opts = {"format": "bestaudio/best", "outtmpl": str(folder / "%(id)s.%(ext)s"), "noplaylist": True, "quiet": True,
+            "no_warnings": True, "progress_hooks": [hook], **youtube_options()}
+    ffmpeg = find_ffmpeg()
+    if ffmpeg:
+        opts["ffmpeg_location"] = ffmpeg
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+            if info.get("entries"):
+                raise AudioError("That link is a playlist. Paste the link of one video or track instead.")
+            duration = info.get("duration")
+            if duration and duration > MAX_LINK_SECONDS and start is None and end is None:
+                raise AudioError(f"That is {int(duration // 60)} minutes long. Fill in a start and end time to "
+                                 "keep just the part you want.")
+            info = ydl.extract_info(url, download=True) or {}
+            path = Path(ydl.prepare_filename(info))
+    except AudioError:
+        raise
+    except Exception as e:  # noqa: BLE001 - yt-dlp raises its own error types
+        from toolbox_app.core import explain_youtube_error
+        text = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).strip()
+        raise AudioError(explain_youtube_error(text.splitlines()[-1] if text else "The download failed.")) from None
+    if not path.exists():
+        found = sorted(folder.glob(f"{info.get('id', '*')}.*"))
+        if not found:
+            raise AudioError("The download finished but the file wasn't found.")
+        path = found[0]
+    return path, str(info.get("title") or path.stem)
+
+
+# ================================================================ the library of sounds
+class Library:
+    """Your sounds: [{"id", "name", "file", "fav", "added", "seconds", "source"}] saved in library.json."""
+    CACHE_LIMIT = 400 * 1024 * 1024               # bytes of decoded sound kept in memory
+
+    def __init__(self, folder=None):
+        self.folder = Path(folder) if folder else LIBRARY_FOLDER
+        self.items = []
+        self._cache = {}                          # id -> int16 samples, oldest first
+        self._lock = threading.Lock()
+        self.load()
+
+    @property
+    def index_path(self):
+        return self.folder / "library.json"
+
+    def load(self):
+        try:
+            data = json.loads(self.index_path.read_text(encoding="utf-8"))
+            raw = data.get("sounds", []) if isinstance(data, dict) else []
+        except (OSError, ValueError):
+            raw = []
+        self.items = []
+        try:                                              # one directory listing instead of one lookup per sound
+            present = {e.name for e in os.scandir(self.folder) if e.is_file()}
+        except OSError:
+            present = set()
+        for it in raw:
+            name = str(it.get("file", "")) if isinstance(it, dict) else ""
+            if isinstance(it, dict) and it.get("id") and (
+                    name in present or (("/" in name or "\\" in name) and (self.folder / name).is_file())):
+                self.items.append({"id": str(it["id"]), "name": clean_name(it.get("name")), "file": str(it["file"]),
+                                   "fav": bool(it.get("fav")), "added": float(it.get("added", 0) or 0),
+                                   "seconds": float(it.get("seconds", 0) or 0), "source": str(it.get("source", ""))})
+
+    def save(self):
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            self.index_path.write_text(json.dumps({"sounds": self.items}, indent=1), encoding="utf-8")
+        except OSError:
+            pass
+
+    def get(self, sid):
+        return next((i for i in self.items if i["id"] == sid), None)
+
+    def new_wav_path(self):
+        """Where the next converted sound is written (the file isn't part of the library until add_wav)."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        return self.folder / f"new_{int(time.time() * 1000)}_{threading.get_ident() % 1000}.wav"
+
+    def add_wav(self, wav_path, name, source="", seconds=None):
+        sid = f"s{int(time.time() * 1000)}{len(self.items)}"
+        while self.get(sid):
+            sid += "x"
+        target = self.folder / f"{sid}.wav"
+        Path(wav_path).replace(target)
+        item = {"id": sid, "name": clean_name(name), "file": target.name, "fav": False, "added": time.time(),
+                "seconds": float(seconds if seconds is not None else wav_seconds(target)), "source": source}
+        self.items.append(item)
+        self.save()
+        return item
+
+    def rename(self, sid, name):
+        it = self.get(sid)
+        if it is not None:
+            it["name"] = clean_name(name, it["name"])
+            self.save()
+        return it
+
+    def set_fav(self, sid, fav):
+        it = self.get(sid)
+        if it is not None:
+            it["fav"] = bool(fav)
+            self.save()
+        return it
+
+    def delete(self, sid):
+        it = self.get(sid)
+        if it is None:
+            return False
+        self.items.remove(it)
+        with self._lock:
+            self._cache.pop(sid, None)
+        try:
+            (self.folder / it["file"]).unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.save()
+        return True
+
+    def samples(self, sid):
+        """The decoded sound (int16, frames x 2), kept in memory for the next time."""
+        with self._lock:
+            if sid in self._cache:
+                data = self._cache.pop(sid)
+                self._cache[sid] = data              # most recently used goes last
+                return data
+        it = self.get(sid)
+        if it is None:
+            raise AudioError("That sound isn't in the library any more.")
+        try:
+            data = read_wav(self.folder / it["file"])
+        except (OSError, wave.Error, EOFError) as e:
+            raise AudioError(f"The sound file couldn't be read: {e}") from None
+        with self._lock:
+            self._cache[sid] = data
+            while len(self._cache) > 1 and sum(d.nbytes for d in self._cache.values()) > self.CACHE_LIMIT:
+                self._cache.pop(next(iter(self._cache)))
+        return data
+
+    def visible(self, query="", fav_only=False):
+        """What the grid shows: favorites first, then the newest; a search keeps matches only (names that start
+        with the search first)."""
+        words = [w for w in query.lower().split() if w]
+        items = [i for i in self.items if (i["fav"] or not fav_only)
+                 and all(w in i["name"].lower() for w in words)]
+        first = " ".join(words)
+        items.sort(key=lambda i: (not i["fav"], not (first and i["name"].lower().startswith(first)), -i["added"]))
+        return items
+
+
+# ================================================================ the mixer
+class Voice:
+    def __init__(self, sid, data, gain=1.0):
+        self.sid, self.data, self.gain, self.pos = sid, data, gain, 0
+
+
+class Mixer:
+    """Plays sounds into `out`; with `mic` the sound of that microphone is mixed in; with `monitor` the sounds (not the
+    microphone) are also played there.  start() opens the devices, stop() closes them."""
+    PRIME_CHUNKS = 3
+
+    def __init__(self, backend, out, mic=None, monitor=None, volume=1.0, mic_volume=1.0, buffer_ms=100):
+        self.backend, self.out, self.mic, self.monitor = backend, out, mic, monitor
+        self.volume, self.mic_volume = max(0.0, volume), max(0.0, mic_volume)
+        self.buffer_ms = buffer_ms
+        self.error = ""
+        self.running = False
+        self.peak = 0.0
+        self.mic_processor = None             # the voice changer: a function (n, 2) frames -> (n, 2) frames for the microphone
+        self.monitor_voice = False            # also play the (changed) microphone on the monitor output
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._voices = []
+        self._out_h = self._mon_h = self._mic_h = None
+        self._thread = self._mon_thread = None
+        self._mic_buf = bytearray()
+        self._mic_primed = False
+        self._mon_q = deque(maxlen=max(4, buffer_ms // 10))
+        self._mon_event = threading.Event()
+        self._out_conv = self._mon_conv = self._mic_conv = None
+
+    # ---- opening / closing
+    def start(self):
+        b = self.backend
+        self._out_conv = Converter(CHANNELS, RATE, self.out.channels, self.out.rate)
+        try:
+            self._out_h = b.open_playback(self.out, CHUNK)
+        except Exception as e:  # noqa: BLE001
+            raise AudioError(f"Couldn't open \"{self.out.name}\" to play on: {e}") from None
+        if self.monitor is not None:
+            self._mon_conv = Converter(CHANNELS, RATE, self.monitor.channels, self.monitor.rate)
+            try:
+                self._mon_h = b.open_playback(self.monitor, CHUNK)
+            except Exception as e:  # noqa: BLE001
+                self._close_handles()
+                raise AudioError(f"Couldn't open \"{self.monitor.name}\" to play on: {e}") from None
+        if self.mic is not None:
+            self._mic_conv = Converter(self.mic.channels, self.mic.rate, CHANNELS, RATE)
+            try:
+                self._mic_h = b.open_capture(self.mic, self._on_mic, CHUNK)
+            except Exception as e:  # noqa: BLE001
+                self._close_handles()
+                raise AudioError(f"Couldn't listen to the microphone \"{self.mic.name}\": {e}") from None
+        self.running = True
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        if self._mon_h is not None:
+            self._mon_thread = threading.Thread(target=self._run_monitor, daemon=True)
+            self._mon_thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._mon_event.set()
+        self.running = False
+        for t in (self._thread, self._mon_thread):
+            if t is not None and t is not threading.current_thread():
+                t.join(timeout=2)
+        self._close_handles()
+        with self._lock:
+            self._voices.clear()
+
+    def _close_handles(self):
+        for h in (self._mic_h, self._out_h, self._mon_h):
+            if h is not None:
+                try:
+                    h.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        self._mic_h = self._out_h = self._mon_h = None
+
+    # ---- controls (any thread)
+    def play(self, sid, samples, gain=1.0):
+        """Start a sound; if it is already playing it starts again from the beginning."""
+        with self._lock:
+            self._voices = [v for v in self._voices if v.sid != sid]
+            self._voices.append(Voice(sid, samples, gain))
+            while len(self._voices) > MAX_VOICES:
+                self._voices.pop(0)
+
+    def stop_sound(self, sid):
+        with self._lock:
+            self._voices = [v for v in self._voices if v.sid != sid]
+
+    def stop_all(self):
+        with self._lock:
+            self._voices.clear()
+
+    def playing_ids(self):
+        with self._lock:
+            return {v.sid for v in self._voices}
+
+    def set_volume(self, v):
+        self.volume = max(0.0, float(v))
+
+    def set_mic_volume(self, v):
+        self.mic_volume = max(0.0, float(v))
+
+    # ---- the microphone side
+    def _on_mic(self, data):
+        if self._stop.is_set():
+            return
+        try:
+            out = self._mic_conv.convert(bytes(data))
+        except Exception:  # noqa: BLE001
+            return
+        with self._lock:
+            self._mic_buf += out
+            limit = int(self.buffer_ms / 1000.0 * RATE) * CHANNELS * 2
+            if len(self._mic_buf) > limit:                 # falling behind: drop the oldest so the delay stays small
+                del self._mic_buf[: len(self._mic_buf) - limit]
+
+    def _take_mic(self):
+        need = CHUNK * CHANNELS * 2
+        with self._lock:
+            if not self._mic_primed:
+                if len(self._mic_buf) >= need * self.PRIME_CHUNKS:
+                    self._mic_primed = True
+                else:
+                    return None
+            if len(self._mic_buf) < need:
+                self._mic_primed = False
+                return None
+            chunk = bytes(self._mic_buf[:need])
+            del self._mic_buf[:need]
+        frames = np.frombuffer(chunk, dtype=np.int16).reshape(-1, CHANNELS).astype(np.float32)
+        proc = self.mic_processor
+        if proc is not None:
+            try:
+                frames = proc(frames)
+            except Exception:  # noqa: BLE001 - a broken effect must never silence the microphone: pass it through
+                self.mic_processor = None
+        return frames
+
+    # ---- the loop
+    def _mix_sounds(self):
+        acc = np.zeros((CHUNK, CHANNELS), dtype=np.float32)
+        with self._lock:
+            alive = []
+            for v in self._voices:
+                n = min(CHUNK, len(v.data) - v.pos)
+                if n > 0:
+                    acc[:n] += v.data[v.pos:v.pos + n].astype(np.float32) * v.gain
+                    v.pos += n
+                if v.pos < len(v.data):
+                    alive.append(v)
+            self._voices = alive
+        return acc * self.volume
+
+    @staticmethod
+    def _to_bytes(x):
+        return np.clip(np.rint(x), -32768, 32767).astype(np.int16).tobytes()
+
+    def _run(self):
+        chunk_s = CHUNK / float(RATE)
+        due = time.perf_counter()
+        try:
+            while not self._stop.is_set():
+                sounds = self._mix_sounds()
+                mix = sounds
+                heard = sounds
+                if self.mic is not None:
+                    mic = self._take_mic()
+                    if mic is not None:
+                        mix = sounds + mic * self.mic_volume
+                        if self.monitor_voice:
+                            heard = mix
+                data = self._to_bytes(mix)
+                self.peak = max(float(np.max(np.abs(mix))) / 32768.0, self.peak * 0.85) if mix.any() else self.peak * 0.85
+                out = self._out_conv.convert(data)
+                if out:
+                    self._out_h.write(out)
+                if self._mon_h is not None:
+                    self._mon_q.append(self._to_bytes(heard))
+                    self._mon_event.set()
+                due += chunk_s                       # never run faster than real time, even if write() returns at once
+                now = time.perf_counter()
+                if due - now > 0.02:
+                    self._stop.wait(due - now - 0.01)
+                elif now - due > 0.25:
+                    due = now
+        except Exception as e:  # noqa: BLE001 - e.g. the device was unplugged
+            if not self._stop.is_set():
+                self.error = f"The sound stopped: {e}"
+        finally:
+            self.running = False
+
+    def _run_monitor(self):
+        try:
+            while not self._stop.is_set():
+                if not self._mon_q:
+                    self._mon_event.wait(0.1)
+                    self._mon_event.clear()
+                    continue
+                try:
+                    data = self._mon_q.popleft()
+                except IndexError:
+                    continue
+                out = self._mon_conv.convert(data)
+                if out:
+                    self._mon_h.write(out)
+        except Exception as e:  # noqa: BLE001
+            if not self._stop.is_set() and not self.error:
+                self.error = f"The second output stopped: {e}"

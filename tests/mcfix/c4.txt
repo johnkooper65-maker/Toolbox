@@ -1,0 +1,3 @@
+[12:00:00] [Render thread/INFO]: Setting user: Steve
+[12:00:05] [Render thread/ERROR]: Mixin apply failed sodium.mixins.json:core.MixinFoo -> net.minecraft.client.Foo from mod sodium
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: bad

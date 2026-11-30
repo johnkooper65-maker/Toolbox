@@ -1,0 +1,25 @@
+V31: Command palette (Ctrl+K), job queue everywhere, smarter Workflows, OCR, Paint animation and sprite sheets, installer for all users
+NEW
+- Command palette: press Ctrl+K anywhere to jump to any tool, tab, setting, recent file or running job from one box.
+- Job queue everywhere: file-server and SFTP transfers, MP3 indexing and the video contact sheet now run through the Jobs window too. Jobs can be scheduled ("Start at 03:00").
+- Workflows can now use the converter, compressor, upscaler, contact sheet and Decryptor, and can start from a watched folder or the Scheduler (for example: new video in Downloads, compress it, move it).
+- OCR: a new tab in the PDF editor reads text from pictures and PDFs, and can grab text from an area of the screen. QR codes and barcodes found in a picture opened in Paint, the text editors or the gallery show their contents.
+- Paint: new Sprite sheet tab (cut sheets into frames, preview, export with an atlas) and a new Animation tab (New frame opens a Paint tab with the last frame as a 50% guide, preview, layers such as background and foreground).
+- Silly: Typing test, Pong and a Minesweeper with a size and bomb count you choose.
+- 3D viewer: smooth WASD flying (it keeps the same speed on slow computers), the up/down mouse drag is inverted, and CAD files can be opened.
+- Videos and songs: click a time to jump to it (all video and MP3 players).
+- File servers: the QR code can open the Toolbox app straight from the shared link (on your own network).
+- Soundboard and Voice changer are main tabs again, and the Voice changer has a picture grid of preset voices and your own saved ones, with favorites, rename and your own picture.
+- Slideshow creator: the video contact sheet is now a tab in it instead of a separate tool.
+- Steam random picker: an option to open the game right away once it is picked.
+- Settings: a window bar colour (Windows 11). It turns gold once every achievement is earned.
+- The tray icon stays available while Toolbox is open but not in front.
+- The tray video downloader now works with any video that is playing, in any browser.
+- Installer and uninstaller: translated, use your Windows language by default, and can install for all users of the PC.
+- Toolbox starts in your Windows language when it is one of the supported ones, otherwise English.
+CHANGED
+- File viewers and editors (pictures, video and music, text, archives, 3D, databases, SQL, hex) each have their own taskbar icon and group by kind, so they no longer pile into one button.
+- The database and SQL windows use the dark theme instead of a white table, and SQL scripts exported from MySQL run (commands SQLite does not use are skipped with a note).
+- An app left running in the background to finish a job closes itself when it is done, if "keep running in the background" is off.
+- Workspace viewer: double-clicking to open a tool works again, and Ctrl+T does the same.
+- The text editors scroll sideways for long lines and scripts.

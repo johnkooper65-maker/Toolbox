@@ -1,0 +1,500 @@
+"""The list of tools shown in the menu.
+
+TO ADD A NEW TOOL
+  1. Create toolbox_app/tools/my_tool.py with a class that extends BaseTool
+     (copy any file in that folder as a starting point).
+  2. Import it below and add one entry to TOOLS.
+
+Entry fields:
+  name   - full name (window title and the title in the hover card)
+  short  - label under the icon                 (you can rename it from the menu later)
+  desc   - the text shown when you hover over the icon
+  cls    - the tool's class
+  icon   - a symbol name (download, music, tag, slides, person, cube, mouse, keyboard, convert, mail, monitor, upscale, sftp, pdf, paint, gif, audio, soundboard, bell, gamepad, headphones, dice, coin, shield, ascii, gauge, link, tree, nodes, workflow, lock,
+           magnifier, camera, qr, smiley, calendar), a path to your own image,
+           or leave it out for a tile with the first letter  (you can change it from the menu later)
+  colors - optional (top, bottom) gradient colors of the icon tile
+  adult  - optional True: an 18+ tool. It is hidden when "Show 18+ tools" is switched off in Settings.
+  secret - optional: the name of a setting; the tool only shows (menu, search, palette) once that setting is on. A code typed
+           in the admin password prompt switches it on.
+  id     - optional; the key your renames/pictures/favorites/order are saved under (defaults to `name`).
+           When you rename a tool, put its OLD name here so nobody loses their customization.
+"""
+from toolbox_app.tools.asciiart import AsciiArtTool
+from toolbox_app.tools.audiosplit import AudioSplitTool
+from toolbox_app.tools.autoinput import AutoClickerTool, AutoKeyTool
+from toolbox_app.tools.converter import ConverterTool
+from toolbox_app.tools.cyoc import CyocTool
+from toolbox_app.tools.decryptor import DecryptorTool
+from toolbox_app.tools.dicetool import DiceTool
+from toolbox_app.tools.displaymanager import DisplayManagerTool
+from toolbox_app.tools.discord import DiscordTool
+from toolbox_app.tools.emutool import EmuTool
+from toolbox_app.tools.malwarechecker import MalwareCheckerTool
+from toolbox_app.tools.minecraft import MinecraftTool
+from toolbox_app.tools.mp3player import Mp3PlayerTool
+from toolbox_app.tools.r34 import R34Tool
+from toolbox_app.tools.reminders_tool import RemindersTool
+from toolbox_app.tools.regexplorer import RegistryExplorerTool
+from toolbox_app.tools.rpgm_editor import RpgmEditorTool
+from toolbox_app.tools.nettools import NetworkTool
+from toolbox_app.tools.explorertools import ExplorerTools
+from toolbox_app.tools.scheduler import SchedulerTool
+from toolbox_app.tools.silly import SillyTool
+from toolbox_app.tools.webcamtool import WebcamTool
+from toolbox_app.tools.workflow import WorkflowTool
+from toolbox_app.tools.qrscanner import QrScannerTool
+from toolbox_app.tools.paint import PaintTool
+from toolbox_app.tools.gifcreator import GifCreatorTool
+from toolbox_app.tools.pdfeditor import PdfEditorTool
+from toolbox_app.tools.bookreader import BookReaderTool
+from toolbox_app.tools.sftp import SftpTool
+from toolbox_app.tools.slideshow import SlideshowTool
+from toolbox_app.tools.soundboard import SoundboardTool
+from toolbox_app.tools.speedtest import SpeedTestTool
+from toolbox_app.tools.steam import SteamWishlistTool
+from toolbox_app.tools.tempmail import TempMailTool
+from toolbox_app.tools.urlshortener import UrlShortenerTool
+from toolbox_app.tools.videotrim import VideoTrimTool
+from toolbox_app.tools.upscaler import UpscalerTool
+from toolbox_app.tools.youtube import YouTubeTool
+
+TOOLS = [
+    {"name": "18+ Scraper", "short": "18+ Scraper", "id": "R34 Extractor", "cls": R34Tool, "adult": True,
+     "desc": "Search and download adult images & videos from several sites: Rule 34 by tags, plus Xvideos, "
+             "Pornhub, XHamster and other video sites",
+     "icon": "download", "colors": ("#ff7eb3", "#e0245e")},
+    {"name": "YT to MP3/4", "short": "YT to MP3/4", "id": "YouTube Converter", "cls": YouTubeTool,
+     "desc": "Convert YouTube or SoundCloud links to MP3 or MP4, optionally just a section of the video",
+     "icon": "music", "colors": ("#ffb347", "#d6336c")},
+    {"name": "Steam VS Keys", "short": "Steam VS Keys", "id": "Steam Wishlist Prices", "cls": SteamWishlistTool,
+     "desc": "Compare your Steam wishlist prices with the lowest key prices",
+     "icon": "tag", "colors": ("#56ccf2", "#2f6fdb")},
+    {"name": "Slideshow creator", "short": "Slideshow creator", "id": "Slideshow Maker",
+     "cls": SlideshowTool,
+     "desc": "Turn a folder or selection of images into an MP4 slideshow, with optional music",
+     "icon": "slides", "colors": ("#43e97b", "#0f9b8e")},
+    {"name": "Discord scraper", "short": "Discord scraper", "id": "Discord Profile Images", "cls": DiscordTool,
+     "desc": "Download a user's profile picture and/or banner from their ID",
+     "icon": "person", "colors": ("#9aa7ff", "#5b4bd6")},
+    {"name": "Minecraft tools", "short": "Minecraft tools", "id": "Minecraft Tools", "cls": MinecraftTool,
+     "desc": "Look up a server (players, version, mods), download a player's skin, "
+             "convert Nether/Overworld coordinates and turn pictures into map arts",
+     "icon": "cube", "colors": ("#7ed957", "#2f7d32")},
+    {"name": "Auto Clicker", "short": "Auto Clicker", "cls": AutoClickerTool,
+     "desc": "Click the mouse automatically at an interval you set, or record a series of clicks and replay it, "
+             "started and stopped with a hotkey",
+     "icon": "mouse", "colors": ("#ff8a65", "#d84315")},
+    {"name": "Auto Key Presser", "short": "Key Presser", "cls": AutoKeyTool,
+     "desc": "Press (or hold) a key automatically at an interval you set, started and stopped with a hotkey",
+     "icon": "keyboard", "colors": ("#4dd0e1", "#00838f")},
+    {"name": "File Converter", "short": "Converter", "cls": ConverterTool,
+     "desc": "Convert documents (PDF, Word, text), pictures, spreadsheets, audio and video "
+             "into other formats",
+     "icon": "convert", "colors": ("#8e9eff", "#4a3fb5")},
+    {"name": "Temp Mail", "short": "Temp Mail", "cls": TempMailTool,
+     "desc": "Get a throwaway e-mail address with a live inbox - handy for sign-ups and verification codes",
+     "icon": "mail", "colors": ("#ffd166", "#ef7d00")},
+    {"name": "AI Upscaler", "short": "AI Upscaler", "cls": UpscalerTool,
+     "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, "
+             "single pictures or whole folders",
+     "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1")},
+    {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": SftpTool,
+     "keywords": "sftp ftp server share",
+     "desc": "Connect to a server over SFTP and move files between it and your computer, like FileZilla - "
+             "browse both sides, upload and download files and whole folders - or share a folder with your phone "
+             "and other computers on your network with a temporary file server",
+     "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66")},
+    {"name": "File editors", "short": "File editors", "id": "PDF Editor", "cls": PdfEditorTool,
+     "keywords": "pdf word docx doc txt text notepad",
+     "desc": "Open a PDF, a Word file or a text file and change it: PDFs get notes, drawings, pictures and "
+             "signatures, forms and page tools; Word files a Word-like editor; text files the Toolbox text editor. "
+             "Because fuck Adobe",
+     "icon": "pdf", "colors": ("#ff8a80", "#c62828")},
+    {"name": "Book reader", "short": "Book reader", "cls": BookReaderTool,
+     "desc": "Read EPUB books like a real book: an open book on a desk with two pages, a page that turns when you "
+             "click or scroll, paper, sepia and night looks, contents, bookmarks and search. It remembers where you "
+             "stopped in every book",
+     "icon": "book", "colors": ("#fcd34d", "#92400e")},
+    {"name": "CYOC reader", "short": "CYOC reader", "cls": CyocTool, "secret": "secret_cyoc",
+     "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once, the choices as buttons, a "
+             "way back, bookmarks, favorite chapters and a list that shows which chapters are fully read. Chapters from "
+             "CYOC, Writing.com and TextAdventures games can be added too",
+     "icon": "book", "colors": ("#6ee7b7", "#065f46")},
+    {"name": "Paint", "short": "Paint", "cls": PaintTool,
+     "desc": "Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. "
+             "Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files",
+     "icon": "paint", "colors": ("#d58cff", "#7b3fe4")},
+    {"name": "GIF creator", "short": "GIF creator", "cls": GifCreatorTool,
+     "desc": "Record part of your screen as a GIF: drag a box around the area, choose how long to record and a start "
+             "delay, then trim, speed up or shrink it and save it straight to your desktop",
+     "icon": "gif", "colors": ("#fda4af", "#e11d48")},
+    {"name": "Video trimmer", "short": "Video trimmer", "cls": VideoTrimTool,
+     "desc": "Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a "
+             "new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the "
+             "sound, or turn the piece into a GIF",
+     "icon": "trim", "colors": ("#7dd3fc", "#2563eb")},
+    {"name": "Audio splitter", "short": "Audio splitter", "cls": AudioSplitTool,
+     "desc": "Pick one sound output and have everything it plays come out of a second output too, "
+             "so two speakers or headphones play at the same time",
+     "icon": "audio", "colors": ("#5eead4", "#4f46e5")},
+    {"name": "Soundboard", "short": "Soundboard", "cls": SoundboardTool,
+     "desc": "A grid of sounds you play with one click, like myinstants. Add them from a YouTube or SoundCloud link or "
+             "an mp3, favorite and search them, and play them into any output - or into your microphone through a "
+             "virtual cable",
+     "icon": "soundboard", "colors": ("#fb923c", "#db2777")},
+    {"name": "Reminders", "short": "Reminders", "cls": RemindersTool,
+     "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
+             "open the link in your browser. Reminders you haven't read have a red dot",
+     "icon": "bell", "colors": ("#fde68a", "#f59e0b")},
+    {"name": "Game launcher", "short": "Game launcher", "id": "RPG Maker save editor", "cls": RpgmEditorTool,
+     "desc": "Keep your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) in one place and launch them, and edit "
+             "the saves of RPG Maker (MV/MZ) and Ren'Py games, or search a Wolf RPG save, like saveeditonline.com but "
+             "offline. Pick a game and its newest save opens",
+     "icon": "gamepad", "colors": ("#86efac", "#15803d")},
+    {"name": "MP3 Player", "short": "MP3 Player", "cls": Mp3PlayerTool,
+     "desc": "Add music folders or files and browse them with cover art, build your own albums, and play with "
+             "shuffle, repeat, skip and rewind",
+     "icon": "headphones", "colors": ("#fbbf24", "#7c3aed")},
+    {"name": "EmuTool", "short": "EmuTool", "cls": EmuTool,
+     "desc": "Add your emulators (Yuzu, Dolphin, VisualBoyAdvance, melonDS, Snes9x or any other) once, point "
+             "each at your games, and launch a game straight into its emulator from one hub",
+     "icon": "gamepad", "colors": ("#60a5fa", "#1e3a8a")},
+    {"name": "Dice & Coin", "short": "Dice & Coin", "cls": DiceTool,
+     "desc": "Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or "
+             "advantage) and flip a coin or several, with a history of every result",
+     "icon": "dice", "colors": ("#f0abfc", "#a21caf")},
+    {"name": "Malware Checker", "short": "Malware Checker", "cls": MalwareCheckerTool,
+     "desc": "Check files for trojans, viruses and other malware: scans with Windows Defender, can look the file up "
+             "on VirusTotal, and runs its own checks for disguised programs, hidden scripts, macros and ZIP tricks. "
+             "Anything it finds is moved to a locked quarantine where you can restore, delete or look for copies",
+     "icon": "shield", "colors": ("#34d399", "#047857")},
+    {"name": "ASCII Art Generator", "short": "ASCII Art", "cls": AsciiArtTool,
+     "desc": "Turn any picture into ASCII art: choose the width and the characters, add colour, then copy it or "
+             "save it as text, a web page or a picture",
+     "icon": "ascii", "colors": ("#94a3b8", "#334155")},
+    {"name": "Speed Test", "short": "Speed Test", "cls": SpeedTestTool,
+     "desc": "Measure your internet speed (ping, download and upload) with the speedtest.net servers, and keep a "
+             "history of your earlier results",
+     "icon": "gauge", "colors": ("#38bdf8", "#0369a1")},
+    {"name": "URL Shortener", "short": "URL Shortener", "cls": UrlShortenerTool,
+     "desc": "Make a short link from a long one, and choose how long it keeps working (an hour, a week, a number "
+             "of clicks or forever)",
+     "icon": "link", "colors": ("#f472b6", "#9d174d")},
+    {"name": "Decryptor", "short": "Decryptor", "cls": DecryptorTool, "keywords": "cipher caesar rot13 vigenere base64 hex morse unicode decode encode encrypt decrypt",
+     "desc": "Turn text into - and back out of - Caesar, ROT13, Vigen\u00e8re, Base64, hex, binary, Morse, Unicode escapes "
+             "and many more ciphers and encodings, or let Toolbox work out what a mystery text is",
+     "icon": "lock", "colors": ("#34d399", "#047857")},
+    {"name": "Display Manager", "short": "Display Manager", "cls": DisplayManagerTool,
+     "desc": "Change a screen's resolution and refresh rate, and keep favourites so you can jump between the "
+             "settings you use for different games with one click",
+     "icon": "monitor", "colors": ("#818cf8", "#3730a3")},
+    {"name": "Registry Explorer", "short": "Registry Explorer", "cls": RegistryExplorerTool,
+     "desc": "Browse the Windows registry with quick access to the places you use most, change values with undo "
+             "for every change, and switch common settings (like Bing in Start search) on and off in one click",
+     "icon": "tree", "colors": ("#fb923c", "#9a3412")},
+    {"name": "Network Tools", "short": "Network Tools", "cls": NetworkTool,
+     "desc": "See every active TCP/UDP connection and which program owns it, and find the devices on your local "
+             "network with their IP address, MAC address and name",
+     "icon": "nodes", "colors": ("#2dd4bf", "#115e59")},
+    {"name": "Explorer Tools", "short": "Explorer Tools", "cls": ExplorerTools,
+     "desc": "Find out which program is keeping a file from being deleted (and close it), search for files by name, "
+             "type, size, date and what is written inside them, lock files and folders with a password, and find "
+             "files that exist more than once, and sort your Downloads folder into Images, Videos, Documents and Archives "
+             "once the files have been scanned",
+     "icon": "folder", "colors": ("#60a5fa", "#1e40af")},
+    {"name": "Silly", "short": "Silly", "cls": SillyTool,
+     "desc": "A grid of little fun apps: a virtual fireplace, desktop snow, an earthquake simulator, random facts, a "
+             "magic 8 ball, a fidget spinner, a fake Windows update, random Wikipedia, a useless button and a "
+             "confetti cannon",
+     "icon": "smiley", "colors": ("#facc15", "#a16207")},
+    {"name": "Webcam Filters", "short": "Webcam Filters", "cls": WebcamTool,
+     "desc": "Your webcam with 30 fun effects (like the old QuickCam software), brightness / contrast / colour sliders "
+             "and a save-picture button. The camera stays off until you turn it on",
+     "icon": "camera", "colors": ("#38bdf8", "#075985")},
+    {"name": "Barcode & QR", "short": "Barcode & QR", "id": "Barcode & QR Scanner", "cls": QrScannerTool,
+     "desc": "Read QR codes and barcodes from a picture or live from your camera (which stays off until you turn it "
+             "on), with Wi-Fi codes and web links understood. Also makes QR codes and barcodes you can save as pictures",
+     "icon": "qr", "colors": ("#a3e635", "#3f6212")},
+    {"name": "Event Scheduler", "short": "Event Scheduler", "cls": SchedulerTool,
+     "desc": "See every scheduled task on this PC in one plain list, make a new one (run a program every day, "
+             "every week, when you sign in...), switch one off, run one now or delete it",
+     "icon": "calendar", "colors": ("#34d399", "#065f46")},
+    {"name": "Workflow", "short": "Workflow", "cls": WorkflowTool,
+     "desc": "Build your own chains of steps by dragging blocks onto a canvas and connecting them: pick files or watch a "
+             "folder, filter, scan, rename, convert, sort, zip, move, notify... Test with a dry run, then publish it so "
+             "it runs by itself",
+     "icon": "workflow", "colors": ("#fb7185", "#9f1239")},
+]
+
+
+# ---- "Show tabs as separate tools" (Settings > Content) ---------------------------------------------------
+# For every tool that has tabs: how each tab looks in the menu when the tabs are shown as tools of their own.
+# Fields are the same as in TOOLS; the tool's own id and the tab id make up the entry's id ("<tool id>::<tab id>"),
+# which is also what the kill switch uses to switch off one tab.
+# tools that became a tab of another tool: old id -> (the tool's id, the tab), so a desktop shortcut or tray entry still works
+MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet")}
+
+TAB_ENTRIES = {
+    "Slideshow Maker": {
+        "slideshow": {"name": "Slideshow creator", "short": "Slideshow creator", "icon": "slides", "colors": ("#fb7185", "#9f1239"),
+                      "desc": "Turn a folder or selection of images into an MP4 slideshow, with optional music"},
+        "contactsheet": {"name": "Video Contact Sheet", "short": "Contact Sheet", "icon": "slides", "colors": ("#fbbf24", "#b45309"),
+                         "desc": "Load a video and get one picture of screenshots from different moments, with the file's details "
+                                 "and a time label on each. Choose how many pictures, how they are spaced, how big they are "
+                                 "and how the labels look"},
+    },
+    "Dice & Coin": {
+        "dice": {"name": "Dice roller", "short": "Dice roller", "icon": "dice", "colors": ("#f0abfc", "#a21caf"),
+                 "desc": "Roll one die or a handful (d4 up to d100, or any number of sides), with a modifier "
+                         "or advantage, and keep a history of every roll"},
+        "coin": {"name": "Coin flipper", "short": "Coin flipper", "icon": "coin", "colors": ("#fde047", "#b45309"),
+                 "desc": "Flip one coin or several, with a running count of heads and tails"},
+    },
+    "PDF Editor": {
+        "pdf": {"name": "PDF editor", "short": "PDF editor", "icon": "pdf", "colors": ("#ff8a80", "#c62828"),
+                "desc": "Change the text of a PDF, add notes, drawings, pictures and signatures, fill in forms and "
+                        "rearrange, split or join pages"},
+        "word": {"name": "Word editor", "short": "Word editor", "icon": "book", "colors": ("#7aa7ff", "#1f4fb4"),
+                 "desc": "Open and edit Word documents (.doc and .docx) in a Word-like editor"},
+        "txt": {"name": "Text editor", "short": "Text editor", "icon": "tag", "colors": ("#fde68a", "#b45309"),
+                "desc": "The Toolbox text editor for .txt files and other plain text, with find and replace"},
+    },
+    "SFTP": {
+        "sftp": {"name": "SFTP", "short": "SFTP", "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66"),
+                 "desc": "Connect to a server over SFTP and move files between it and your computer, like FileZilla"},
+        "server": {"name": "Local file server", "short": "File server", "icon": "download",
+                   "colors": ("#5eead4", "#0f766e"),
+                   "desc": "Share a folder with phones and other computers on your network through a temporary web "
+                           "page, with a QR code, an expiry time and download/upload switches"},
+    },
+    "EmuTool": {
+        "games": {"name": "EmuTool", "short": "EmuTool", "icon": "gamepad", "colors": ("#60a5fa", "#1e3a8a"),
+                  "desc": "Your emulators and games as cover-art tiles, launched straight into the right emulator"},
+        "ra": {"name": "RetroAchievements", "short": "RetroAchievements", "icon": "gamepad",
+               "colors": ("#fbbf24", "#b45309"),
+               "desc": "Follow a RetroAchievements profile: points, rank, recently played games, latest achievements "
+                       "and what changed since you last looked"},
+    },
+    "Steam Wishlist Prices": {
+        "prices": {"name": "Steam wishlist prices", "short": "Wishlist prices", "icon": "tag",
+                   "colors": ("#56ccf2", "#2f6fdb"),
+                   "desc": "Compare your Steam wishlist prices with the lowest key prices"},
+        "pick": {"name": "Steam random pick", "short": "Random pick", "icon": "dice",
+                 "colors": ("#7dd3fc", "#1d4ed8"),
+                 "desc": "Can't decide what to play? Let Toolbox pick a game from your Steam games for you"},
+    },
+    "Minecraft Tools": {
+        "server": {"name": "Minecraft server info", "short": "MC server info", "icon": "cube",
+                   "colors": ("#7ed957", "#2f7d32"),
+                   "desc": "Look up a Minecraft server: players online, version and mods"},
+        "skin": {"name": "Minecraft skin downloader", "short": "MC skin", "icon": "person",
+                 "colors": ("#86efac", "#166534"), "desc": "Download a player's skin"},
+        "coords": {"name": "Nether coordinates", "short": "Nether coords", "icon": "cube",
+                   "colors": ("#fb923c", "#9a3412"), "desc": "Convert Overworld and Nether coordinates"},
+        "mapart": {"name": "Map art", "short": "Map art", "icon": "slides", "colors": ("#a3e635", "#3f6212"),
+                   "desc": "Turn pictures into Minecraft map arts"},
+        "crash": {"name": "Minecraft crash analyser", "short": "MC crash analyser", "icon": "bug",
+                  "colors": ("#f87171", "#991b1b"),
+                  "desc": "Add a crash report and latest.log and get a plain-language guess at what crashed the game"},
+    },
+    "AI Upscaler": {
+        "upscale": {"name": "AI upscale", "short": "AI upscale", "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1"),
+                    "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN), up to 4x, on your graphics card"},
+        "compress": {"name": "Lossless compress", "short": "Compress", "icon": "convert",
+                     "colors": ("#a78bfa", "#4c1d95"),
+                     "desc": "Make picture files smaller without losing any quality"},
+    },
+    "Network Tools": {
+        "connections": {"name": "Connection manager", "short": "Connections", "icon": "nodes",
+                        "colors": ("#2dd4bf", "#115e59"),
+                        "desc": "Every active TCP/UDP connection on this PC and the program that owns it"},
+        "devices": {"name": "Network device discovery", "short": "Network devices", "icon": "nodes",
+                    "colors": ("#5eead4", "#0f766e"),
+                    "desc": "Find the devices on your local network and show their IP address, MAC address and name"},
+    },
+    "Event Scheduler": {
+        "tasks": {"name": "Event Scheduler", "short": "Event Scheduler", "icon": "calendar", "colors": ("#34d399", "#065f46"),
+                  "desc": "See every scheduled task on this PC in one plain list, make a new one from a template or "
+                          "from scratch, switch one off, run one now or delete it"},
+        "history": {"name": "Task run history", "short": "Run history", "icon": "calendar", "colors": ("#6ee7b7", "#047857"),
+                    "desc": "When each scheduled task ran and how it went, with the failed runs marked"},
+    },
+    "RPG Maker save editor": {
+        "launcher": {"name": "Game launcher", "short": "Game launcher", "icon": "gamepad", "colors": ("#86efac", "#15803d"),
+                     "desc": "Your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) as cover tiles: launch "
+                             "them, favorite them, rename them and give them your own picture"},
+        "saves": {"name": "RPG Maker save editor", "short": "RPGM saves", "icon": "gamepad", "colors": ("#6ee7b7", "#047857"),
+                  "desc": "Open an RPG Maker MV or MZ save file and change gold, characters, items, switches and "
+                          "variables. Pick one of your games and its newest save opens"},
+        "renpy": {"name": "Ren'Py save editor", "short": "Ren'Py saves", "icon": "gamepad", "colors": ("#fda4af", "#be123c"),
+                  "desc": "Open a Ren'Py save and change the game's variables (money, points, names, flags) or anything "
+                          "else in the save. Pick one of your Ren'Py games and its newest save opens"},
+        "wolf": {"name": "Wolf RPG saves", "short": "Wolf RPG saves", "icon": "gamepad", "colors": ("#fcd34d", "#b45309"),
+                 "desc": "Find a number in a Wolf RPG save, compare two saves and change the value you found"},
+    },
+    "Malware Checker": {
+        "scan": {"name": "Malware Checker", "short": "Malware Checker", "icon": "shield", "colors": ("#34d399", "#065f46"),
+                 "desc": "Check files and folders for trojans, viruses and other malware"},
+        "quarantine": {"name": "Quarantine", "short": "Quarantine", "icon": "shield", "colors": ("#fb7185", "#9f1239"),
+                       "desc": "Files that were detected wait here, read-only and blocked from running, until you "
+                               "restore, delete or look for copies of them"},
+    },
+    "Explorer Tools": {
+        "unlocker": {"name": "File Unlocker", "short": "File Unlocker", "icon": "lock", "colors": ("#fbbf24", "#92400e"),
+                     "desc": "Find out which program is keeping a file or folder in use, and close it"},
+        "search": {"name": "Advanced Search", "short": "Advanced Search", "icon": "magnifier",
+                   "colors": ("#fcd34d", "#b45309"),
+                   "desc": "Search for files by name, type, size, date and the words written inside them"},
+        "encryptor": {"name": "File Encryptor", "short": "File Encryptor", "icon": "lock",
+                      "colors": ("#f59e0b", "#78350f"),
+                      "desc": "Lock a file or a whole folder with a password, and open it again later"},
+        "duplicates": {"name": "Duplicate Finder", "short": "Duplicates", "icon": "copies",
+                       "colors": ("#fde68a", "#b45309"),
+                       "desc": "Find files that are exactly the same, even with different names, and move the extra "
+                               "copies to the Recycle Bin"},
+        "sorter": {"name": "Downloads Sorter", "short": "Downloads Sorter", "icon": "folder",
+                   "colors": ("#93c5fd", "#1d4ed8"),
+                   "desc": "Scan every new download and move it into Images, Videos, Documents or Archives, and "
+                           "keep anything uncertain for you to review"},
+    },
+    "Registry Explorer": {
+        "browse": {"name": "Registry browser", "short": "Registry", "icon": "tree", "colors": ("#fb923c", "#9a3412"),
+                   "desc": "Browse the Windows registry with quick access to the places you use most, with undo for "
+                           "every change"},
+        "fixes": {"name": "Windows quick fixes", "short": "Quick fixes", "icon": "tree", "colors": ("#fdba74", "#c2410c"),
+                  "desc": "Switch common Windows settings on and off in one click, like turning off Bing in Start "
+                          "search or bringing back the classic right-click menu"},
+    },
+    "Auto Clicker": {
+        "clicker": {"name": "Auto Clicker", "short": "Auto Clicker", "icon": "mouse", "colors": ("#ff8a65", "#d84315"),
+                    "desc": "Click the mouse automatically at an interval you set, started and stopped with a hotkey"},
+        "recorder": {"name": "Click recorder", "short": "Click recorder", "icon": "mouse", "colors": ("#fb923c", "#9a3412"),
+                     "desc": "Record where you click and how long you wait, then replay it as many times as you like"},
+    },
+    "Auto Key Presser": {
+        "presser": {"name": "Auto Key Presser", "short": "Key Presser", "icon": "keyboard",
+                    "colors": ("#4dd0e1", "#00838f"),
+                    "desc": "Press (or hold) a key automatically at an interval you set, started and stopped with a hotkey"},
+        "macros": {"name": "Macros", "short": "Macros", "icon": "mouse", "colors": ("#22d3ee", "#0e7490"),
+                   "desc": "Record and replay your own sequences of key presses and mouse clicks"},
+    },
+}
+
+def _adult_tab_entries():
+    """The 18+ Scraper has a tab per site (they are listed in videosites.SITES), so they are made on the fly."""
+    from toolbox_app.tools.videosites import SITES
+    tabs = {"rule34": {"name": "Rule 34 scraper", "short": "Rule 34", "icon": "download",
+                       "colors": ("#ff7eb3", "#e0245e"),
+                       "desc": "Search and download images and videos from Rule 34 by tags"}}
+    for site in SITES:
+        tabs[site["id"]] = {"name": f"{site['tab']} downloader", "short": site["tab"], "icon": "download",
+                            "colors": ("#fb7185", "#9f1239"),
+                            "desc": f"Download videos from {site['name']} - paste links, one per line"}
+    return tabs
+
+
+def _tabs_of(entry):
+    eid = entry.get("id", entry["name"])
+    if eid == "R34 Extractor":
+        return _adult_tab_entries()
+    return TAB_ENTRIES.get(eid)
+
+
+# ---- what each tool remembers (Settings > Tools > "Clear saved settings") ---------------------------------
+# tool id -> the keys it saves in the settings file. Only the tool's OWN settings: your keys and tokens (Settings >
+# Your data), and things that are data rather than settings (your reminders, music library, game list, sounds),
+# are not in here, so clearing never costs you any of those.
+TOOL_SETTINGS = {
+    "R34 Extractor": ("r34_amount", "sites_dest", "sites_browser"),
+    "YouTube Converter": ("youtube_dest", "youtube_opts"),
+    "Steam Wishlist Prices": ("steam_id", "wishlist_region", "steampick"),
+    "Discord Profile Images": ("discord_dest",),
+    "Minecraft Tools": ("mc_server", "mc_skin_dest", "mapart_dir"),
+    "Auto Clicker": ("autoclicker", "clickrec"),
+    "Auto Key Presser": ("autokey", "macros"),
+    "File Converter": ("converter",),
+    "Temp Mail": ("tempmail", "tempmail_state"),
+    "AI Upscaler": ("upscaler", "compress"),
+    "SFTP": ("sftp", "sftp_server"),
+    "PDF Editor": ("pdfeditor",),
+    "Book reader": ("bookreader",),
+    "Paint": ("paint",),
+    "GIF creator": ("gifcreator",),
+    "Audio splitter": ("audiosplit",),
+    "Video trimmer": ("videotrim",),
+    "Soundboard": ("soundboard",),
+    "Reminders": ("reminders_ui",),
+    "RPG Maker save editor": ("rpgm_ui", "rpgm_launcher", "renpy_ui", "wolf_ui"),
+    "MP3 Player": ("mp3player",),
+    "EmuTool": ("emutool",),
+    "Malware Checker": ("malwarechecker",),
+    "ASCII Art Generator": ("asciiart",),
+    "Speed Test": ("speedtest",),
+    "URL Shortener": ("urlshortener",),
+    "Decryptor": ("decryptor",),
+    "Slideshow Maker": ("contactsheet",),
+    "Display Manager": ("displaymanager",),
+    "Registry Explorer": ("regexplorer",),
+    "Network Tools": ("nettools",),
+    "Explorer Tools": ("explorertools",),
+    "Silly": ("silly",),
+    "Webcam Filters": ("webcam",),
+    "Barcode & QR Scanner": ("qrscanner",),
+    "Event Scheduler": ("scheduler",),
+    "Workflow": (),
+}
+
+
+def _cyoc_library():
+    from toolbox_app import core, cyoc_engine
+    return cyoc_engine.Library(core.DATA_DIR / "cyoc")
+
+
+# Things a tool downloads and keeps on this computer that its "Erase" button (Settings > Tools) can empty, and that
+# "Clear settings" empties too. tool id -> (button text, how many items are saved, erase them all)
+TOOL_DATA = {
+    "CYOC reader": ("Erase saved chapters", lambda: _cyoc_library().saved_chapters(), lambda: _cyoc_library().erase_chapters()),
+}
+
+
+def saved_data(entry):
+    """(button text, count, erase) of the downloaded data a menu entry's tool keeps, or None."""
+    return TOOL_DATA.get(entry_parent(entry))
+
+
+def settings_keys(entry):
+    """The settings-file keys this menu entry's tool remembers (a tab of a tool counts as the tool)."""
+    return TOOL_SETTINGS.get(entry_parent(entry), ())
+
+
+def entry_parent(entry):
+    """The id of the tool this menu entry belongs to (its own id for a normal tool)."""
+    return entry.get("parent") or entry.get("id", entry["name"])
+
+
+def expand_tab_entries(entries):
+    """`entries` with every tool that has tabs replaced by one entry per tab (the order of the tabs is kept).
+    Tabs the tool no longer has are skipped, so a rename in a tool can't leave a dead tile behind."""
+    out = []
+    for entry in entries:
+        tabs = _tabs_of(entry)
+        known = {tid for tid, _label in getattr(entry["cls"], "TABS", [])}
+        if not tabs or len([t for t in tabs if t in known]) < 2:
+            out.append(entry)
+            continue
+        parent = entry.get("id", entry["name"])
+        for tab_id, info in tabs.items():
+            if tab_id not in known:
+                continue
+            item = {"name": info["name"], "short": info.get("short", info["name"]), "desc": info["desc"],
+                    "cls": entry["cls"], "icon": info.get("icon"), "id": f"{parent}::{tab_id}",
+                    "parent": parent, "tab": tab_id}
+            if info.get("colors"):
+                item["colors"] = info["colors"]
+            if entry.get("adult"):
+                item["adult"] = True
+            if entry.get("secret"):
+                item["secret"] = entry["secret"]
+            out.append(item)
+    return out

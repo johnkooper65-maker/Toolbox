@@ -1,0 +1,537 @@
+"""Three more little games for the Silly window: Minesweeper (any size, any number of mines), Pong and a typing test. The rules
+live in toolbox_app/games_engine.py; this file is what you see and press."""
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from toolbox_app import dpi
+from toolbox_app import games_engine as ge
+from toolbox_app.silly_base import App
+
+PONG_W, PONG_H = int(ge.Pong.W), int(ge.Pong.H)
+HELD_RELEASE_MS = 40                                  # X11 reports a key that repeats as release + press: wait before believing it
+
+
+class Held:
+    """The keys that are down right now (a key that is still repeating counts as down)."""
+
+    def __init__(self, app):
+        self.app = app
+        self.keys = {}
+
+    def press(self, key):
+        job = self.keys.get(key)
+        if job is not None:
+            self.app.tool.after_cancel(job)
+        self.keys[key] = None
+
+    def release(self, key):
+        if key in self.keys and self.keys[key] is None:
+            self.keys[key] = self.app.tool.after(HELD_RELEASE_MS, lambda: self.keys.pop(key, None))
+
+    def clear(self):
+        for job in self.keys.values():
+            if job is not None:
+                try:
+                    self.app.tool.after_cancel(job)
+                except tk.TclError:
+                    pass
+        self.keys.clear()
+
+    def axis(self, up_keys, down_keys):
+        up = any(k in self.keys for k in up_keys)
+        down = any(k in self.keys for k in down_keys)
+        return (1 if down else 0) - (1 if up else 0)
+
+
+# ============================================================================================ Minesweeper
+NUMBER_COLORS = {1: "#4c8dff", 2: "#3fb950", 3: "#f85149", 4: "#a371f7", 5: "#d29922", 6: "#39c5cf", 7: "#e6edf3", 8: "#8b949e"}
+CUSTOM = "Custom"
+
+
+class MinesApp(App):
+    def __init__(self, tool, parent):
+        super().__init__(tool, parent)
+        saved = tool.cfg.get("mines")
+        saved = saved if isinstance(saved, dict) else {}
+        self.best = saved.get("best") if isinstance(saved.get("best"), dict) else {}
+        preset = saved.get("preset")
+        self.preset = tk.StringVar(value=preset if preset in ge.PRESETS or preset == CUSTOM else "Beginner")
+        w, h, n = ge.PRESETS.get(self.preset.get(), (saved.get("w", 9), saved.get("h", 9), saved.get("n", 10)))
+        if self.preset.get() == CUSTOM:
+            try:
+                w, h, n = ge.clamp_config(saved.get("w", 9), saved.get("h", 9), saved.get("n", 10))
+            except (TypeError, ValueError):
+                w, h, n = ge.PRESETS["Beginner"]
+        self.vars = {"w": tk.IntVar(value=w), "h": tk.IntVar(value=h), "n": tk.IntVar(value=n)}
+        top = tk.Frame(self.frame)
+        top.pack(fill="x", pady=(8, 2))
+        tk.Label(top, text="Size").pack(side="left")
+        self.preset_box = ttk.Combobox(top, textvariable=self.preset, values=list(ge.PRESETS) + [CUSTOM], state="readonly", width=12)
+        self.preset_box.pack(side="left", padx=(4, 10))
+        self.preset_box.bind("<<ComboboxSelected>>", lambda e: self.preset_changed())
+        self.spins = {}
+        for key, label, lo, hi in (("w", "Width", ge.MIN_W, ge.MAX_W), ("h", "Height", ge.MIN_H, ge.MAX_H), ("n", "Mines", 1, ge.MAX_W * ge.MAX_H)):
+            tk.Label(top, text=label).pack(side="left")
+            sp = tk.Spinbox(top, from_=lo, to=hi, width=5, textvariable=self.vars[key], command=self.custom_edit)
+            sp.pack(side="left", padx=(4, 8))
+            sp.bind("<KeyRelease>", lambda e: self.custom_edit())
+            self.spins[key] = sp
+        tk.Button(top, text="New game", command=self.new_game).pack(side="left", padx=4)
+        info = tk.Frame(self.frame)
+        info.pack(fill="x", pady=2)
+        self.left_label = tk.Label(info, text="", font=("Segoe UI", 11, "bold"))
+        self.left_label.pack(side="left", padx=6)
+        self.time_label = tk.Label(info, text="", font=("Segoe UI", 11, "bold"))
+        self.time_label.pack(side="left", padx=12)
+        self.best_label = tk.Label(info, text="")
+        self.best_label.pack(side="right", padx=6)
+        self.canvas = tk.Canvas(self.frame, width=dpi.px(440), height=dpi.px(380), bg="#14171c", highlightthickness=0)
+        self.canvas.pack(fill="both", expand=True, pady=4)
+        self.status = tk.Label(self.frame, text="", font=("Segoe UI", 11))
+        self.status.pack()
+        tk.Label(self.frame, text="Click: open   Right-click: flag   Middle-click or double-click a number: open around it",
+                 fg="#888888").pack(pady=(0, 4))
+        c = self.canvas
+        c.bind("<Button-1>", lambda e: self.click(e, "open"))
+        c.bind("<Double-Button-1>", lambda e: self.click(e, "chord"))
+        c.bind("<Button-3>", lambda e: self.click(e, "flag"))
+        c.bind("<Button-2>", lambda e: self.click(e, "chord"))
+        c.bind("<Configure>", lambda e: self.later(60, self.draw_all))
+        self.board = None
+        self.started = None
+        self.elapsed = 0
+        self.tick_job = None
+        self.cell = 24
+        self.org = (0, 0)
+        self.new_game()
+
+    # ---- the setup
+    def preset_changed(self):
+        if self.preset.get() in ge.PRESETS:
+            w, h, n = ge.PRESETS[self.preset.get()]
+            self.vars["w"].set(w)
+            self.vars["h"].set(h)
+            self.vars["n"].set(n)
+        self.new_game()
+
+    def custom_edit(self):
+        if self.preset.get() != CUSTOM:
+            self.preset.set(CUSTOM)
+
+    def read_size(self):
+        try:
+            w, h, n = (int(self.vars[k].get()) for k in ("w", "h", "n"))
+        except (tk.TclError, ValueError):
+            w, h, n = ge.PRESETS["Beginner"]
+        w, h, n = ge.clamp_config(w, h, n)
+        for key, val in (("w", w), ("h", h), ("n", n)):
+            self.vars[key].set(val)
+        return w, h, n
+
+    def new_game(self):
+        w, h, n = self.read_size()
+        if self.preset.get() in ge.PRESETS and ge.PRESETS[self.preset.get()] != (w, h, n):
+            self.preset.set(CUSTOM)
+        self.board = ge.Board(w, h, n)
+        self.started = None
+        self.elapsed = 0
+        self.status.config(text="")
+        self.tool.cfg["mines"] = {"preset": self.preset.get(), "w": w, "h": h, "n": n, "best": self.best}
+        self.show_counts()
+        self.draw_all()
+
+    def show_counts(self):
+        b = self.board
+        self.left_label.config(text="Mines left: %d" % b.left)
+        self.time_label.config(text="Time: %d" % self.elapsed)
+        best = self.best.get(self.preset.get())
+        self.best_label.config(text=("Best: %d s" % best) if isinstance(best, int) else "")
+
+    # ---- playing
+    def cell_at(self, e):
+        x, y = int((e.x - self.org[0]) // self.cell), int((e.y - self.org[1]) // self.cell)
+        return (x, y) if self.board.inside(x, y) and e.x >= self.org[0] and e.y >= self.org[1] else None
+
+    def click(self, e, what):
+        pos = self.cell_at(e)
+        if pos is None or self.board.over:
+            return
+        b = self.board
+        was_placed = b.placed
+        if what == "open":
+            changed = b.reveal(*pos)
+        elif what == "chord":
+            changed = b.chord(*pos)
+        else:
+            changed = [pos] if b.toggle_flag(*pos) else []
+        if not was_placed and b.placed and self.started is None:
+            self.started = time.time()
+            self.tick_job = self.later(250, self.tick)
+        self.after_move(changed)
+
+    def after_move(self, changed):
+        b = self.board
+        for x, y in changed:
+            self.draw_cell(x, y)
+        if b.over:
+            self.finish()
+        self.show_counts()
+
+    def tick(self):
+        self.tick_job = None
+        if self.started is None or self.board.over or not self.ok():
+            return
+        self.elapsed = int(time.time() - self.started)
+        self.time_label.config(text="Time: %d" % self.elapsed)
+        self.tick_job = self.later(250, self.tick)
+
+    def finish(self):
+        b = self.board
+        if self.started is not None:
+            self.elapsed = max(1, int(round(time.time() - self.started)))
+        if b.won:
+            name = self.preset.get()
+            note = "You cleared the field in %d s." % self.elapsed
+            if name in ge.PRESETS and (not isinstance(self.best.get(name), int) or self.elapsed < self.best[name]):
+                self.best[name] = self.elapsed
+                note += " New best!"
+            self.status.config(text=note)
+        else:
+            self.status.config(text="Boom. Press New game to try again.")
+        self.tool.cfg["mines"] = {"preset": self.preset.get(), "w": b.w, "h": b.h, "n": b.mines, "best": self.best}
+
+    # ---- drawing
+    def draw_all(self):
+        if not self.ok() or self.board is None:
+            return
+        c = self.canvas
+        w, h = max(c.winfo_width(), 100), max(c.winfo_height(), 100)
+        b = self.board
+        self.cell = max(12, min((w - 8) // b.w, (h - 8) // b.h))
+        self.org = ((w - self.cell * b.w) // 2, (h - self.cell * b.h) // 2)
+        c.delete("all")
+        for y in range(b.h):
+            for x in range(b.w):
+                self.draw_cell(x, y)
+
+    def draw_cell(self, x, y):
+        b, c, s = self.board, self.canvas, self.cell
+        i = b.idx(x, y)
+        tag = "c%d" % i
+        c.delete(tag)
+        x0, y0 = self.org[0] + x * s, self.org[1] + y * s
+        state = b.state[i]
+        font = ("Segoe UI", max(8, int(s * 0.5)), "bold")
+        if state == ge.OPEN:
+            boom = b.boom == (x, y)
+            c.create_rectangle(x0, y0, x0 + s, y0 + s, fill="#a02020" if boom else "#2a2f38", outline="#1b1f26", tags=tag)
+            if b.mine[i]:
+                c.create_text(x0 + s / 2, y0 + s / 2, text="✹", fill="#ffd0d0" if boom else "#e6edf3", font=font, tags=tag)
+            elif b.count[i]:
+                c.create_text(x0 + s / 2, y0 + s / 2, text=str(b.count[i]), fill=NUMBER_COLORS.get(b.count[i], "#fff"), font=font, tags=tag)
+        else:
+            c.create_rectangle(x0, y0, x0 + s, y0 + s, fill="#5b6575", outline="#14171c", tags=tag)
+            c.create_line(x0 + 1, y0 + 1, x0 + s - 1, y0 + 1, fill="#8794a8", tags=tag)
+            c.create_line(x0 + 1, y0 + 1, x0 + 1, y0 + s - 1, fill="#8794a8", tags=tag)
+            if state == ge.FLAG:
+                wrong = b.lost and not b.mine[i]
+                c.create_text(x0 + s / 2, y0 + s / 2, text="✗" if wrong else "⚑", fill="#ff6b6b" if not wrong else "#ffd0d0", font=font, tags=tag)
+
+
+# ============================================================================================ Pong
+class PongApp(App):
+    FRAME = 16
+
+    def __init__(self, tool, parent):
+        super().__init__(tool, parent)
+        saved = tool.cfg.get("pong")
+        saved = saved if isinstance(saved, dict) else {}
+        mode = saved.get("mode")
+        self.mode = tk.StringVar(value=mode if mode in ("Vs computer", "Two players") else "Vs computer")
+        level = saved.get("level")
+        self.level = tk.StringVar(value=level if level in ge.LEVELS else "Medium")
+        top = tk.Frame(self.frame)
+        top.pack(fill="x", pady=(8, 2))
+        tk.Label(top, text="Mode").pack(side="left")
+        self.mode_box = ttk.Combobox(top, textvariable=self.mode, values=("Vs computer", "Two players"), state="readonly", width=12)
+        self.mode_box.pack(side="left", padx=(4, 10))
+        tk.Label(top, text="Level").pack(side="left")
+        self.level_box = ttk.Combobox(top, textvariable=self.level, values=list(ge.LEVELS), state="readonly", width=8)
+        self.level_box.pack(side="left", padx=(4, 10))
+        for box in (self.mode_box, self.level_box):
+            box.bind("<<ComboboxSelected>>", lambda e: self.options_changed())
+        self.go_btn = tk.Button(top, text="Start", width=8, command=self.toggle)
+        self.go_btn.pack(side="left", padx=4)
+        tk.Button(top, text="New match", command=self.new_match).pack(side="left", padx=4)
+        self.canvas = tk.Canvas(self.frame, width=dpi.px(PONG_W), height=dpi.px(PONG_H), bg="#000000", highlightthickness=0, takefocus=1)
+        self.canvas.pack(fill="both", expand=True, pady=6)
+        self.hint = tk.Label(self.frame, text="", fg="#888888")
+        self.hint.pack(pady=(0, 4))
+        c = self.canvas
+        c.bind("<KeyPress>", self.key_down)
+        c.bind("<KeyRelease>", self.key_up)
+        c.bind("<Button-1>", lambda e: (c.focus_set(), None)[1])
+        c.bind("<Motion>", self.mouse)
+        c.bind("<FocusOut>", lambda e: self.held.clear())
+        c.bind("<Configure>", lambda e: self.draw())
+        self.held = Held(self)
+        self.game = None
+        self.running_game = False
+        self.last = time.perf_counter()
+        self.loop_job = None
+        self.new_match()
+        c.focus_set()
+
+    # ---- setup
+    def options_changed(self):
+        self.tool.cfg["pong"] = {"mode": self.mode.get(), "level": self.level.get()}
+        self.level_box.config(state="readonly" if self.vs_computer() else "disabled")
+        self.new_match()
+
+    def vs_computer(self):
+        return self.mode.get() == "Vs computer"
+
+    def new_match(self):
+        self.game = ge.Pong(ai=self.level.get() if self.vs_computer() else None)
+        self.running_game = False
+        self.level_box.config(state="readonly" if self.vs_computer() else "disabled")
+        self.go_btn.config(text="Start")
+        self.hint.config(text=("W / S or the mouse: your paddle." if self.vs_computer() else "Left: W / S.   Right: Up / Down.")
+                         + "   Space: start / pause.   First to %d wins." % self.game.win_score)
+        self.draw()
+        self.canvas.focus_set()
+
+    def toggle(self):
+        if self.game.winner is not None:
+            return self.new_match_and_go()
+        self.running_game = not self.running_game
+        self.go_btn.config(text="Pause" if self.running_game else "Resume")
+        if self.running_game:
+            self.last = time.perf_counter()
+            if self.loop_job is None:
+                self.loop_job = self.later(self.FRAME, self.loop)
+        self.draw()
+        self.canvas.focus_set()
+
+    def new_match_and_go(self):
+        self.new_match()
+        self.toggle()
+
+    # ---- keys and mouse
+    def key_down(self, e):
+        k = (e.keysym or "").lower()
+        if k in ("space", "p", "return"):
+            self.toggle()
+        elif k in ("w", "s", "up", "down"):
+            self.held.press(k)
+        return "break"
+
+    def key_up(self, e):
+        self.held.release((e.keysym or "").lower())
+
+    def mouse(self, e):
+        if not self.vs_computer() or not self.running_game or self.game is None:
+            return
+        k = self.scale()
+        g = self.game
+        g.left = max(0.0, min(g.H - g.PADDLE_H, (e.y - self.offset()[1]) / k - g.PADDLE_H / 2))
+
+    def inputs(self):
+        if self.vs_computer():
+            return self.held.axis(("w", "up"), ("s", "down")), 0
+        return self.held.axis(("w",), ("s",)), self.held.axis(("up",), ("down",))
+
+    # ---- the loop
+    def loop(self):
+        self.loop_job = None
+        if not self.ok():
+            return
+        now = time.perf_counter()
+        dt, self.last = now - self.last, now
+        if self.running_game:
+            a, b = self.inputs()
+            self.game.step(dt, a, b)
+            self.draw()
+            if self.game.winner is not None:
+                self.running_game = False
+                self.go_btn.config(text="Play again")
+        if self.running_game:
+            self.loop_job = self.later(self.FRAME, self.loop)
+
+    # ---- drawing
+    def scale(self):
+        c = self.canvas
+        return max(0.2, min(max(c.winfo_width(), 50) / self.game.W, max(c.winfo_height(), 50) / self.game.H))
+
+    def offset(self):
+        c, k, g = self.canvas, self.scale(), self.game
+        return (max(c.winfo_width(), 50) - g.W * k) / 2, (max(c.winfo_height(), 50) - g.H * k) / 2
+
+    def draw(self):
+        if not self.ok() or self.game is None:
+            return
+        g, c, k = self.game, self.canvas, self.scale()
+        ox, oy = self.offset()
+        c.delete("all")
+        c.create_rectangle(ox, oy, ox + g.W * k, oy + g.H * k, outline="#333333")
+        for y in range(0, int(g.H), 24):
+            c.create_line(ox + g.W * k / 2, oy + y * k, ox + g.W * k / 2, oy + (y + 12) * k, fill="#444444")
+        for x, y in ((g.MARGIN, g.left), (g.W - g.MARGIN - g.PADDLE_W, g.right)):
+            c.create_rectangle(ox + x * k, oy + y * k, ox + (x + g.PADDLE_W) * k, oy + (y + g.PADDLE_H) * k, fill="#f0f0f0", outline="")
+        r = g.BALL
+        c.create_oval(ox + (g.x - r) * k, oy + (g.y - r) * k, ox + (g.x + r) * k, oy + (g.y + r) * k, fill="#f0f0f0", outline="")
+        big = ("Consolas", max(14, int(34 * k)), "bold")
+        c.create_text(ox + g.W * k * 0.4, oy + 36 * k, text=str(g.score[0]), fill="#cccccc", font=big)
+        c.create_text(ox + g.W * k * 0.6, oy + 36 * k, text=str(g.score[1]), fill="#cccccc", font=big)
+        msg = ""
+        if g.winner is not None:
+            who = ("You win!" if g.winner == 0 else "The computer wins.") if self.vs_computer() else ("Player %d wins!" % (g.winner + 1))
+            msg = who + "  Press Space to play again."
+        elif not self.running_game:
+            msg = "Press Space to start." if g.score == [0, 0] and g.hits == 0 else "Paused. Press Space."
+        if msg:
+            c.create_text(ox + g.W * k / 2, oy + g.H * k / 2 + 50 * k, text=msg, fill="#ffffff", font=("Segoe UI", max(10, int(14 * k)), "bold"))
+
+    def close(self):
+        self.held.clear()
+        self.running_game = False
+        super().close()
+
+
+# ============================================================================================ typing test
+class TypingApp(App):
+    def __init__(self, tool, parent):
+        super().__init__(tool, parent)
+        saved = tool.cfg.get("typing")
+        saved = saved if isinstance(saved, dict) else {}
+        self.best = saved.get("best") if isinstance(saved.get("best"), dict) else {}
+        secs = saved.get("seconds")
+        self.seconds = tk.StringVar(value="%d seconds" % (secs if secs in ge.DURATIONS else 60))
+        top = tk.Frame(self.frame)
+        top.pack(fill="x", pady=(8, 2))
+        tk.Label(top, text="Time").pack(side="left")
+        self.box = ttk.Combobox(top, textvariable=self.seconds, values=["%d seconds" % s for s in ge.DURATIONS], state="readonly", width=12)
+        self.box.pack(side="left", padx=(4, 10))
+        self.box.bind("<<ComboboxSelected>>", lambda e: self.restart())
+        tk.Button(top, text="Restart", command=self.restart).pack(side="left")
+        self.clock = tk.Label(top, text="", font=("Segoe UI", 14, "bold"))
+        self.clock.pack(side="right", padx=8)
+        self.live = tk.Label(top, text="", font=("Segoe UI", 11))
+        self.live.pack(side="right", padx=8)
+        self.text = tk.Text(self.frame, height=5, wrap="word", font=("Segoe UI", 16), relief="flat", padx=14, pady=10, cursor="arrow",
+                            takefocus=0)
+        self.text.pack(fill="x", pady=8)
+        self.text.tag_configure("current", background="#2f6fdb", foreground="#ffffff")
+        self.text.tag_configure("bad", background="#b3261e", foreground="#ffffff")
+        self.text.tag_configure("right", foreground="#3fb950")
+        self.text.tag_configure("wrong", foreground="#f85149", overstrike=True)
+        self.entry = tk.Entry(self.frame, font=("Segoe UI", 16), justify="center")
+        self.entry.pack(fill="x", padx=60, pady=4, ipady=6)
+        self.entry.bind("<space>", self.word_done)
+        self.entry.bind("<Return>", self.word_done)
+        self.entry.bind("<Escape>", lambda e: self.restart())
+        self.entry.bind("<KeyRelease>", self.typed)
+        self.entry.bind("<Key>", self.first_key, add="+")
+        self.result = tk.Label(self.frame, text="", font=("Segoe UI", 12), justify="center")
+        self.result.pack(pady=8)
+        tk.Label(self.frame, text="Type the highlighted word and press Space. The clock starts with your first key. Esc restarts.",
+                 fg="#888888").pack()
+        self.restart()
+
+    def length(self):
+        try:
+            return int(self.seconds.get().split()[0])
+        except (ValueError, IndexError):
+            return 60
+
+    def restart(self):
+        self.test = ge.TypingTest(self.length())
+        self.started = None
+        self.finished = False
+        self.starts = []
+        self.text.config(state="normal")
+        self.text.delete("1.0", "end")
+        pos = 0
+        for w in self.test.words:
+            self.text.insert("end", w + " ")
+            self.starts.append(pos)
+            pos += len(w) + 1
+        self.text.config(state="disabled")
+        self.entry.config(state="normal")
+        self.entry.delete(0, "end")
+        self.result.config(text="")
+        self.live.config(text="")
+        self.clock.config(text="%d" % self.test.seconds)
+        self.mark()
+        self.entry.focus_set()
+        self.tool.cfg["typing"] = {"seconds": self.test.seconds, "best": self.best}
+
+    def span(self, i):
+        w = self.test.words[i]
+        return "1.0+%dc" % self.starts[i], "1.0+%dc" % (self.starts[i] + len(w))
+
+    def mark(self, typed=""):
+        t = self.test
+        self.text.tag_remove("current", "1.0", "end")
+        self.text.tag_remove("bad", "1.0", "end")
+        if t.pos < len(t.words):
+            a, b = self.span(t.pos)
+            self.text.tag_add("bad" if typed and not t.current.startswith(typed) else "current", a, b)
+            self.text.see(a)
+
+    def first_key(self, e):
+        if self.started is None and not self.finished and len(e.char) == 1 and e.char.strip():
+            self.started = time.perf_counter()
+            self.later(100, self.tick)
+
+    def typed(self, _e=None):
+        if not self.finished:
+            self.mark(self.entry.get().strip())
+
+    def word_done(self, _e):
+        if self.finished:
+            return "break"
+        word = self.entry.get()
+        if self.started is None or not word.strip():
+            self.entry.delete(0, "end")
+            return "break"
+        i = self.test.pos
+        ok = self.test.submit(word)
+        if ok is not None:
+            a, b = self.span(i)
+            self.text.tag_add("right" if ok else "wrong", a, b)
+        self.entry.delete(0, "end")
+        self.mark()
+        return "break"
+
+    def tick(self):
+        if self.finished or self.started is None or not self.ok():
+            return
+        spent = time.perf_counter() - self.started
+        left = self.test.seconds - spent
+        if left <= 0:
+            return self.finish()
+        self.clock.config(text="%d" % int(left + 0.999))
+        self.live.config(text="%d WPM" % self.test.stats(spent)["wpm"] if spent >= 3 else "")
+        self.later(100, self.tick)
+
+    def finish(self):
+        self.finished = True
+        if self.entry.get().strip() and self.entry.get().strip() == self.test.current:     # the word being typed when time ran out counts if complete
+            self.test.submit(self.entry.get())
+        self.entry.config(state="disabled")
+        s = self.test.stats()
+        key = str(self.test.seconds)
+        old = self.best.get(key)
+        record = not isinstance(old, int) or s["wpm"] > old
+        if record:
+            self.best[key] = s["wpm"]
+        self.tool.cfg["typing"] = {"seconds": self.test.seconds, "best": self.best}
+        self.clock.config(text="0")
+        self.live.config(text="")
+        self.result.config(text="%d WPM\n%d words right, %d wrong - accuracy %d%%\n%s" % (
+            s["wpm"], s["right"], s["wrong"], s["accuracy"], "New personal best!" if record else "Your best for %d seconds: %d WPM" % (self.test.seconds, old)))
+
+
+APPS = {"typing": TypingApp, "pong": PongApp, "mines": MinesApp}

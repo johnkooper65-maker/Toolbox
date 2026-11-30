@@ -1,0 +1,45 @@
+"""Toolbox - start here:  py main.py   (or build Toolbox.exe with build.bat)"""
+import os
+import sys
+
+if len(sys.argv) >= 3 and sys.argv[1] == "--toolbox-elevated-registry":
+    # the windowless helper Toolbox starts when a registry change needs administrator permission
+    from toolbox_app.registry_engine import elevated_main
+    sys.exit(elevated_main(sys.argv[2]))
+
+if "--view" in sys.argv:
+    # the quick viewer (Toolbox is the default program for a picture / video / text file): no launcher behind it
+    from toolbox_app import viewer
+    _target = viewer.view_arg(sys.argv)
+    if _target and os.path.isfile(_target):
+        viewer.run(_target)
+        sys.exit(0)
+
+if "--compress" in sys.argv:
+    # right-click > Compress with Toolbox: packs the selected files into an archive, no launcher behind it
+    from toolbox_app import quickpack
+    _fmt, _target = quickpack.compress_arg(sys.argv)
+    if _fmt and _target:
+        sys.exit(quickpack.run(_fmt, _target))
+
+if "--workflow" in sys.argv:
+    # the Event Scheduler's "Run a workflow" task: runs one workflow and quits, no launcher behind it
+    from toolbox_app import workflow_cli
+    if workflow_cli.workflow_arg(sys.argv):
+        sys.exit(workflow_cli.main(sys.argv))
+
+if "--webview" in sys.argv:
+    # a page shown in its own window, which the story reader then moves into its frame (see toolbox_app/webembed.py)
+    from toolbox_app import webembed
+    sys.exit(webembed.run_view(sys.argv))
+
+if "--tool" in sys.argv:
+    # right-click > Toolbox > <tool> on many files: Explorer starts one Toolbox per file, the first one gathers the rest
+    from toolbox_app import toolfiles
+    if not toolfiles.prepare(sys.argv):
+        sys.exit(0)
+
+from toolbox_app.launcher import main
+
+if __name__ == "__main__":
+    main()

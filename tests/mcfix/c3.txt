@@ -1,0 +1,11 @@
+---- Minecraft Crash Report ----
+Time: 2026-11-20 18:12:44
+Description: Ticking entity
+
+java.lang.NullPointerException: Cannot invoke "x" because "y" is null
+	at com.cat.mod.Thing.tick(Thing.java:10) ~[cat-1.jar%23200!/:?] {re:mod:catmod}
+
+-- Entity being ticked --
+Details:
+	Entity Type: catmod:sneaky (com.cat.mod.Sneaky)
+	Entity's Exact location: 10.00, 64.00, -20.50

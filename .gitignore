@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+staging/
+*.spec
+tests/shots/
+tests/report.json

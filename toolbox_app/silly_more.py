@@ -1,0 +1,529 @@
+"""V30 additions for the Silly tool, as plain logic (no windows): more GIF sources (Giphy, Klipy, ducks, anime
+reactions), searching Xvideos / Pornhub by tags, Tic-tac-toe with four levels, the slot machine and the "hacker screen"
+text. The window code lives in tools/silly.py."""
+import random
+import re
+import urllib.parse
+
+from toolbox_app.silly_engine import SillyError
+
+# ================================================================ more GIF sources
+WAIFU_API = "https://api.waifu.pics/sfw/"
+WAIFU_CATEGORIES = ("dance", "hug", "pat", "cuddle", "cry", "smile", "wave", "wink", "blush", "happy", "smug", "bonk",
+                    "yeet", "bite", "slap", "kick", "poke", "nom", "highfive", "handhold", "lick", "glomp", "cringe",
+                    "kill", "awoo", "bully")
+DUCK_API = "https://random-d.uk/api/v2/random?type=gif"
+GIPHY_API = "https://api.giphy.com/v1/gifs/"
+KLIPY_API = "https://api.klipy.com/api/v1/"
+CUSTOMER_ID = "toolbox-silly"
+
+LABEL_ANIME = "Anime reactions (waifu.pics)"
+LABEL_DUCKS = "Random duck"
+LABEL_GIPHY = "Giphy (search)"
+LABEL_KLIPY = "Klipy (search)"
+EXTRA_SOURCES = (LABEL_ANIME, LABEL_DUCKS, LABEL_GIPHY, LABEL_KLIPY)
+SEARCH_SOURCES = (LABEL_GIPHY, LABEL_KLIPY)
+GIPHY_KEY_CFG = "giphy_key"
+KLIPY_KEY_CFG = "klipy_key"
+
+
+def true_random(has_giphy=False, has_klipy=False, rng=random):
+    """('cats'|'reaction'|'anime'|'duck'|'giphy'|'klipy', reaction name or None) for "True random": every source that can be
+    used has the same chance (Giphy and Klipy only when their key is saved)."""
+    kinds = ["cats", "reaction", "anime", "duck"] + (["giphy"] if has_giphy else []) + (["klipy"] if has_klipy else [])
+    kind = rng.choice(kinds)
+    return kind, None
+
+
+def waifu_url(name=None, rng=random):
+    name = name if name in WAIFU_CATEGORIES else rng.choice(WAIFU_CATEGORIES)
+    return WAIFU_API + name, name
+
+
+def parse_url_field(data):
+    """The 'url' of a {"url": ...} answer (waifu.pics, random-d.uk) or SillyError."""
+    try:
+        url = str(data["url"])
+    except (KeyError, TypeError):
+        raise SillyError("The GIF website sent something unexpected.") from None
+    if not url.lower().startswith("https://"):
+        raise SillyError("The GIF website sent something unexpected.")
+    return url
+
+
+def giphy_url(key, query="", offset=0, limit=25, rating="r"):
+    """(address) of a Giphy search, or - with no search words - of a random GIF."""
+    key = str(key or "").strip()
+    if not key:
+        raise SillyError("Giphy needs your own free API key (Settings > Your data).")
+    if not str(query).strip():
+        return GIPHY_API + "random?" + urllib.parse.urlencode({"api_key": key, "rating": rating})
+    return GIPHY_API + "search?" + urllib.parse.urlencode({"api_key": key, "q": str(query).strip()[:50], "limit": limit,
+                                                           "offset": max(0, min(4999, int(offset))), "rating": rating,
+                                                           "lang": "en"})
+
+
+def parse_giphy(data):
+    """[(gif address, title)] from a Giphy answer (a list for a search, a single GIF for the random endpoint)."""
+    try:
+        items = data["data"]
+        if isinstance(items, dict):
+            items = [items]
+        out = []
+        for it in items:
+            imgs = it.get("images") or {}
+            url = ""
+            for size in ("fixed_height", "downsized", "original"):
+                u = (imgs.get(size) or {}).get("url") or ""
+                if u:
+                    url = u
+                    break
+            url = url.split("?")[0] if "media" in url and ".gif" in url.split("?")[0] else url
+            if url.lower().startswith("https://"):
+                out.append((url, str(it.get("title") or "").strip()))
+        return out
+    except (KeyError, TypeError, AttributeError):
+        raise SillyError("Giphy sent something unexpected. Check your API key.") from None
+
+
+def giphy_total(data):
+    try:
+        return int(data["pagination"]["total_count"])
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def klipy_url(key, query="", page=1, per_page=24):
+    key = str(key or "").strip()
+    if not key:
+        raise SillyError("Klipy needs your own free API key (Settings > Your data).")
+    what = "search" if str(query).strip() else "trending"
+    params = {"page": max(1, int(page)), "per_page": per_page, "customer_id": CUSTOMER_ID}
+    if what == "search":
+        params["q"] = str(query).strip()[:80]
+    return "%s%s/gifs/%s?%s" % (KLIPY_API, urllib.parse.quote(key, safe=""), what, urllib.parse.urlencode(params))
+
+
+def _find_gif(obj, depth=0):
+    """The first address of a .gif file inside Klipy's nested 'file' description (sizes hd / md / sm / xs)."""
+    if depth > 6:
+        return ""
+    if isinstance(obj, str):
+        return obj if obj.lower().split("?")[0].endswith(".gif") and obj.lower().startswith("https://") else ""
+    if isinstance(obj, dict):
+        for k in ("md", "sm", "hd", "xs", "gif", "url"):
+            if k in obj:
+                found = _find_gif(obj[k], depth + 1)
+                if found:
+                    return found
+        for v in obj.values():
+            found = _find_gif(v, depth + 1)
+            if found:
+                return found
+    if isinstance(obj, list):
+        for v in obj:
+            found = _find_gif(v, depth + 1)
+            if found:
+                return found
+    return ""
+
+
+def parse_klipy(data):
+    """([(gif address, title)], has another page) from a Klipy answer."""
+    try:
+        block = data["data"]
+        items = block["data"] if isinstance(block, dict) else block
+        out = []
+        for it in items:
+            url = _find_gif(it.get("file") or it.get("files") or it)
+            if url:
+                out.append((url, str(it.get("title") or "").strip()))
+        has_next = bool(block.get("has_next")) if isinstance(block, dict) else False
+        return out, has_next
+    except (KeyError, TypeError, AttributeError):
+        raise SillyError("Klipy sent something unexpected. Check your API key.") from None
+
+
+# ================================================================ adult sites by tags
+def adult_search_url(site, query, page=0):
+    """The search page of Xvideos / Pornhub for the tags in `query` (page counts from 0)."""
+    words = [w for w in re.split(r"[\s,]+", str(query or "").strip()) if w]
+    if not words:
+        raise SillyError("Type some tags first.")
+    if site == "xvideos":
+        url = "https://www.xvideos.com/?" + urllib.parse.urlencode({"k": " ".join(words)})
+        return url + ("&p=%d" % page if page else "")
+    return "https://www.pornhub.com/video/search?" + urllib.parse.urlencode({"search": " ".join(words)}) + \
+        ("&page=%d" % (page + 1) if page else "")
+
+
+def adult_pick_search(sites, query, get_text, parse, rng=random, max_page=4):
+    """(site, video page address, title) for the tags: one of `sites` is searched and a random hit of a random early
+    page is picked. `parse(site, html)` -> [(address, title)]."""
+    if not sites:
+        raise SillyError("Pick a site first.")
+    last = None
+    order = list(sites)
+    rng.shuffle(order)
+    for site in order:
+        for page in rng.sample(range(max_page + 1), k=min(3, max_page + 1)) + [0]:
+            try:
+                found = parse(site, get_text(adult_search_url(site, query, page)))
+            except SillyError as e:
+                last = e
+                continue
+            if found:
+                url, title = rng.choice(found)
+                return site, url, title
+            if page == 0:
+                break                                           # nothing on the first page = nothing for these tags
+    raise last or SillyError("Nothing was found for those tags.")
+
+
+# ================================================================ Tic-tac-toe
+LINES = ((0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6))
+LEVELS = ("Easy", "Medium", "Hard", "Impossible")
+IMPOSSIBLE_MISTAKE = 0.001                                      # the hardest level slips up one move in a thousand
+
+
+def ttt_winner(board):
+    """'X' / 'O' for a win, 'draw' for a full board, None while the game goes on."""
+    for a, b, c in LINES:
+        if board[a] and board[a] == board[b] == board[c]:
+            return board[a]
+    return "draw" if all(board) else None
+
+
+def ttt_free(board):
+    return [i for i, v in enumerate(board) if not v]
+
+
+_MEMO = {}
+
+
+def _score(board, me, turn, depth=0):
+    key = (tuple(board), me, turn)
+    hit = _MEMO.get(key)
+    if hit is not None:
+        return hit
+    w = ttt_winner(board)
+    if w == me:
+        result = 10 - depth
+    elif w == "draw":
+        result = 0
+    elif w:
+        result = depth - 10
+    else:
+        other = "X" if turn == "O" else "O"
+        scores = []
+        for i in ttt_free(board):
+            board[i] = turn
+            scores.append(_score(board, me, other, depth + 1))
+            board[i] = ""
+        result = max(scores) if turn == me else min(scores)
+    _MEMO[key] = result
+    return result
+
+
+def ttt_move_scores(board, me):
+    """{free square: how good it is for `me` (higher = better)} with perfect play afterwards."""
+    other = "X" if me == "O" else "O"
+    out = {}
+    for i in ttt_free(board):
+        board[i] = me
+        out[i] = _score(board, me, other, 1)
+        board[i] = ""
+    return out
+
+
+def ttt_move(board, me, level, rng=random):
+    """The square the computer (`me`) plays. Easy plays mostly at random; Medium wins and blocks but misses plans;
+    Hard plays perfectly except now and then; Impossible plays perfectly, with a 0.1% chance of one bad move."""
+    free = ttt_free(board)
+    if not free:
+        raise ValueError("The board is full.")
+    other = "X" if me == "O" else "O"
+    scores = ttt_move_scores(board, me)
+    best = max(scores.values())
+    best_moves = [i for i, s in scores.items() if s == best]
+    if level == "Easy":
+        return rng.choice(best_moves) if rng.random() < 0.15 else rng.choice(free)
+    if level == "Medium":
+        for who in (me, other):                                 # win if possible, else block
+            for i in free:
+                board[i] = who
+                hit = ttt_winner(board) == who
+                board[i] = ""
+                if hit and rng.random() < 0.85:
+                    return i
+        return rng.choice(best_moves) if rng.random() < 0.35 else rng.choice(free)
+    if level == "Hard":
+        return rng.choice(free) if rng.random() < 0.12 else rng.choice(best_moves)
+    # Impossible
+    if rng.random() < IMPOSSIBLE_MISTAKE:
+        worse = [i for i in free if scores[i] < best]
+        if worse:
+            return rng.choice(worse)
+    return rng.choice(best_moves)
+
+
+# ================================================================ Slot machine
+SYMBOLS = ("cherry", "lemon", "orange", "plum", "bell", "bar", "seven", "diamond")
+# how many of each symbol sit on a reel strip (the strip is what the reel turns through)
+STRIP = {"cherry": 5, "lemon": 5, "orange": 4, "plum": 3, "bell": 2, "bar": 2, "seven": 1, "diamond": 1}
+# paid for three in a row on a line, times the bet on that line
+PAYOUT = {"cherry": 10, "lemon": 15, "orange": 25, "plum": 45, "bell": 90, "bar": 175, "seven": 400, "diamond": 1000}
+TWO_CHERRIES = 4                                                # two cherries from the left of a line
+PAYLINES = ((1, 1, 1), (0, 0, 0), (2, 2, 2), (0, 1, 2), (2, 1, 0))     # row index per reel: middle, top, bottom, two diagonals
+START_CREDITS = 1000
+BETS = (1, 2, 5, 10, 25, 50, 100)
+MAX_LINES = len(PAYLINES)
+
+
+def make_strip(rng=random):
+    strip = [s for s in SYMBOLS for _ in range(STRIP[s])]
+    rng.shuffle(strip)
+    return strip
+
+
+def line_win(symbols, bet):
+    """What one line of three symbols pays for `bet` credits on that line (0 for nothing)."""
+    a, b, c = symbols
+    if a == b == c:
+        return PAYOUT[a] * bet
+    if a == "cherry" and b == "cherry":
+        return TWO_CHERRIES * bet
+    return 0
+
+
+class SlotMachine:
+    """Three reels, five lines, fake credits. `strips` are fixed so the odds are the same for the whole session."""
+
+    def __init__(self, credits=START_CREDITS, strips=None, rng=random):
+        self.rng = rng
+        self.strips = strips or [make_strip(random.Random(i + 11)) for i in range(3)]
+        self.credits = int(credits)
+        self.bet = 5
+        self.lines = MAX_LINES
+        self.positions = [0, 0, 0]
+        self.spent = 0
+        self.won = 0
+        self.spins = 0
+        self.biggest = 0
+
+    def total_bet(self):
+        return self.bet * self.lines
+
+    def can_spin(self):
+        return self.credits >= self.total_bet()
+
+    def set_bet(self, bet):
+        if bet in BETS:
+            self.bet = bet
+        while self.bet > BETS[0] and self.total_bet() > max(self.credits, BETS[0] * self.lines):
+            self.bet = BETS[BETS.index(self.bet) - 1]
+        return self.bet
+
+    def bet_step(self, d):
+        i = max(0, min(len(BETS) - 1, BETS.index(self.bet) + d))
+        self.bet = BETS[i]
+        return self.bet
+
+    def window(self, positions=None):
+        """The 3x3 picture (rows of symbols) the reels show at `positions` (the symbol at the stop is the middle one)."""
+        pos = positions if positions is not None else self.positions
+        rows = []
+        for r in (-1, 0, 1):
+            rows.append([self.strips[i][(pos[i] + r) % len(self.strips[i])] for i in range(3)])
+        return rows
+
+    def evaluate(self, rows, bet=None, lines=None):
+        """[(line number, symbols, win)] and the total win for the picture."""
+        bet = self.bet if bet is None else bet
+        wins, total = [], 0
+        for n, line in enumerate(PAYLINES[: (self.lines if lines is None else lines)]):
+            symbols = [rows[line[i]][i] for i in range(3)]
+            w = line_win(symbols, bet)
+            if w:
+                wins.append((n, symbols, w))
+                total += w
+        return wins, total
+
+    def spin(self):
+        """Pay for the spin, turn the reels (the result is decided here, the window only animates it).
+        Returns {'positions', 'rows', 'wins', 'win', 'credits'}; raises ValueError without enough credits."""
+        cost = self.total_bet()
+        if self.credits < cost:
+            raise ValueError("Not enough credits.")
+        self.credits -= cost
+        self.spent += cost
+        self.spins += 1
+        self.positions = [self.rng.randrange(len(s)) for s in self.strips]
+        rows = self.window()
+        wins, total = self.evaluate(rows)
+        self.credits += total
+        self.won += total
+        self.biggest = max(self.biggest, total)
+        return {"positions": list(self.positions), "rows": rows, "wins": wins, "win": total, "credits": self.credits}
+
+    def refill(self):
+        """Out of credits: a fresh start (it is only pretend money)."""
+        self.credits = START_CREDITS
+        self.bet = 5
+        return self.credits
+
+    def return_to_player(self, bet=1):
+        """The exact share of the money bet that comes back over all possible stops of the three reels."""
+        n0, n1, n2 = (len(s) for s in self.strips)
+        paid = 0
+        for a in range(n0):
+            for b in range(n1):
+                for c in range(n2):
+                    rows = self.window([a, b, c])
+                    paid += self.evaluate(rows, bet=bet, lines=MAX_LINES)[1]
+        return paid / float(n0 * n1 * n2 * MAX_LINES * bet)
+
+    def state(self):
+        return {"credits": self.credits, "bet": self.bet, "lines": self.lines, "spent": self.spent, "won": self.won,
+                "spins": self.spins, "biggest": self.biggest}
+
+    def load(self, data):
+        if not isinstance(data, dict):
+            return
+        try:
+            self.credits = max(0, min(10 ** 9, int(data.get("credits", START_CREDITS))))
+            self.bet = data.get("bet") if data.get("bet") in BETS else 5
+            self.spent, self.won = int(data.get("spent", 0)), int(data.get("won", 0))
+            self.spins, self.biggest = int(data.get("spins", 0)), int(data.get("biggest", 0))
+        except (TypeError, ValueError):
+            pass
+        if self.credits <= 0:
+            self.credits = START_CREDITS
+
+
+# ================================================================ hacker screen text
+HEX = "0123456789abcdef"
+WORDS = ("kernel", "root", "sudo", "ssh", "proxy", "firewall", "bypass", "decrypt", "payload", "socket", "daemon", "token",
+         "cipher", "handshake", "buffer", "overflow", "mainframe", "backdoor", "packet", "inject", "exfil", "vector",
+         "hash", "checksum", "tunnel", "uplink", "relay", "node", "cluster", "shell", "binary", "stack", "heap")
+STATUS = ("ACCESS GRANTED", "ENCRYPTING...", "DECRYPTING...", "UPLOADING", "DOWNLOADING", "SCANNING PORTS", "BREACH DETECTED",
+          "FIREWALL DOWN", "ROOT OBTAINED", "SYNCING", "PATCHING", "COMPILING", "CONNECTION ESTABLISHED", "TRACE BLOCKED")
+
+
+def hacker_line(rng=random, width=100):
+    """One line of nonsense that looks like busy computer work."""
+    kind = rng.random()
+    if kind < 0.25:
+        return " ".join("".join(rng.choice(HEX) for _ in range(2)) for _ in range(rng.randint(8, max(9, width // 3))))
+    if kind < 0.45:
+        return "0x%08X: %s" % (rng.randrange(1 << 32), " ".join("%02x" % rng.randrange(256) for _ in range(rng.randint(6, 16))))
+    if kind < 0.60:
+        return "[%s] %s %d.%d.%d.%d:%d -> %s" % (rng.choice(("OK", "OK", "OK", "WARN", "FAIL")), rng.choice(("SYN", "ACK", "GET", "POST", "PUSH")),
+                                                  rng.randrange(1, 255), rng.randrange(256), rng.randrange(256),
+                                                  rng.randrange(1, 255), rng.randrange(1, 65535), rng.choice(WORDS))
+    if kind < 0.75:
+        return "%s%s(%s, %s) { return %s_%s ^ 0x%x; }" % (rng.choice(("int ", "void ", "static ", "")), rng.choice(WORDS),
+                                                           rng.choice(WORDS), rng.choice(("buf", "ctx", "ptr", "len")),
+                                                           rng.choice(WORDS), rng.choice(WORDS), rng.randrange(1 << 16))
+    if kind < 0.85:
+        return ">>> %s" % rng.choice(STATUS)
+    if kind < 0.93:
+        return "".join(rng.choice(HEX + "ghijklmnopqrstuvwxyz#$%&*") for _ in range(rng.randint(20, max(21, width))))
+    return "%s@%s:~$ %s --%s %s" % (rng.choice(("root", "admin", "neo", "ghost")), rng.choice(WORDS),
+                                     rng.choice(("nmap", "ssh", "curl", "chmod", "grep", "cat", "tar")), rng.choice(WORDS),
+                                     "".join(rng.choice(HEX) for _ in range(rng.randint(4, 12))))
+
+
+# ================================================================ temporary pictures / videos (never kept)
+class TempMedia:
+    """One folder in the system's temp area that holds the videos (and anything else) the Silly tool downloads just to
+    show them. Rolling a new result, leaving the tool and closing Toolbox all empty it; a crash is cleaned up the next
+    time Toolbox starts (`purge_stale`)."""
+    ROOT_NAME = "ToolboxSillyMedia"
+
+    def __init__(self, root=None):
+        import os
+        import tempfile
+        self.root = root or os.path.join(tempfile.gettempdir(), self.ROOT_NAME)
+        self.dir = None
+        self.token = "%d-%06d" % (os.getpid(), random.randrange(10 ** 6))
+
+    def folder(self):
+        import os
+        if self.dir is None:
+            self.dir = os.path.join(self.root, "s" + self.token)
+        os.makedirs(self.dir, exist_ok=True)
+        return self.dir
+
+    def path(self, name):
+        import os
+        return os.path.join(self.folder(), os.path.basename(name))
+
+    def files(self):
+        import os
+        try:
+            return [os.path.join(self.dir, n) for n in os.listdir(self.dir)] if self.dir else []
+        except OSError:
+            return []
+
+    def clear(self, keep=None):
+        """Delete every file here (except the path `keep`, if given)."""
+        import os
+        import shutil
+        for p in self.files():
+            if keep and os.path.abspath(p) == os.path.abspath(keep):
+                continue
+            try:
+                shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+            except OSError:
+                pass
+
+    def remove(self):
+        import shutil
+        if self.dir:
+            shutil.rmtree(self.dir, ignore_errors=True)
+            self.dir = None
+
+    def size(self):
+        import os
+        total = 0
+        for p in self.files():
+            try:
+                total += os.path.getsize(p)
+            except OSError:
+                pass
+        return total
+
+
+def purge_stale(root=None, keep=None):
+    """Remove every session folder of the temp area except `keep` (a folder path) - leftovers of a crashed run - and the
+    old permanent "view" folder of earlier versions. Returns how many folders were removed."""
+    import os
+    import shutil
+    import tempfile
+    root = root or os.path.join(tempfile.gettempdir(), TempMedia.ROOT_NAME)
+    removed = 0
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return 0
+    for n in names:
+        p = os.path.join(root, n)
+        if keep and os.path.abspath(p) == os.path.abspath(keep):
+            continue
+        try:
+            shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
+            removed += 1
+        except OSError:
+            pass
+    return removed
+
+
+def purge_legacy_view(folder):
+    """Earlier versions kept opened pictures in <data>/silly/view. They are not needed any more."""
+    import os
+    import shutil
+    if os.path.isdir(folder):
+        shutil.rmtree(folder, ignore_errors=True)
+        return True
+    return False

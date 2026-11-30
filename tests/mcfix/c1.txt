@@ -1,0 +1,20 @@
+---- Minecraft Crash Report ----
+// Why did you do that?
+
+Time: 2026-11-20 18:12:44
+Description: Exception in server tick loop
+
+java.lang.OutOfMemoryError: Java heap space
+	at net.minecraft.world.level.chunk.PalettedContainer.<init>(PalettedContainer.java:20) ~[client-1.20.1.jar%23123!/:?] {re:classloading}
+	at com.example.cool.CoolMod.tick(CoolMod.java:55) ~[coolmod-1.0.jar%23200!/:?] {re:mod:coolmod}
+
+-- System Details --
+Details:
+	Minecraft Version: 1.20.1
+	Java Version: 17.0.8, Eclipse Adoptium
+	Memory: 12345 bytes (0 MiB) / 536870912 bytes (512 MiB) up to 536870912 bytes (512 MiB)
+	JVM Flags: 1 total; -Xmx512M
+	Fabric Mods:
+		coolmod: Cool Mod 1.0
+		fabric-api: Fabric API 0.90.0+1.20.1
+		sodium: Sodium 0.5.3
