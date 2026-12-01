@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 31.0 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 32.1 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
@@ -85,7 +85,6 @@
 | Tool | What it does |
 | --- | --- |
 | **File servers** | Connect to a server over SFTP and move files between it and your computer, like FileZilla - browse both sides, upload and download files and whole folders - or share a folder with your phone and other computers on your network with a temporary file server |
-| **Remote Desktop** | Share your screen over a private encrypted link with another Toolbox user, or view and control theirs (join code + password, both sides confirm) |
 | **Network Tools** | See every active TCP/UDP connection and which program owns it, and find the devices on your local network with their IP address, MAC address and name |
 | **Speed Test** | Measure your internet speed (ping, download and upload) with the speedtest.net servers, and keep a history of your earlier results |
 | **URL Shortener** | Make a short link from a long one, and choose how long it keeps working (an hour, a week, a number of clicks or forever) |
@@ -113,6 +112,13 @@
 | **Registry Explorer** | Browse the Windows registry with quick access to the places you use most, change values with undo for every change, and switch common settings (like Bing in Start search) on and off in one click |
 | **Explorer Tools** | Find out which program is keeping a file from being deleted (and close it), search for files by name, type, size, date and what is written inside them, lock files and folders with a password, and find files that exist more than once, and sort your Downloads folder into Images, Videos, Documents and Archives once the files have been scanned |
 | **Barcode & QR** | Read QR codes and barcodes from a picture or live from your camera (which stays off until you turn it on), with Wi-Fi codes and web links understood. Also makes QR codes and barcodes you can save as pictures |
+
+### More
+
+| Tool | What it does |
+| --- | --- |
+| **Mod manager** | Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the Installed list |
+| **Browser extension** | Add Toolbox to Firefox, Floorp, Chrome, Brave, Opera, Edge and more: a popup with your tools, one-click video download (MP4 / MP3) of the page you are on, and a volume slider for any page (up to 600%) |
 
 ## Install
 
