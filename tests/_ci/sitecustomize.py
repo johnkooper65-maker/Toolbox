@@ -19,3 +19,14 @@ def run(*args, **kwargs):
 
 
 subprocess.run = run
+
+
+# A test that does not end: after 150 seconds every thread's stack is written to the test's output, so the report shows what is
+# still running (a thread that is not a daemon, a window that never closes ...). Nothing happens for a test that ends before.
+import faulthandler
+import sys
+
+try:
+    faulthandler.dump_traceback_later(150, repeat=False, exit=False, file=sys.stderr)
+except (ValueError, OSError, AttributeError):
+    pass

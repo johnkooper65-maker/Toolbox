@@ -86,7 +86,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_exe }}
+    # The one-file Toolbox.exe is built on every push, so a file missing from the bundle shows up here and not on your PC.
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -97,8 +97,20 @@ jobs:
       - name: Build Toolbox.exe
         shell: cmd
         run: build.bat < NUL
-      - name: Check the exe starts
+      - name: Check the exe is complete and starts
         shell: pwsh
         run: |
           if (-not (Test-Path dist\Toolbox.exe)) { throw "dist\Toolbox.exe was not built" }
-          (Get-Item dist\Toolbox.exe).Length / 1MB | ForEach-Object { "Toolbox.exe is {0:N0} MB" -f $_ } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $mb = (Get-Item dist\Toolbox.exe).Length / 1MB
+          "Toolbox.exe is {0:N0} MB" -f $mb | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          # what is inside the exe: the RAR unpacker and the files Toolbox reads at start must be in it
+          $list = python -m PyInstaller.utils.cliutils.archive_viewer -l -r -b dist\Toolbox.exe 2>&1 | Out-String
+          foreach ($need in @("UnRAR.exe", "modmgr_extras", "modmgr_windows")) {
+            if ($list -notmatch [regex]::Escape($need)) { "MISSING in the exe: $need" | Out-File -Append $env:GITHUB_STEP_SUMMARY; throw "$need is not in Toolbox.exe" }
+          }
+          # it starts and keeps running for 25 seconds (a crash at start would end it)
+          $p = Start-Process -FilePath dist\Toolbox.exe -PassThru
+          Start-Sleep -Seconds 25
+          if ($p.HasExited) { "Toolbox.exe ended by itself (exit code $($p.ExitCode))" | Out-File -Append $env:GITHUB_STEP_SUMMARY; throw "Toolbox.exe ended at start" }
+          Stop-Process -Id $p.Id -Force
+          "Toolbox.exe started and ran for 25 seconds." | Out-File -Append $env:GITHUB_STEP_SUMMARY
