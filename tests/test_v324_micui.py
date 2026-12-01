@@ -6,6 +6,7 @@ import http.server, urllib.parse
 import numpy as np
 import tkinter as tk
 from pathlib import Path
+from toolbox_app import voice_engine as ve_
 from toolbox_app import soundboard_engine as se, audio_engine as ae, launcher, killswitch as ks, sfx_engine as sfx, character_engine as ce, apikeys
 from toolbox_app.core import load_config, save_config
 from toolbox_app.registry import TOOLS
@@ -61,6 +62,8 @@ sbt.SoundboardTool.backend_factory = staticmethod(lambda: fake)
 sbt.SoundboardTool.problem_check = staticmethod(lambda: "")
 sbt.SoundboardTool.library_factory = staticmethod(lambda: se.Library(work / "lib"))
 root = tk.Tk(); root.geometry("1000x900+0+0")
+tk_errors = []
+root.report_callback_exception = lambda *a: tk_errors.append(repr(a[1]))
 app = launcher.Launcher(root)
 def pump(t=.25, cond=None):
     end = time.time() + t
@@ -198,33 +201,139 @@ check("FakeYou shows its voices once its token is in", cp.body.winfo_ismapped())
 cp.service_var.set("ElevenLabs"); cp._service_picked(); pump(.3)
 check("back on ElevenLabs the saved key opens the section straight away", cp.pid == "elevenlabs" and cp.body.winfo_ismapped() and cp.change_radio.winfo_manager() == "pack" and cp.speak_radio.winfo_manager() == "pack")
 
-# RVC
+# RVC: install the engine and get voices from inside the tool (fake installer, fake library)
+from toolbox_app import rvc_setup as rs
+import zipfile, pickle
+rs.BASE_OVERRIDE = tempfile.mkdtemp(); rs.PY_REL = "python.exe"
 cp.service_var.set("RVC (on this PC)"); cp._service_picked(); pump(.3)
-check("RVC: no key box, asks for the models folder, nothing listed", cp.pid == "rvc" and cp._key_row is None and not cp.body.winfo_ismapped() and "folder" in cp.gate.cget("text").lower() and cp.change_radio.winfo_manager() == "pack" and cp.speak_radio.winfo_manager() == "")
-models = Path(tempfile.mkdtemp()); (models / "Mario.pth").write_bytes(b"x")
-cp.rvc_folder.set(str(models)); pump(.4)
-check("RVC: with a models folder the section appears and the folder is saved", cp.body.winfo_ismapped() and load_config().get("rvc_models") == str(models))
-cp.search(); pump(3, lambda: cp.listbox.size() == 1)
-check("RVC: the models in the folder are listed", cp.listbox.size() == 1 and "Mario" in cp.listbox.get(0), cp.listbox.get(0, "end"))
+check("RVC: no key box, the engine is offered, nothing is listed and the voices section is hidden", cp.pid == "rvc" and cp._key_row is None and not cp.body.winfo_ismapped() and "Install the voice engine" in cp.gate.cget("text") and cp.rvc_install_btn.winfo_manager() == "pack" and cp.rvc_gpu_row.winfo_manager() == "pack" and "not installed" in cp.rvc_status.cget("text"), cp.rvc_status.cget("text"))
+check("RVC: the typed-line mode is not offered, the record mode is", cp.change_radio.winfo_manager() == "pack" and cp.speak_radio.winfo_manager() == "")
+check("RVC: Cancel and Remove are not shown before anything runs", cp.rvc_cancel_btn.winfo_manager() == "" and cp.rvc_remove_btn.winfo_manager() == "")
+cp.search(); pump(.3)
+check("RVC: searching before the engine is installed does nothing", cp.listbox.size() == 0 and not cp.busy)
 cp.rvc_gpu.set(True); cp._rvc_saved()
 check("RVC: the graphics-card choice is saved", load_config().get("rvc_gpu") is True)
-real_run = ce.subprocess.run
-class R:
-    returncode, stdout, stderr = 1, "", ""
-ce.subprocess.run = lambda *a, **k: R()
-cp.rvc_python.set("nopython"); cp.check_rvc(); pump(4, lambda: "rvc-python" in cp.msg.cget("text"))
-check("RVC: 'Check the install' says how to install it when it is missing", "pip install rvc-python" in cp.msg.cget("text") and cp.msg.cget("fg") == cv.BAD, cp.msg.cget("text"))
-R.returncode = 0
-cp.check_rvc(); pump(4, lambda: "is installed" in cp.msg.cget("text"))
-check("RVC: ... and that it is fine when it is", "is installed" in cp.msg.cget("text") and cp.msg.cget("fg") == cv.GOOD, cp.msg.cget("text"))
-ce.subprocess.run = real_run
-check("the python path is saved", load_config().get("rvc_python") == "nopython")
+asked = {}
+def fake_install(progress, cancelled=None, gpu=False, base=None, **kw):
+    asked["gpu"] = gpu
+    for i in range(1, 6 if asked.get("fast") else 16):
+        progress(i / 20, f"Step {i}")
+        time.sleep(.1 if asked.get("fast") else .2)
+        if cancelled and cancelled(): raise rs.SetupError("Cancelled.")
+    py = rs.python_path(); py.parent.mkdir(parents=True, exist_ok=True); py.write_bytes(b"MZ")
+    rs.marker_path().write_text(json.dumps({"gpu_build": gpu, "cuda_works": False}))
+    progress(1.0, "Done.")
+    return {"gpu_build": gpu, "cuda_works": False}
+real_install = rs.install_engine
+rs.install_engine = fake_install
+cp.install_rvc(); pump(.5)
+check("RVC install: the bar and its text appear and Cancel replaces Install", cp.working and cp.rvc_bar.winfo_manager() == "pack" and cp.rvc_cancel_btn.winfo_manager() == "pack" and cp.rvc_install_btn.winfo_manager() == "", cp.rvc_progress_text.cget("text"))
+check("RVC install: progress is shown while it runs", "Step" in cp.rvc_progress_text.cget("text") and float(cp.rvc_bar.cget("value")) > 5, (cp.rvc_progress_text.cget("text"), cp.rvc_bar.cget("value")))
+check("RVC install: the graphics-card choice is passed on", asked.get("gpu") is True)
+cp.search(); pump(.1)
+check("RVC install: the voice buttons are locked meanwhile", str(cp.search_btn.cget("state")) == "disabled")
+cp.cancel_work(); pump(2.5, lambda: not cp.working)
+check("RVC install: Cancel stops it, nothing is installed, the message says so and Install is back", not cp.working and not rs.is_installed() and "Cancelled" in cp.msg.cget("text") and cp.rvc_install_btn.winfo_manager() == "pack" and cp.rvc_bar.winfo_manager() == "", cp.msg.cget("text"))
+asked["fast"] = True; cp.install_rvc(); pump(6, lambda: not cp.working)
+check("RVC install: when it finishes the engine is shown as installed and the voices section appears", rs.is_installed() and not cp.working and "installed" in cp.rvc_status.cget("text") and cp.body.winfo_ismapped() and not cp.gate.winfo_ismapped(), cp.rvc_status.cget("text"))
+check("RVC install: the card says the engine is ready and says there is no usable graphics card", "installed" in cp.msg.cget("text").lower() and "processor" in cp.msg.cget("text"), cp.msg.cget("text"))
+check("RVC install: Remove is offered, Install is not", cp.rvc_remove_btn.winfo_manager() == "pack" and cp.rvc_install_btn.winfo_manager() == "")
+check("RVC: the online voices block is shown for RVC only", cp.online.winfo_manager() == "pack")
+cp.query_var.set(""); cp.search(); pump(3, lambda: "No .pth" in cp.msg.cget("text") or cp.listbox.size() > 0)
+check("RVC: an empty voices folder points to the download", "Get voices online" in cp.msg.cget("text"), cp.msg.cget("text"))
+# find and download voices
+class OV:
+    def __init__(self, name, repo="alice/Mario"): self.name, self.repo, self.file, self.size, self.author, self.index = name, repo, name + ".zip", 58 * 1048576, "alice", ""
+found = [OV("Mario Dream"), OV("Luigi")]
+rs.search_voices = lambda q, **kw: (asked.__setitem__("q", q) or found)
+cp.online_var.set("mario"); cp.search_online(); pump(3, lambda: cp.online_list.size() == 2)
+check("RVC online: the search lists voices with their author and size", asked.get("q") == "mario" and cp.online_list.size() == 2 and "Mario Dream" in cp.online_list.get(0) and "alice" in cp.online_list.get(0) and "58 MB" in cp.online_list.get(0), cp.online_list.get(0, "end"))
+check("RVC online: nothing is picked, so Download is off", str(cp.online_get_btn.cget("state")) == "disabled")
+cp.online_list.selection_set(0, 1); cp._buttons()
+check("RVC online: picking enables Download", str(cp.online_get_btn.cget("state")) == "normal")
+def plain_pth(path):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z: z.writestr("m/data.pkl", pickle.dumps({"a": 1}, protocol=2))
+    Path(path).write_bytes(b.getvalue())
+def fake_download_voice(voice, dest, progress=None, cancelled=None, **kw):
+    asked.setdefault("dests", []).append(str(dest))
+    for i in (1, 2, 3):
+        if progress: progress(i * 10, 30)
+        time.sleep(.1)
+    folder = Path(dest) / voice.name; folder.mkdir(parents=True, exist_ok=True); plain_pth(folder / (voice.name + ".pth"))
+    return [folder / (voice.name + ".pth")]
+real_dv = rs.download_voice; rs.download_voice = fake_download_voice
+cp.download_online(); pump(.35)
+check("RVC online: the download shows its progress and locks the buttons", cp.working and "Downloading" in cp.rvc_progress_text.cget("text") and str(cp.online_get_btn.cget("state")) == "disabled", cp.rvc_progress_text.cget("text"))
+pump(6, lambda: not cp.working and cp.listbox.size() == 2)
+check("RVC online: both voices were saved in Toolbox's own folder and show up in the voice list", asked["dests"] == [str(rs.voices_dir())] * 2 and sorted(v.name for v in cp.provider().voices()) == ["Luigi", "Mario Dream"] and cp.listbox.size() == 2, (asked.get("dests"), cp.listbox.get(0, "end")))
+check("RVC online: the result is announced", "Added 2 voices" in cp.msg.cget("text") and "Pick one" in cp.msg.cget("text"), cp.msg.cget("text"))
+# the downloaded voices are tiles in the voice grid with the other presets
+mario = str(rs.voices_dir() / "Mario Dream" / "Mario Dream.pth"); luigi = str(rs.voices_dir() / "Luigi" / "Luigi.pth")
+chars = vp.state.characters
+check("grid: both downloaded voices were added to the grid", sorted(v["name"] for v in chars.values()) == ["Luigi", "Mario Dream"] and all(v["provider"] == "rvc" for v in chars.values()), chars)
+tiles = {t_["key"]: t_ for t_ in vp.grid.items}
+check("grid: they sit next to the built-in presets and the saved chains, drawn like the others", len(tiles) == len(vp.state.all_presets()) + 2 and "Robot" in tiles and sum(1 for t_ in tiles.values() if t_.get("character")) == 2)
+check("grid: the added message says so", "voice grid" in cp.msg.cget("text"), cp.msg.cget("text"))
+ckey = [k for k, v in chars.items() if v["name"] == "Mario Dream"][0]
+cfg_saved = vp.state.to_cfg()
+check("grid: they are part of what is saved and come back after a restart", ve_.VoiceState(cfg_saved).characters == chars and ve_.VoiceState(cfg_saved).tiles() == vp.state.tiles())
+cp.service_var.set("ElevenLabs"); cp._service_picked(); pump(.3)
+vp.pick_key(ckey); pump(3, lambda: cp.voice_id == mario and not cp.busy)
+check("grid: clicking a character tile switches to its service, picks the voice and lights the tile", cp.pid == "rvc" and cp.voice_id == mario and cp.listbox.curselection() and "Mario Dream" in cp.listbox.get(cp.listbox.curselection()[0]) and vp.grid.current == ckey and vp.state.preset not in chars, (cp.pid, cp.voice_id, vp.grid.current))
+check("grid: Record is ready and says which voice is picked", str(cp.record_btn.cget("state")) == "normal" and "Mario Dream" in cp.msg.cget("text") and "Record" in cp.msg.cget("text"), cp.msg.cget("text"))
+vp.pick_key("Robot"); pump(.2)
+check("grid: clicking a normal voice lights that one again and keeps the character voice picked", vp.grid.current == "Robot" and vp.state.preset == "Robot" and cp.voice_id == mario)
+vp.toggle_fav(ckey)
+check("grid: a character tile can be starred, and goes first", vp.grid.items[0]["key"] == ckey and vp.grid.items[0]["fav"])
+vp.ask_voice_name = lambda key: "Mario (super)"
+vp.rename_voice(ckey)
+check("grid: a character tile can be renamed", [x for x in vp.grid.items if x["key"] == ckey][0]["name"] == "Mario (super)" and vp.state.characters[ckey]["name"] == "Mario Dream")
+n_before = len(vp.state.characters)
+check("grid: adding the same voice again changes nothing", vp.add_character_voices("rvc", [(mario, "Mario Dream")]) == 0 and len(vp.state.characters) == n_before)
+cp.listbox.selection_clear(0, "end"); cp.listbox.selection_set(0); cp._picked()
+cp.add_picked_to_grid()
+check("grid: the button puts a picked voice that is not on the grid yet there too (or says it is already there)", "voice grid" in cp.msg.cget("text"), cp.msg.cget("text"))
+vp.remove_character(ckey)
+check("grid: removing a tile leaves the voice file alone", ckey not in vp.state.characters and Path(mario).exists() and ckey not in [x["key"] for x in vp.grid.items] and vp.state.meta.get(ckey) is None)
+vp.state.characters.pop(next(k for k, v in vp.state.characters.items() if v["voice"] == luigi)); 
+k2 = vp.state.add_character("rvc", str(rs.voices_dir() / "Gone" / "Gone.pth"), "Gone"); vp.refresh_grid()
+vp.pick_key(k2); pump(3, lambda: not cp.busy)
+check("grid: a tile whose voice file is gone says so", "not in the list any more" in cp.msg.cget("text") and cp.voice_id is None, cp.msg.cget("text"))
+vp.remove_character(k2)
+cp.service_var.set("RVC (on this PC)"); cp._service_picked(); pump(.3)
+def refusing(voice, dest, **kw): raise rs.SetupError("This voice was refused and deleted: it contains a program call.")
+rs.download_voice = refusing
+cp.online_list.selection_clear(0, "end"); cp.online_list.selection_set(0); cp._buttons(); cp.download_online(); pump(3, lambda: not cp.working)
+check("RVC online: a refused voice is explained and the card unlocks", "refused and deleted" in cp.msg.cget("text") and cp.msg.cget("fg") == cv.BAD and not cp.working and str(cp.online_search_btn.cget("state")) == "normal", cp.msg.cget("text"))
+rs.download_voice = real_dv
+def no_net(q, **kw): raise rs.SetupError("Couldn't reach the voice library (x). Check your internet connection.")
+rs.search_voices = no_net; cp.search_online(); pump(3, lambda: not cp.busy)
+check("RVC online: no connection is explained", "Couldn't reach" in cp.msg.cget("text") and not cp.busy)
+# a folder of the person's own
+own = Path(tempfile.mkdtemp()); plain_pth(own / "Mine.pth")
+cp.rvc_folder.set(str(own)); pump(.4)
+check("RVC: a folder of one's own is saved and used", load_config().get("rvc_models") == str(own))
+cp.search(); pump(3, lambda: cp.listbox.size() == 1)
+check("RVC: it lists that folder's voices", cp.listbox.size() == 1 and "Mine" in cp.listbox.get(0), cp.listbox.get(0, "end"))
+cp.rvc_folder.set(""); pump(.3)
+# removing the engine
+from tkinter import messagebox
+messagebox.askyesno = lambda *a, **k: False
+cp.remove_rvc(); pump(.4)
+check("RVC remove: saying no keeps the engine", rs.is_installed())
+messagebox.askyesno = lambda *a, **k: True
+(rs.voices_dir() / "Luigi" / "Luigi.pth").exists() or None
+cp.remove_rvc(); pump(3, lambda: not cp.working)
+check("RVC remove: the engine is gone, the voices stay, the card asks for the install again and hides the voices section", not rs.is_installed() and (rs.voices_dir() / "Luigi" / "Luigi.pth").exists() and not cp.body.winfo_ismapped() and cp.rvc_install_btn.winfo_manager() == "pack", cp.rvc_status.cget("text"))
+rs.install_engine = real_install
 
 # a fresh start remembers the service
 t2_provider = load_config().get("character_provider")
 check("the last service stays saved for the next start", t2_provider == "rvc", t2_provider)
 check("the first-start keys window still doesn't ask for these (they are optional)", not [k for k in apikeys.missing() if k["id"] in ("elevenlabs", "fakeyou")])
 
+check("no error was raised inside the interface", not tk_errors, tk_errors)
 srv.shutdown()
 try: root.destroy()
 except Exception: pass

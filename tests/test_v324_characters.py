@@ -156,46 +156,72 @@ check("FakeYou: being throttled says what to do", ok)
 S["tts_429"] = False
 
 # ---------------------------------------------------------------- RVC (subprocess replaced)
+import zipfile, pickle
+from toolbox_app import rvc_setup as rs
+rs.BASE_OVERRIDE = tempfile.mkdtemp()
+def ckpt_bytes(obj=None, raw=None):
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z: z.writestr("m/data.pkl", raw if raw is not None else pickle.dumps(obj or {"a": 1}, protocol=2))
+    return b.getvalue()
+class Evil:
+    def __reduce__(self): return (os.system, ("echo x",))
 models = Path(tempfile.mkdtemp()); (models / "Mario").mkdir()
-(models / "Mario" / "Mario.pth").write_bytes(b"x"); (models / "Mario" / "added_Mario_v2.index").write_bytes(b"y"); (models / "Solo.pth").write_bytes(b"z")
+(models / "Mario" / "Mario.pth").write_bytes(ckpt_bytes()); (models / "Mario" / "added_Mario_v2.index").write_bytes(b"y"); (models / "Solo.pth").write_bytes(ckpt_bytes()); (models / "Bad.pth").write_bytes(ckpt_bytes(Evil()))
 rv = ce.Rvc(models, "fakepython", use_gpu=False)
 vs = rv.voices()
-check("RVC: the .pth files are listed, an index is noted", [v.name for v in vs] == ["Mario", "Solo"] and "with index" in vs[0].detail and vs[0].detail.startswith("Mario"), vs)
+check("RVC: the .pth files are listed, an index is noted", [v.name for v in vs] == ["Bad", "Mario", "Solo"] and next(v for v in vs if v.name == "Mario").detail == "Mario, with index" and next(v for v in vs if v.name == "Solo").detail == "", vs)
 check("RVC: a search narrows the models", [v.name for v in rv.voices("solo")] == ["Solo"])
 try: ce.Rvc(models / "nope", "p").voices(); ok = False
-except ce.CharError as e: ok = "folder" in str(e)
+except ce.CharError as e: ok = "does not exist" in str(e)
 check("RVC: a missing folder is explained", ok)
 empty = Path(tempfile.mkdtemp())
 try: ce.Rvc(empty, "p").voices(); ok = False
-except ce.CharError as e: ok = "No .pth" in str(e)
-check("RVC: a folder without models is explained", ok)
-cmd = rv.command(vs[0].id, "in.wav", "out.wav")
-check("RVC: command line has the model, the index and the processor", cmd[:4] == ["fakepython", "-m", "rvc_python", "cli"] and "-mp" in cmd and cmd[cmd.index("-mp") + 1] == vs[0].id and "-ip" in cmd and cmd[-2:] == ["-de", "cpu"], cmd)
-check("RVC: with the graphics card it asks for cuda", ce.Rvc(models, "p", True).command(vs[1].id, "i", "o")[-1] == "cuda:0" and "-ip" not in ce.Rvc(models, "p", True).command(vs[1].id, "i", "o") or "-ip" in ce.Rvc(models, "p", True).command(vs[1].id, "i", "o"))
+except ce.CharError as e: ok = "No .pth" in str(e) and "Get voices online" in str(e)
+check("RVC: a folder without models points to the download", ok)
+default = ce.Rvc("", "p")
+check("RVC: with no folder given Toolbox's own voices folder is used (and created)", default.models_dir == str(rs.voices_dir()) and not default.models_dir == "")
+try: default.voices()
+except ce.CharError: pass
+check("... it exists afterwards", rs.voices_dir().is_dir())
+mario = next(v for v in vs if v.name == "Mario").id
+cmd = rv.command(mario, "in.wav", "out.wav")
+check("RVC: command line runs the engine's runner with the model, the index, the input, the output and the processor",
+      cmd[0] == "fakepython" and cmd[1] == str(rs.runner_path()) and cmd[cmd.index("--model") + 1] == mario and cmd[cmd.index("--device") + 1] == "cpu"
+      and "--index" in cmd and cmd[cmd.index("--input") + 1] == "in.wav" and cmd[cmd.index("--output") + 1] == "out.wav" and cmd[cmd.index("--rmvpe") + 1] == str(rs.rmvpe_path()), cmd)
+solo = next(v for v in vs if v.name == "Solo").id
+check("RVC: a model without an index is run without one", "--index" not in rv.command(solo, "i", "o"))
+check("RVC: a custom Python with the graphics card asks for cuda, the engine's own only when CUDA works",
+      ce.Rvc(models, "p", True).command(solo, "i", "o")[ce.Rvc(models, "p", True).command(solo, "i", "o").index("--device") + 1] == "cuda"
+      and ce.Rvc(models, "", True).device() == "cpu")
 real_run = subprocess.run; state = {"import_ok": True, "rc": 0, "calls": []}
 class R:
     def __init__(self, rc=0, out="", err=""): self.returncode, self.stdout, self.stderr = rc, out, err
 def fake_run(cmd, **kw):
-    state["calls"].append(cmd)
+    state["calls"].append((cmd, kw))
     if "-c" in cmd: return R(0 if state["import_ok"] else 1)
-    dst = Path(cmd[cmd.index("-o") + 1])
+    dst = Path(cmd[cmd.index("--output") + 1])
     if state["rc"] == 0: dst.write_bytes(wav_bytes(0.5, 40000))
     return R(state["rc"], "", "Traceback...\nValueError: model is broken")
 ce.subprocess.run = fake_run
-check("RVC: check_install is silent when rvc_python imports", rv.check_install() == "")
-data, kind = rv.change(vs[0].id, w)
+check("RVC: check_install is silent when the engine imports", rv.check_install() == "")
+data, kind = rv.change(mario, w)
+call = state["calls"][-1]
 check("RVC change: the converted wav comes back", kind == "audio" and len(ce.decode_reply(data, kind)) > 10000)
+check("RVC change: it runs in the engine's folder with the engine's private environment, and the runner exists", call[1]["cwd"] == str(rs.base_dir()) and call[1]["env"]["HF_HOME"] == str(rs.base_dir() / "hf") and rs.runner_path().is_file())
+n = len(state["calls"])
+try: rv.change(str(models / "Bad.pth"), w); ok = False
+except ce.CharError as e: ok = "not used" in str(e) and "program call" in str(e)
+check("RVC change: a voice file that fails the safety check is refused before anything is started", ok and len(state["calls"]) == n)
 state["rc"] = 1
-try: rv.change(vs[0].id, w); ok = False
+try: rv.change(mario, w); ok = False
 except ce.CharError as e: ok = "model is broken" in str(e)
 check("RVC change: a failure shows its last line", ok)
 state["rc"] = 0; state["import_ok"] = False
-try: rv.change(vs[0].id, w); ok = False
-except ce.CharError as e: ok = "pip install rvc-python" in str(e)
-check("RVC: a Python without rvc-python is told how to get it", ok)
-try: ce.Rvc(models, "", False).__class__; no_py = ce.Rvc(models, "", False); no_py.python = ""; msg = no_py.check_install()
-except Exception as e: msg = str(e)
-check("RVC: no Python at all is said plainly", "Python wasn't found" in msg, msg)
+try: rv.change(mario, w); ok = False
+except ce.CharError as e: ok = "Install the voice engine" in str(e)
+check("RVC: a damaged engine says to install it again", ok)
+no_py = ce.Rvc(models, "", False); no_py.python = ""
+check("RVC: no engine at all says to install it", "not installed" in no_py.check_install() and "Install the voice engine" in no_py.check_install())
 try: rv.change(str(models / "gone.pth"), w); ok = False
 except ce.CharError as e: ok = "gone" in str(e)
 check("RVC: a deleted model is explained", ok)

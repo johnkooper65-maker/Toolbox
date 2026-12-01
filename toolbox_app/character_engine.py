@@ -11,7 +11,7 @@ No tkinter in here. Three providers share one small interface:
 
   ElevenLabs   needs the person's own API key (free plan: its stock voices; the community "character" voices need a paid plan).
   FakeYou      thousands of character voices for typed lines; the optional API token lifts its limit for anonymous use.
-  RVC          runs on this PC with the person's own `rvc-python` install and their own .pth model files; no account.
+  RVC          runs on this PC with an engine and free community voice files that Toolbox downloads itself (rvc_setup.py); no account.
 
 None of these is real time: the person records a sentence, it is converted, and the result is played into the output.
 """
@@ -325,75 +325,97 @@ class FakeYou(Provider):
 class Rvc(Provider):
     id, label, needs_key = "rvc", "RVC (on this PC)", False
     modes = ("change",)
-    TIMEOUT = 300
-    blurb = ("Runs on this PC, no account. It needs the free `rvc-python` package (pip install rvc-python) and .pth voice model files "
-             "you have downloaded yourself; the first conversion can be slow, a graphics card makes it fast.")
+    TIMEOUT = 600
+    blurb = ("Runs on this PC, no account and no key. Toolbox can download the voice engine (about 3 GB, once) and free community "
+             "voices for you right here; the first conversion can be slow, a graphics card makes it fast.")
 
     def __init__(self, models_dir="", python="", use_gpu=False):
         super().__init__("")
-        self.models_dir, self.use_gpu = str(models_dir or ""), bool(use_gpu)
-        self.python = str(python or "") or shutil.which("python") or shutil.which("py") or ""
+        from toolbox_app import rvc_setup
+        self.models_dir = str(models_dir or rvc_setup.voices_dir())
+        self.use_gpu = bool(use_gpu)
+        self.python = str(python or "") or (str(rvc_setup.python_path()) if rvc_setup.is_installed() else "")
+        self.own_engine = not python
 
     def voices(self, query="", limit=500):
-        root = Path(self.models_dir) if self.models_dir else None
-        if root is None or not root.is_dir():
-            raise CharError("Pick the folder that holds your RVC voice models (.pth files).")
+        from toolbox_app import rvc_setup
+        root = Path(self.models_dir)
+        if not root.is_dir() and root == rvc_setup.voices_dir():
+            root.mkdir(parents=True, exist_ok=True)
+        if not root.is_dir():
+            raise CharError("The folder with the voice models does not exist. Pick another, or clear the box to use Toolbox's own.")
         words = [w for w in query.lower().split() if w]
         out = []
         for p in sorted(root.rglob("*.pth")):
             if any(w not in (p.stem + " " + p.parent.name).lower() for w in words):
                 continue
             idx = self.index_for(p)
-            out.append(Voice(str(p), p.stem, (p.parent.name if p.parent != root else "") + (", with index" if idx else "")))
+            out.append(Voice(str(p), p.stem, ", ".join(x for x in (p.parent.name if p.parent != root else "", "with index" if idx else "") if x)))
             if len(out) >= limit:
                 break
         if not out:
-            raise CharError("No .pth voice models were found in that folder." if not words else "No model there matches that.")
+            raise CharError("No .pth voice models were found in that folder yet. Use \"Get voices online\" below, or copy .pth files there."
+                            if not words else "No model there matches that.")
         return out
 
     @staticmethod
     def index_for(model):
         model = Path(model)
         for cand in sorted(model.parent.glob("*.index")):
-            if cand.stem.lower().startswith(model.stem.lower()[:6]) or len(list(model.parent.glob("*.pth"))) == 1:
+            if model.stem.lower()[:6] in cand.stem.lower() or len(list(model.parent.glob("*.pth"))) == 1:
                 return cand
         return None
 
     def check_install(self):
-        """'' when `rvc_python` can be imported by the chosen Python, otherwise what to do."""
+        """'' when the engine can be imported by the Python in use, otherwise what to do."""
+        from toolbox_app import rvc_setup
         if not self.python:
-            return "Python wasn't found. Install Python 3.10, then pip install rvc-python, or pick its python.exe below."
+            return "The voice engine is not installed yet. Press \"Install the voice engine\" above."
         try:
-            r = subprocess.run([self.python, "-c", "import rvc_python"], capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
+            r = subprocess.run([self.python, "-c", "import infer_rvc_python"], capture_output=True, text=True, timeout=120,
+                               creationflags=NO_WINDOW, env=rvc_setup.child_env())
         except (OSError, subprocess.TimeoutExpired) as e:
-            return f"That Python can't be started ({e})."
+            return f"The voice engine can't be started ({e}). Press \"Install the voice engine\" again."
         if r.returncode != 0:
-            return "That Python doesn't have rvc-python yet. Open a command window and run:  pip install rvc-python"
+            return "The voice engine is damaged or incomplete. Press \"Install the voice engine\" again."
         return ""
 
+    def device(self):
+        from toolbox_app import rvc_setup
+        if not self.use_gpu:
+            return "cpu"
+        info = rvc_setup.engine_info()
+        return "cuda" if (info.get("cuda_works") or not self.own_engine) else "cpu"
+
     def command(self, model, src, dst):
-        cmd = [self.python, "-m", "rvc_python", "cli", "-i", str(src), "-o", str(dst), "-mp", str(model)]
+        from toolbox_app import rvc_setup
+        cmd = [self.python, str(rvc_setup.runner_path()), "--model", str(model), "--input", str(src), "--output", str(dst),
+               "--device", self.device(), "--rmvpe", str(rvc_setup.rmvpe_path())]
         idx = self.index_for(model)
         if idx:
-            cmd += ["-ip", str(idx)]
-        cmd += ["-de", "cuda:0" if self.use_gpu else "cpu"]
+            cmd += ["--index", str(idx)]
         return cmd
 
     def change(self, voice_id, wav):
+        from toolbox_app import rvc_setup
         if not Path(voice_id).is_file():
             raise CharError("That voice model file is gone. Search the models again.")
+        why = rvc_setup.scan_checkpoint(voice_id)
+        if why:
+            raise CharError(f"This voice was not used: {why}. Voice files can hide programs, so Toolbox only loads plain ones.")
         problem = self.check_install()
         if problem:
             raise CharError(problem)
+        rvc_setup.write_runner()
         work = Path(tempfile.mkdtemp(prefix="toolbox-rvc-"))
         try:
             src, dst = work / "in.wav", work / "out.wav"
             src.write_bytes(wav)
             try:
-                r = subprocess.run(self.command(voice_id, src, dst), capture_output=True, text=True, timeout=self.TIMEOUT,
-                                   creationflags=NO_WINDOW, cwd=str(work))
+                r = subprocess.run(self.command(voice_id, src, dst), capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   timeout=self.TIMEOUT, creationflags=NO_WINDOW, cwd=str(rvc_setup.base_dir()), env=rvc_setup.child_env())
             except subprocess.TimeoutExpired:
-                raise CharError("RVC took longer than five minutes and was stopped.") from None
+                raise CharError("RVC took longer than ten minutes and was stopped.") from None
             except OSError as e:
                 raise CharError(f"RVC could not be started ({e}).") from None
             if r.returncode != 0 or not dst.exists():

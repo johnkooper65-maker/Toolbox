@@ -738,6 +738,8 @@ class VoiceState:
     """Everything the Voice changer tab remembers: on/off, the chain, the person's own saved chains."""
     MAX_USER = 40
     MAX_NAME = 40
+    MAX_CHARACTERS = 200
+    CHAR_PREFIX = "\u266a "                     # the grid key of a character voice (a voice made by a provider in Character voices)
 
     def __init__(self, saved=None):
         saved = saved if isinstance(saved, dict) else {}
@@ -753,10 +755,18 @@ class VoiceState:
             for k, v in list(user.items())[: self.MAX_USER]:
                 if isinstance(k, str) and isinstance(v, list):
                     self.user[k[:40]] = [i for i in v if isinstance(i, dict) and i.get("fx") in NODE_TYPES]
+        self.characters = {}                     # grid key -> {"provider", "voice", "name"}: character voices kept in the grid
+        chars = saved.get("characters")
+        if isinstance(chars, dict):
+            for k, v in list(chars.items())[: self.MAX_CHARACTERS]:
+                if (isinstance(k, str) and k.startswith(self.CHAR_PREFIX) and isinstance(v, dict) and isinstance(v.get("provider"), str)
+                        and isinstance(v.get("voice"), str) and v["voice"] and isinstance(v.get("name"), str) and v["name"].strip()):
+                    self.characters[k[:80]] = {"provider": v["provider"][:20], "voice": v["voice"][:1000],
+                                               "name": " ".join(v["name"].split())[:self.MAX_NAME]}
         self.meta = {}                           # per voice (its key in all_presets): {"fav": True, "name": "...", "picture": "path"}
         meta = saved.get("meta")
         if isinstance(meta, dict):
-            known = set(self.all_presets())
+            known = set(self.all_presets()) | set(self.characters)
             for key, m in meta.items():
                 if key in known and isinstance(m, dict):
                     clean = {}
@@ -771,10 +781,13 @@ class VoiceState:
 
     def to_cfg(self):
         return {"enabled": self.enabled, "monitor": self.monitor, "chain": self.chain.to_spec(), "preset": self.preset,
-                "eq_preset": self.eq_preset, "user": copy.deepcopy(self.user), "meta": copy.deepcopy(self.meta)}
+                "eq_preset": self.eq_preset, "user": copy.deepcopy(self.user), "meta": copy.deepcopy(self.meta),
+                "characters": copy.deepcopy(self.characters)}
 
     # ---- the grid of voices: favourites, names and pictures
     def display_name(self, key):
+        if key in self.characters:
+            return self.meta.get(key, {}).get("name") or self.characters[key]["name"]
         name = self.meta.get(key, {}).get("name")
         return name or (key[2:] if key.startswith("★ ") else key)
 
@@ -782,14 +795,39 @@ class VoiceState:
         """The voices for the grid: [{"key", "name", "fav", "picture", "own"}], favourites first, then the built-in ones, then
         the person's own, each group in its usual order."""
         out = []
-        for key in self.all_presets():
+        for key in self.all_presets() + list(self.characters):
             m = self.meta.get(key, {})
             out.append({"key": key, "name": self.display_name(key), "fav": bool(m.get("fav")), "picture": m.get("picture", ""),
-                        "own": key.startswith("★ ")})
+                        "own": key.startswith("★ ") or key in self.characters, "character": key in self.characters})
         return sorted(out, key=lambda t: not t["fav"])
 
+    def add_character(self, provider, voice, name):
+        """Keep a character voice in the grid. Returns its key ('' when it can't be added); adding the same voice again returns the
+        key it already has."""
+        voice, name = str(voice or ""), " ".join(str(name or "").split())[:self.MAX_NAME]
+        if not provider or not voice or not name:
+            return ""
+        for k, v in self.characters.items():
+            if v["provider"] == provider and v["voice"] == voice:
+                return k
+        if len(self.characters) >= self.MAX_CHARACTERS:
+            return ""
+        key, n = self.CHAR_PREFIX + name, 2
+        while key in self.characters:
+            key = f"{self.CHAR_PREFIX}{name} ({n})"
+            n += 1
+        self.characters[key] = {"provider": provider, "voice": voice, "name": name}
+        return key
+
+    def remove_character(self, key):
+        if key not in self.characters:
+            return False
+        del self.characters[key]
+        self.meta.pop(key, None)
+        return True
+
     def _set_meta(self, key, field, value):
-        if key not in self.all_presets():
+        if key not in self.all_presets() and key not in self.characters:
             return False
         m = self.meta.setdefault(key, {})
         if value:
@@ -827,6 +865,9 @@ class VoiceState:
                 if self.preset == key:
                     self.preset = new_key
             return "★ " + name
+        if key in self.characters:
+            self._set_meta(key, "name", name if name != self.characters[key]["name"] else None)
+            return key
         if key not in VOICE_PRESETS:
             return None
         self._set_meta(key, "name", name if name != key else None)

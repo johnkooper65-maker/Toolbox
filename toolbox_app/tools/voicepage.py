@@ -28,6 +28,7 @@ class VoicePage(tk.Frame):
         super().__init__(parent)
         self.tool = tool
         self.state = state or ve.VoiceState()
+        self.char_key = ""                         # the character voice tile that was picked last
         self.sel = -1
         self._param_widgets = []
         self._installing = False
@@ -164,7 +165,7 @@ class VoicePage(tk.Frame):
 
         # character voices (online services or RVC): nothing online is listed until a key is entered
         from toolbox_app.tools.charactervoices import CharacterPanel
-        self.characters = CharacterPanel(self, self.tool)
+        self.characters = CharacterPanel(self, self.tool, page=self)
         self.characters.pack(fill="x", padx=10, pady=(10, 0))
 
         # discord / the virtual cable
@@ -330,7 +331,7 @@ class VoicePage(tk.Frame):
         """Something in the chain or the switches changed: tell the tool (it applies it to the running sound and saves)."""
         self.tool.voice_changed()
         self.refresh_live()
-        self.grid.set_current(self.state.preset)
+        self.grid.set_current(self.current_key())
 
     def _toggled(self):
         self.state.enabled = bool(self.on_var.get())
@@ -356,6 +357,7 @@ class VoicePage(tk.Frame):
 
     def pick_preset(self):
         name = self.preset_var.get()
+        self.char_key = ""
         if self.state.load_preset(name):
             self.sel = 0
             self.refresh_list(keep=0)
@@ -364,12 +366,50 @@ class VoicePage(tk.Frame):
 
     # ------------------------------------------------------------------ the grid of voices
     def refresh_grid(self):
-        self.grid.set_items(self.state.tiles(), self.state.preset)
+        self.grid.set_items(self.state.tiles(), self.current_key())
+
+    def current_key(self):
+        """The tile that is lit: the character voice that was picked last, else the voice effect in use."""
+        return self.char_key if self.char_key in self.state.characters else self.state.preset
 
     def pick_key(self, key):
-        """A voice tile was clicked: use that voice."""
+        """A voice tile was clicked: use that voice. A character voice is not a live effect: it is picked in the Character voices
+        card below (record a sentence, it gets converted)."""
+        if key in self.state.characters:
+            self.pick_character(key)
+            return
+        self.char_key = ""
         self.preset_var.set(key)
         self.pick_preset()
+
+    def pick_character(self, key):
+        entry = self.state.characters.get(key)
+        if entry is None:
+            return False
+        self.char_key = key
+        self.refresh_grid()
+        return self.characters.select_voice(entry["provider"], entry["voice"], self.state.display_name(key))
+
+    def add_character_voices(self, provider, voices):
+        """Keep character voices in the grid: voices is [(voice id, name)]. Returns how many are new tiles."""
+        new = 0
+        for vid, name in voices:
+            before = len(self.state.characters)
+            if self.state.add_character(provider, vid, name) and len(self.state.characters) > before:
+                new += 1
+        if new:
+            self.refresh_grid()
+            self.tool._save_soon()
+        return new
+
+    def remove_character(self, key):
+        if self.state.remove_character(key):
+            if self.char_key == key:
+                self.char_key = ""
+            self.refresh_grid()
+            self.tool._save_soon()
+            return True
+        return False
 
     def toggle_fav(self, key):
         self.state.set_fav(key, not self.state.is_fav(key))
@@ -378,6 +418,7 @@ class VoicePage(tk.Frame):
 
     def open_menu(self, key, x, y):
         menu = themed_menu(self, self.tool.pal or PALETTES["dark"])
+        is_char = key in self.state.characters
         menu.add_command(label="Use this voice", command=lambda: self.pick_key(key))
         menu.add_command(label="Remove from favorites" if self.state.is_fav(key) else "Add to favorites ★",
                          command=lambda: self.toggle_fav(key))
@@ -389,6 +430,9 @@ class VoicePage(tk.Frame):
         if key.startswith("★ "):
             menu.add_separator()
             menu.add_command(label="Delete this voice...", command=lambda: self.delete_voice(key))
+        elif is_char:
+            menu.add_separator()
+            menu.add_command(label="Remove from this grid (the voice file stays)", command=lambda: self.remove_character(key))
         popup(menu, x, y)
 
     def ask_voice_name(self, key):
