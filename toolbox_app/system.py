@@ -304,7 +304,11 @@ class Tray:
             from toolbox_app.appicon import make_icon
             menu = self.build_menu(head, items, game_items or ())
             self.icon = pystray.Icon("Toolbox", make_icon(64), "Toolbox", menu)
-            self.icon.run_detached()
+            icon = self.icon
+            # pystray starts its thread as a normal (non-daemon) one, and such a thread keeps a Python program alive after its
+            # window is gone. The icon's thread must never decide when Toolbox ends.
+            icon._run_detached = lambda: threading.Thread(target=icon._run, daemon=True).start()
+            icon.run_detached()
             promote_tray_icon_soon()                      # pinned next to the clock, not behind the arrow
             return True
         except Exception:  # noqa: BLE001

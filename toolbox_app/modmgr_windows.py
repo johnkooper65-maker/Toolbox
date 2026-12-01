@@ -557,6 +557,9 @@ class LoadOrderWindow(tk.Toplevel):
         if self.tab.run_state != "idle":
             self.say(f"{self.tab.run_name} is running or being started. Close the game first: its files cannot be renamed while it runs.", True)
             return True
+        if self.mgr is not None and me.game_pids(self.mgr.root):                # the game started from Steam, not from here
+            self.say("The game is running. Close it first: its files cannot be renamed while it runs.", True)
+            return True
         return self.tab.refuse_busy()
 
     def apply(self):

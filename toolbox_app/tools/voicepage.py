@@ -177,6 +177,8 @@ class VoicePage(tk.Frame):
         self.install_btn.pack(side="left")
         self.setup_btn = tk.Button(row, text="Set up for Discord", command=self.setup_discord)
         self.setup_btn.pack(side="left", padx=(8, 0))
+        self.check_btn = tk.Button(row, text="Check the way of my voice", command=self.check_path)
+        self.check_btn.pack(side="left", padx=(8, 0))
         self.mon_var = tk.BooleanVar(value=self.state.monitor)
         self.mon_check = tk.Checkbutton(row, text="Let me hear my changed voice (use headphones)", variable=self.mon_var,
                                         command=self._monitor_toggled)
@@ -327,7 +329,17 @@ class VoicePage(tk.Frame):
 
     def _toggled(self):
         self.state.enabled = bool(self.on_var.get())
+        picked = None
+        if self.state.enabled and self.tool_mic_missing() and getattr(self.tool, "inputs", None):
+            picked = self.tool.pick_default_mic()               # switched on without a microphone, it would change nothing: use the default one
         self.changed()
+        if picked:
+            self.live.config(text=f"On. The microphone \"{picked}\" is now used (change it under \"Mix in my microphone\" at the top).", fg=MUTED)
+
+    def check_path(self):
+        """Say where the voice stops on its way from the microphone to the output (what the mixer has seen so far)."""
+        from tkinter import messagebox
+        messagebox.showinfo("The way of my voice", self.tool.voice_path_text(), parent=self)
 
     def _monitor_toggled(self):
         self.state.monitor = bool(self.mon_var.get())

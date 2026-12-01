@@ -61,6 +61,12 @@ D.run_state = "running"; D.run_name = "Deadlock"
 w.apply(); pump(.1)
 check("a running game: refused, nothing renamed", "Close the game first" in w.msg.cget("text") and (mgr.addons / "pak01_dir.vpk").read_text() == "Alpha")
 D.run_state = "idle"
+me.game_pids = lambda d: [1234]
+w.apply(); pump(.1)
+check("a game started from Steam: refused, nothing renamed", "The game is running" in w.msg.cget("text") and (mgr.addons / "pak01_dir.vpk").read_text() == "Alpha", w.msg.cget("text"))
+w.undo(); pump(.1)
+check("so is undo", "The game is running" in w.msg.cget("text"))
+me.game_pids = lambda d: []
 w.apply(); pump(.3)
 check("apply renames the files", [(mgr.addons / f"pak0{i}_dir.vpk").read_text() for i in (1, 2, 3)] == ["Gamma", "Alpha", "Beta"] and "renamed" in w.msg.cget("text"), w.msg.cget("text"))
 check("the window shows the new state, Apply is off, Undo is on", names() == ["Gamma", "Alpha", "Beta"] and str(w.apply_btn.cget("state")) == "disabled" and str(w.undo_btn.cget("state")) == "normal")

@@ -474,6 +474,43 @@ def browser_running(exe):
     return name.lower() in out.lower()
 
 
+def browser_pids(exe, psutil_mod=None):
+    """The programs of this one browser that are running (every process started from this exact file, so Opera and Opera GX, which
+    are both opera.exe, are told apart): [pid, ...]; None when the PC's programs can't be looked at."""
+    import os
+    if psutil_mod is None:
+        try:
+            import psutil as psutil_mod
+        except ImportError:
+            return None
+    want = os.path.normcase(os.path.abspath(str(exe)))
+    me_pid = os.getpid()
+    out = []
+    try:
+        for p in psutil_mod.process_iter(["pid", "exe"]):
+            try:
+                path = p.info.get("exe") or ""
+                if path and p.info["pid"] != me_pid and os.path.normcase(os.path.abspath(path)) == want:
+                    out.append(p.info["pid"])
+            except Exception:                                       # noqa: BLE001 - one program we may not look at
+                continue
+    except Exception:                                               # noqa: BLE001
+        return None
+    return out
+
+
+def kill_browser(exe, psutil_mod=None):
+    """Stop the browser completely (its windows, its helpers and what it keeps running in the tray): asks nicely, then forces.
+    Returns how many programs were stopped; None when the PC's programs can't be looked at."""
+    pids = browser_pids(exe, psutil_mod)
+    if pids is None:
+        return None
+    if not pids:
+        return 0
+    from toolbox_app import modmgr_engine as me
+    return me.kill_pids(pids, psutil_mod=psutil_mod)
+
+
 def make_shortcut(link_path, exe, folder):
     """A shortcut that starts the browser with the extension loaded (the switch is needed every time the browser starts)."""
     import os

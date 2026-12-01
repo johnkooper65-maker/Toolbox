@@ -279,6 +279,27 @@ class SoundboardTool(BaseTool):
         self.apply_voice()
         self._save_soon()
 
+    def pick_default_mic(self):
+        """Choose the Windows default microphone (or the first real one) and open it. Returns its name, or None when there is none."""
+        pick = None
+        try:
+            pick = self.backend.default_input() if self.backend is not None and hasattr(self.backend, "default_input") else None
+        except Exception:  # noqa: BLE001
+            pick = None
+        if pick is None:
+            pick = next((d for d in self.inputs if "cable" not in d.name.lower()), self.inputs[0] if self.inputs else None)
+        if pick is None:
+            return None
+        self.mic_var.set(pick.name)
+        self.audio_changed()
+        return pick.name
+
+    def voice_path_text(self):
+        """The text of the 'Check the way of my voice' button."""
+        cable = any("cable input" in d.name.lower() for d in self.outputs)
+        problem, lines = se.voice_path_report(self.mixer.report() if self.mixer is not None else None, bool(self.voice.enabled), cable)
+        return ("Problem: " + problem + "\n\n" if problem else "Nothing wrong found.\n\n") + "\n".join(lines)
+
     def voice_monitor_changed(self):
         if self.voice.monitor and not self.mon_on.get():
             self.mon_on.set(True)                           # to hear yourself the speakers output has to be on
@@ -298,14 +319,7 @@ class SoundboardTool(BaseTool):
             return "The virtual cable isn't listed yet. If you just installed it, restart Windows and press \"Refresh the lists\"."
         self.out_var.set(cable.name)
         if self.mic_is_none() and self.inputs:
-            pick = None
-            try:
-                pick = self.backend.default_input() if self.backend is not None and hasattr(self.backend, "default_input") else None
-            except Exception:  # noqa: BLE001
-                pick = None
-            if pick is None:
-                pick = next((d for d in self.inputs if "cable" not in d.name.lower()), self.inputs[0])
-            self.mic_var.set(pick.name)
+            self.pick_default_mic()
         default = None
         try:
             default = self.backend.default_output() if self.backend is not None else None

@@ -121,7 +121,7 @@ vp.preset_var.set("Deep voice"); vp.pick_preset(); pump(.1)
 check("picking a preset fills the chain list", vp.listbox.size() == 1 and "Deep voice" in vp.listbox.get(0))
 check("the effect's sliders are shown", len(vp._param_widgets) == 1)
 vp.on_var.set(True); vp._toggled(); pump(.2)
-check("switching on reports the missing microphone", "no microphone" in vp.live.cget("text"))
+check("switching on without a microphone picks the default one and says so", t.mic_var.get() == "Microphone" and "Microphone" in vp.live.cget("text") and "now used" in vp.live.cget("text"), (t.mic_var.get(), vp.live.cget("text")))
 t.mic_var.set("Microphone"); t.audio_changed(); pump(1.0, lambda: t.mixer is not None and t.mixer.mic is not None)
 check("the mixer got the voice changer", t.mixer.mic_processor is not None and "ms" in vp.live.cget("text"), vp.live.cget("text"))
 # run a tone through the microphone and check it comes out changed
@@ -136,6 +136,9 @@ o = all_out(h)[n0 * 480:, 0].astype(np.float32)
 seg = o[len(o) // 2:len(o) // 2 + 24000]
 f = np.fft.rfftfreq(len(seg), 1 / 48000)[np.abs(np.fft.rfft(seg * np.hanning(len(seg)))).argmax()]
 check("the microphone comes out an octave higher on the cable", 540 < f < 660, f)
+txt = t.voice_path_text()
+check("the check button's text says where the voice goes and what went wrong", "Output: Speakers" in txt and "Microphone: Microphone" in txt and txt.startswith("Problem:") and "virtual cable" in txt, txt)
+check("the check button exists", vp.check_btn.winfo_exists())
 vp.on_var.set(False); vp._toggled(); pump(.1)
 check("switching off restores the plain microphone", t.mixer.mic_processor is None)
 vp.on_var.set(True); vp._toggled()

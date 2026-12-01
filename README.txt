@@ -1339,3 +1339,11 @@ v32.4: MOD MANAGER: LOAD ORDER (DEADLOCK), START WITH A PROFILE, PROFILE CODES, 
       tests/run_all.py (repo only) logs each test's output to a file and lists programs a test left running.
       Tests: test_v324_backups_codes / ui / loadorder / orderui / pycache / rar_bundled.
       Not done: Blue Star .json text merging and LogicMod (UE4SS) mods (needs a mod that uses them); the real LoversLab '?do=download' pop-up.
+      Added after the list above: extfiles.browser_pids(exe) / kill_browser(exe) (processes started from exactly that file, then modmgr_engine.kill_pids: terminate, wait, kill) and the
+      'Close <browser>' button per row in tools/browserext.py (askyesno first; 'is not running' / 'closed, press Install' in the steps box). soundboard_engine.Mixer counts what it does
+      (mic_blocks, mic_peak, mic_passed, out_blocks; report()); voice_path_report(rep, voice_on, cable_found) -> (first problem, lines); SoundboardTool.voice_path_text /
+      pick_default_mic (also used by setup_for_discord; VoicePage._toggled uses it when switched on without a microphone); 'Check the way of my voice' button. NOT verified on real
+      Windows audio: why a microphone would not reach CABLE Input on the person's PC; the report is there to show which step stops.
+      launcher.Launcher._root_destroyed: <Destroy> on the root stops the tray icon (pystray's thread is not a daemon: a window destroyed any other way than quit() kept the process alive;
+      this is what made 10 tests hang after printing their result on the Windows runner).
+      Tests: test_v324_closebrowser / voicepath / trayexit.

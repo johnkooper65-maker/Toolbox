@@ -185,7 +185,30 @@ class BrowserExtensionTool(BaseTool):
             tk.Label(row, text=name, width=16, anchor="w").pack(side="left")
             tk.Button(row, text=f"Install in {name}", command=lambda n=name, f=family, p=page, e=exe: self.auto_install(n, f, p, e)).pack(side="left")
             tk.Button(row, text="Show the steps", command=lambda n=name, f=family, p=page, e=exe: self.add_to(n, f, p, e)).pack(side="left", padx=6)
+            tk.Button(row, text=f"Close {name}", command=lambda n=name, e=exe: self.close_browser(n, e)).pack(side="left")
         theme.apply_theme_tree(self.list, theme.LAST_PAL)
+
+    def close_browser(self, name, exe):
+        """Kill the browser (all of its programs, also the ones left in the tray) so the extension can be installed: a browser that is
+        already open ignores the switch that loads the extension."""
+        pids = extfiles.browser_pids(exe)
+        if pids is None:
+            self.set_steps(f"Toolbox cannot look at the programs of this PC, so it cannot close {name}. Close it yourself (also in the tray next to the clock).")
+            return
+        if not pids:
+            self.set_steps(f"{name} is not running.")
+            return
+        if not messagebox.askyesno(f"Close {name}", f"{name} will be closed right now, with all its windows. Pages that are open are "
+                                   "lost (it asks for them back when it starts again, as after a crash), and a form you have not sent "
+                                   f"is lost. Close {name}?", parent=self):
+            return
+        n = extfiles.kill_browser(exe)
+        if n is None:
+            self.set_steps(f"{name} could not be closed. Close it yourself (also in the tray next to the clock).")
+        elif extfiles.browser_pids(exe):
+            self.set_steps(f"{name} is still running ({len(extfiles.browser_pids(exe))} programs). Close it yourself, then press Install again.")
+        else:
+            self.set_steps(f"{name} was closed. Press \"Install in {name}\" now.")
 
     def pair_code(self):
         """Switch the server on if needed and make a code that stays valid for 15 minutes (written next to the extension)."""
@@ -207,8 +230,8 @@ class BrowserExtensionTool(BaseTool):
             self.set_steps(why + "These are the steps that are left:\n\n" + self.steps.get("1.0", "end"))
             return
         if extfiles.browser_running(exe):
-            self.set_steps(f"{name} is open. Close it completely (also in the tray next to the clock) and press the button again: "
-                           "a browser that is already running ignores the load switch.")
+            self.set_steps(f"{name} is open. Close it completely (also in the tray next to the clock; the button \"Close {name}\" does that) "
+                           "and press the button again: a browser that is already running ignores the load switch.")
             return
         folder = extfiles.build(FOLDER / family, family, self.pair_code())
         try:

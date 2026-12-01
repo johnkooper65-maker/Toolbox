@@ -315,6 +315,45 @@ class Library:
         return items
 
 
+# ================================================================ checking the way of the voice
+def voice_path_report(rep, voice_on, cable_found=False):
+    """Words for 'does my microphone reach the output?': (the first thing that is wrong or "" , [lines of what was seen]).
+    `rep` is Mixer.report() or None when no mixer runs; `cable_found` = a virtual cable is among the outputs."""
+    if rep is None:
+        return ("Nothing is playing: no output is open. Pick an output at the top of the Soundboard.", ["The sound is not started."])
+    lines = [f"Output: {rep['out']} ({rep['out_channels']} ch, {rep['out_rate']} Hz), {rep['out_blocks']} blocks written"]
+    is_cable = "cable input" in rep["out"].lower() or "hi-fi cable" in rep["out"].lower()
+    if not rep["mic"]:
+        return ("No microphone is picked. Pick one under \"Mix in my microphone\" at the top of the Soundboard.", lines + ["Microphone: none picked"])
+    lines.append(f"Microphone: {rep['mic']} ({rep['mic_channels']} ch, {rep['mic_rate']} Hz)")
+    lines.append(f"Heard from the microphone: {rep['mic_blocks']} blocks in {rep['seconds']:.0f} s, loudest {rep['mic_peak'] * 100:.1f}% of full scale; "
+                 f"{rep['mic_passed']} blocks mixed into the output")
+    lines.append("Voice changer: " + ("on" if voice_on else "off (the microphone goes through as it is)"))
+    problem = ""
+    if rep["error"] or not rep["running"]:
+        problem = rep["error"] or "The sound stopped."
+    elif rep["seconds"] < 2:
+        problem = ""
+        lines.append("(Only just started: press the button again in a few seconds.)")
+    elif rep["mic_blocks"] == 0:
+        problem = ("The microphone was opened but Windows delivers no sound from it. Close other programs that hold it (exclusive mode in "
+                   "Windows Sound settings > the microphone > Properties > Advanced), try another microphone in the list, then press "
+                   "\"Refresh the lists\".")
+    elif rep["mic_peak"] < 0.005:
+        problem = ("Only silence comes from the microphone. Check that it is not muted, that the right one is picked, and that Windows lets "
+                   "desktop apps use it (Settings > Privacy & security > Microphone).")
+    elif rep["mic_passed"] == 0:
+        problem = "The sound of the microphone arrives but is not passed on. Press \"Refresh the lists\" and try again."
+    elif not is_cable:
+        problem = ("The output is \"%s\", not the virtual cable, so Discord and games cannot hear it. Press \"Set up for Discord\" (or pick "
+                   "\"CABLE Input\" as the output at the top)." % rep["out"]) if cable_found else \
+                  ("The output is \"%s\" and no virtual cable was found, so other programs cannot hear it. Install VB-Cable first." % rep["out"])
+    if not problem and rep["seconds"] >= 2:
+        lines.append("Your voice reaches \"%s\". In Discord choose \"CABLE Output\" as the input device; if it still hears nothing, turn its "
+                     "Noise Suppression off and set the Input Sensitivity to manual." % rep["out"])
+    return (problem, lines)
+
+
 # ================================================================ the mixer
 class Voice:
     def __init__(self, sid, data, gain=1.0):
@@ -346,6 +385,19 @@ class Mixer:
         self._mon_event = threading.Event()
         self._out_conv = self._mon_conv = self._mic_conv = None
         self._mic_started = self._mic_last_sound = 0.0
+        self.mic_blocks = 0                   # sound blocks the microphone delivered (what Windows hands over)
+        self.mic_peak = 0.0                   # the loudest of them, 0..1
+        self.mic_passed = 0                   # blocks of it that were mixed into the output
+        self.out_blocks = 0                   # blocks written to the output
+
+    def report(self):
+        """What the mixer has done so far, for the 'check the voice path' button: plain numbers, no judgement."""
+        return {"running": self.running, "error": self.error, "mic": self.mic.name if self.mic is not None else "",
+                "mic_rate": self.mic.rate if self.mic is not None else 0, "mic_channels": self.mic.channels if self.mic is not None else 0,
+                "out": self.out.name, "out_rate": self.out.rate, "out_channels": self.out.channels,
+                "mic_blocks": self.mic_blocks, "mic_peak": self.mic_peak, "mic_passed": self.mic_passed, "out_blocks": self.out_blocks,
+                "seconds": max(0.0, time.time() - self._mic_started) if self._mic_started else 0.0,
+                "voice": self.mic_processor is not None}
 
     def mic_silent_seconds(self):
         """How long the microphone has delivered nothing but silence (0 when there is no microphone or it was heard lately)."""
@@ -438,9 +490,13 @@ class Mixer:
             out = self._mic_conv.convert(bytes(data))
         except Exception:  # noqa: BLE001
             return
+        self.mic_blocks += 1
         try:
-            if len(out) >= 2 and int(np.abs(np.frombuffer(out[: len(out) // 2 * 2], dtype=np.int16)).max()) > 150:
-                self._mic_last_sound = time.time()
+            if len(out) >= 2:
+                peak = int(np.abs(np.frombuffer(out[: len(out) // 2 * 2], dtype=np.int16).astype(np.int32)).max())
+                self.mic_peak = max(self.mic_peak, peak / 32768.0)
+                if peak > 150:
+                    self._mic_last_sound = time.time()
         except ValueError:
             pass
         with self._lock:
@@ -501,6 +557,7 @@ class Mixer:
                 if self.mic is not None:
                     mic = self._take_mic()
                     if mic is not None:
+                        self.mic_passed += 1
                         mix = sounds + mic * self.mic_volume
                         if self.monitor_voice:
                             heard = mix
@@ -509,6 +566,7 @@ class Mixer:
                 out = self._out_conv.convert(data)
                 if out:
                     self._out_h.write(out)
+                    self.out_blocks += 1
                 if self._mon_h is not None:
                     self._mon_q.append(self._to_bytes(heard))
                     self._mon_event.set()

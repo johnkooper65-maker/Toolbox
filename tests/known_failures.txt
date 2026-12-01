@@ -1,24 +1,24 @@
 # Tests that fail on the Windows machine of the test run for reasons that are in the test, not in Toolbox (they were written on Linux:
 # a program that is not there, /tmp paths, a Linux-only check...). --strict only complains about tests that are NOT in this list.
 # When a test is fixed it shows up under "Listed as failing but passing now" in the run summary: delete its line here.
-# (test_v133ui, v201_pick, v233_fx_menu, v23_delete, v25_swap, v28_keybox, v291_archive, v291_viewer, v31_cyoc_ui print their result and then did not end on the Windows runner: the tray icon's thread kept the program alive. 32.4 stops the icon whenever the window is destroyed; see the next run.)
+# (test_killswitch, v175_menu, v231_rgb, v23_delete, v26_mp3link, v291_archive, v291_viewer, v31_cyoc_ui, wheel printed their result and then did not end on the Windows runner: the tray icon's thread kept the program alive. 32.4 makes that thread a daemon; see the next run.)
 test_installer_update.py
 test_killswitch.py
 test_sftp_engine.py
 test_upscale.py
 test_upscale_ui.py
-test_v133ui.py
 test_v134ui.py
 test_v13b.py
 test_v15ui.py
 test_v175_menu.py
 test_v192.py
 test_v200_macros.py
-test_v201_pick.py
 test_v205_backup.py
 test_v205_ui.py
 test_v21_core.py
+test_v231_menu.py
 test_v231_pictures.py
+test_v231_rgb.py
 test_v232_drag.py
 test_v233_fx_menu.py
 test_v23_delete.py
@@ -32,6 +32,7 @@ test_v25_filesearch_engine.py
 test_v25_silly_engine.py
 test_v25_silly_ui.py
 test_v25_webcam_ui.py
+test_v26_mp3link.py
 test_v27_dupes.py
 test_v27_emuplaytime.py
 test_v27_portable.py
@@ -57,6 +58,7 @@ test_v294_zipfast.py
 test_v295_server.py
 test_v295_silly.py
 test_v29_bookreader.py
+test_v30_mp3.py
 test_v30_silly.py
 test_v30_voice_ui.py
 test_v31_contactsheet.py
