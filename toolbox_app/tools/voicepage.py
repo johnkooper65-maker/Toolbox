@@ -332,9 +332,12 @@ class VoicePage(tk.Frame):
         picked = None
         if self.state.enabled and self.tool_mic_missing() and getattr(self.tool, "inputs", None):
             picked = self.tool.pick_default_mic()               # switched on without a microphone, it would change nothing: use the default one
+        raised = bool(self.state.enabled and getattr(self.tool, "raise_mic_volume", None) and self.tool.raise_mic_volume())
         self.changed()
         if picked:
             self.live.config(text=f"On. The microphone \"{picked}\" is now used (change it under \"Mix in my microphone\" at the top).", fg=MUTED)
+        if raised:
+            self.live.config(text="On. The Microphone volume on the Soundboard tab was at 0%, so no voice would come out: it is back at 100%.", fg=MUTED)
 
     def check_path(self):
         """Say where the voice stops on its way from the microphone to the output (what the mixer has seen so far)."""

@@ -1344,6 +1344,9 @@ v32.4: MOD MANAGER: LOAD ORDER (DEADLOCK), START WITH A PROFILE, PROFILE CODES, 
       (mic_blocks, mic_peak, mic_passed, out_blocks; report()); voice_path_report(rep, voice_on, cable_found) -> (first problem, lines); SoundboardTool.voice_path_text /
       pick_default_mic (also used by setup_for_discord; VoicePage._toggled uses it when switched on without a microphone); 'Check the way of my voice' button. NOT verified on real
       Windows audio: why a microphone would not reach CABLE Input on the person's PC; the report is there to show which step stops.
+      FOUND on the person's PC (computer-use test, installed 32.3): the Soundboard tab's 'Microphone volume' slider was at 0%; Mixer mixes `mic * mic_volume`, so the voice went in (level meter moved) and nothing came out
+      (Windows 'CABLE Output' test read 0%; after the slider was raised it read 21%). Fix: SoundboardTool.raise_mic_volume() (0% -> 100%) is called when the voice changer is switched on (VoicePage._toggled), from
+      apply_audio when it is on and a microphone is picked, and from setup_for_discord; Mixer.report() carries mic_volume and voice_path_report names a 0% volume. Test: test_v324_micvolume.py.
       launcher.Launcher._root_destroyed: <Destroy> on the root stops the tray icon (pystray's thread is not a daemon: a window destroyed any other way than quit() kept the process alive;
       this is what made 10 tests hang after printing their result on the Windows runner).
       Tests: test_v324_closebrowser / voicepath / trayexit.

@@ -294,6 +294,15 @@ class SoundboardTool(BaseTool):
         self.audio_changed()
         return pick.name
 
+    def raise_mic_volume(self):
+        """The voice changer sends the microphone through the 'Microphone volume' slider of this tab: at 0% the voice goes in and nothing
+        comes out. Put it to normal. Returns True when it had to be moved."""
+        if self.mic_vol.get() >= 1:
+            return False
+        self.mic_vol.set(100)
+        self._mic_vol_moved(100)
+        return True
+
     def voice_path_text(self):
         """The text of the 'Check the way of my voice' button."""
         cable = any("cable input" in d.name.lower() for d in self.outputs)
@@ -330,6 +339,7 @@ class SoundboardTool(BaseTool):
             self.mon_on.set(True)
         self.voice.enabled = True
         self.voice_page.on_var.set(True)
+        self.raise_mic_volume()
         self.audio_changed()
         self.voice_page.refresh_live()
         return ("Done. Your voice now goes to \"CABLE Input\". In Discord open Settings > Voice & Video and choose "
@@ -540,6 +550,8 @@ class SoundboardTool(BaseTool):
             self._summary()
             return
         mic = None if self.mic_var.get() == NONE_MIC else self._device(self.inputs, self.mic_var.get())
+        if mic is not None and self.voice.enabled:
+            self.raise_mic_volume()                      # a voice changer that is on with the microphone at 0% would be silent
         mon = self._device(self.outputs, self.mon_var.get()) if self.mon_on.get() else None
         if mon is not None and mon.key == out.key:
             mon = None                                   # the same output twice would only play everything doubled

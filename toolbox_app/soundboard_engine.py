@@ -328,6 +328,8 @@ def voice_path_report(rep, voice_on, cable_found=False):
     lines.append(f"Microphone: {rep['mic']} ({rep['mic_channels']} ch, {rep['mic_rate']} Hz)")
     lines.append(f"Heard from the microphone: {rep['mic_blocks']} blocks in {rep['seconds']:.0f} s, loudest {rep['mic_peak'] * 100:.1f}% of full scale; "
                  f"{rep['mic_passed']} blocks mixed into the output")
+    if "mic_volume" in rep:
+        lines.append(f"Microphone volume (Soundboard tab): {rep['mic_volume'] * 100:.0f}%")
     lines.append("Voice changer: " + ("on" if voice_on else "off (the microphone goes through as it is)"))
     problem = ""
     if rep["error"] or not rep["running"]:
@@ -342,6 +344,9 @@ def voice_path_report(rep, voice_on, cable_found=False):
     elif rep["mic_peak"] < 0.005:
         problem = ("Only silence comes from the microphone. Check that it is not muted, that the right one is picked, and that Windows lets "
                    "desktop apps use it (Settings > Privacy & security > Microphone).")
+    elif rep.get("mic_volume", 1.0) < 0.01:
+        problem = ("The Microphone volume on the Soundboard tab is at 0%, so your voice is mixed into the output at no volume at all. "
+                   "Move that slider up (100% is normal) and press this button again.")
     elif rep["mic_passed"] == 0:
         problem = "The sound of the microphone arrives but is not passed on. Press \"Refresh the lists\" and try again."
     elif not is_cable:
@@ -397,7 +402,7 @@ class Mixer:
                 "out": self.out.name, "out_rate": self.out.rate, "out_channels": self.out.channels,
                 "mic_blocks": self.mic_blocks, "mic_peak": self.mic_peak, "mic_passed": self.mic_passed, "out_blocks": self.out_blocks,
                 "seconds": max(0.0, time.time() - self._mic_started) if self._mic_started else 0.0,
-                "voice": self.mic_processor is not None}
+                "voice": self.mic_processor is not None, "mic_volume": self.mic_volume}
 
     def mic_silent_seconds(self):
         """How long the microphone has delivered nothing but silence (0 when there is no microphone or it was heard lately)."""
