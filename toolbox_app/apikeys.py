@@ -43,6 +43,14 @@ KEYS = [
      "secret": True, "optional": True, "url": "https://www.virustotal.com/gui/join-us", "button": "Get a free key",
      "hint": "Lets the Malware Checker ask VirusTotal about a file's fingerprint. Sign up, then open your profile > "
              "API key. Only the fingerprint is sent, never the file."},
+    {"id": "elevenlabs", "label": "ElevenLabs API key (optional)", "tool": "Mic tools", "cfg": "elevenlabs_key",
+     "secret": True, "optional": True, "url": "https://elevenlabs.io/app/settings/api-keys", "button": "Get a free key",
+     "hint": "Unlocks character voices on the Voice changer tab. The free plan includes the API; sign up, then open "
+             "Developers > API Keys."},
+    {"id": "fakeyou", "label": "FakeYou API token (optional)", "tool": "Mic tools", "cfg": "fakeyou_key",
+     "secret": True, "optional": True, "url": "https://fakeyou.com/", "button": "Open FakeYou",
+     "hint": "Unlocks the FakeYou character voices (type a line, hear it). Log in on FakeYou and paste your API token "
+             "from your account settings."},
 ]
 
 

@@ -254,6 +254,7 @@ STRINGS = {
     'Sounds volume': '声音音量',
     'Stop all sounds': '停止所有声音',
     'Soundboard': '音效板',
+    'Mic tools': '麦克风工具',
     'Sounds': '声音',
     'Share my screen (I am the host)': '共享我的屏幕（我是主机）',
     'Connect to another PC (I am the guest)': '连接到另一台电脑（我是访客）',

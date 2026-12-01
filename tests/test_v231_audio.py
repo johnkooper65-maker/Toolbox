@@ -126,7 +126,7 @@ app.show_menu(); pump(.2)
 audiosplit.AudioSplitTool.problem_check = staticmethod(lambda: (time.sleep(0.3), "")[1])
 
 # ============================================================ Soundboard
-e = next(x for x in app.tool_entries() if x["name"] == "Soundboard")
+e = next(x for x in app.tool_entries() if x.get("id", x["name"]) == "Soundboard")
 before = len(Fake.instances)
 t0 = time.perf_counter(); app.open_entry(e); root.update(); opened_in = time.perf_counter() - t0
 t = app.tool

@@ -254,6 +254,7 @@ STRINGS = {
     'Sounds volume': 'サウンド音量',
     'Stop all sounds': 'すべてのサウンドを停止',
     'Soundboard': 'サウンドボード',
+    'Mic tools': 'マイクツール',
     'Sounds': 'サウンド',
     'Share my screen (I am the host)': '画面を共有する（自分がホスト）',
     'Connect to another PC (I am the guest)': '別のPCに接続する（自分がゲスト）',

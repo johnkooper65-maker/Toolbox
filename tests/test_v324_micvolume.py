@@ -65,7 +65,7 @@ def pump(t=.25, cond=None):
         if cond and cond(): return True
     return bool(cond and cond())
 pump(.5)
-app.open_entry([x for x in TOOLS if x["name"] == "Soundboard"][0]); pump(.9); t = app.tool; vp = t.voice_page
+app.open_entry([x for x in TOOLS if x.get("id", x["name"]) == "Soundboard"][0]); pump(.9); t = app.tool; vp = t.voice_page
 t.notebook.select(t.tab_voice); pump(.3)
 t.mic_var.set("Microphone"); t.audio_changed(); pump(3, lambda: t.mixer is not None and t.mixer.mic is not None)
 t.mic_vol.set(0); t._mic_vol_moved(0); pump(.2)

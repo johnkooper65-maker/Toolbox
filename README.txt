@@ -1350,3 +1350,11 @@ v32.4: MOD MANAGER: LOAD ORDER (DEADLOCK), START WITH A PROFILE, PROFILE CODES, 
       launcher.Launcher._root_destroyed: <Destroy> on the root stops the tray icon (pystray's thread is not a daemon: a window destroyed any other way than quit() kept the process alive;
       this is what made 10 tests hang after printing their result on the Windows runner).
       Tests: test_v324_closebrowser / voicepath / trayexit.
+      Mic tools (id stays "Soundboard"; registry name/short "Mic tools", icon "microphone" = menu._glyph_microphone). New files: sfx_engine.py (Openverse audio search, source=freesound, https only, SECURE_PREFIXES lets
+      the tests use a local server; category=sound_effect returns 0 results and a plain search also returns music, so it is not used), tools/soundsearch.py (SoundSearchWindow; adding = SoundboardTool.start_adding with ("sfx", url) jobs,
+      title/page kept in sfx_meta), character_engine.py (ElevenLabs / FakeYou / Rvc providers with voices() / change() / speak(), decode_reply, frames_to_wav16k), tools/charactervoices.py (CharacterPanel at the end of the
+      Voice changer tab; hidden until the key / the RVC folder is set; provider_factory is the test hook, assign a staticmethod). Mixer.begin_capture / end_capture / mic_hold record the microphone before the effects.
+      apikeys.KEYS has elevenlabs and fakeyou (optional). Real, checked here: Openverse search and download. NOT verified (no key / throttled / not installed here): ElevenLabs voice changer and speak against the live service
+      (endpoints from its documentation; PCM 16 kHz asked first, mp3 fallback), FakeYou (its voice-conversion endpoints returned 404 and anonymous speak is throttled: only the typed-line path is built, with a token),
+      RVC (rvc-python's command line `python -m rvc_python cli -i -o -mp [-ip] -de`; the fake runner in the tests checks the arguments only), and all of it on Windows until CI runs.
+      Tests: test_v324_characters (engines against a local fake server), test_v324_micui (rename, search window, character card).

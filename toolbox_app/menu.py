@@ -291,6 +291,17 @@ def _glyph_headphones(d, S, c):
     d.rounded_rectangle([.68 * S, .52 * S, .86 * S, .80 * S], radius=int(.06 * S), fill=WHITE)
 
 
+def _glyph_microphone(d, S, c):
+    # a microphone: a capsule with a grille, the holder arc under it, a stem and a foot
+    w = max(2, int(.05 * S))
+    d.rounded_rectangle([.37 * S, .10 * S, .63 * S, .56 * S], radius=int(.13 * S), fill=WHITE)
+    for gy in (.22, .31, .40):
+        d.line([.43 * S, gy * S, .57 * S, gy * S], fill=c, width=max(1, int(.025 * S)))
+    d.arc([.26 * S, .30 * S, .74 * S, .74 * S], start=0, end=180, fill=WHITE, width=w)
+    d.line([.5 * S, .74 * S, .5 * S, .88 * S], fill=WHITE, width=w)
+    d.line([.34 * S, .89 * S, .66 * S, .89 * S], fill=WHITE, width=w)
+
+
 def _glyph_dice(d, S, c):
     # a six-sided die (five pips) with a coin leaning against it
     d.rounded_rectangle([.10 * S, .12 * S, .60 * S, .62 * S], radius=int(.09 * S), fill=WHITE)
@@ -482,7 +493,7 @@ ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calend
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim}
+               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim}
 
 
 def _load_font(px):

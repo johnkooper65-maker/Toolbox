@@ -150,11 +150,11 @@ TOOLS = [
      "desc": "Pick one sound output and have everything it plays come out of a second output too, "
              "so two speakers or headphones play at the same time",
      "icon": "audio", "colors": ("#5eead4", "#4f46e5")},
-    {"name": "Soundboard", "short": "Soundboard", "cls": SoundboardTool,
-     "desc": "A grid of sounds you play with one click, like myinstants. Add them from a YouTube or SoundCloud link or "
-             "an mp3, favorite and search them, and play them into any output - or into your microphone through a "
-             "virtual cable",
-     "icon": "soundboard", "colors": ("#fb923c", "#db2777")},
+    {"name": "Mic tools", "id": "Soundboard", "short": "Mic tools", "cls": SoundboardTool,
+     "desc": "Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a "
+             "YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, "
+             "played into any output or into your microphone through a virtual cable",
+     "icon": "microphone", "colors": ("#fb923c", "#db2777")},
     {"name": "Reminders", "short": "Reminders", "cls": RemindersTool,
      "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
              "open the link in your browser. Reminders you haven't read have a red dot",

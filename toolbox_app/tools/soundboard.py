@@ -9,6 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import audio_engine as ae
+from toolbox_app import sfx_engine
 from toolbox_app import core
 from toolbox_app import soundboard_engine as se
 from toolbox_app import theme
@@ -211,7 +212,7 @@ class TileGrid(tk.Canvas):
 
 # ================================================================ the tool
 class SoundboardTool(BaseTool):
-    TITLE = "Soundboard"
+    TITLE = "Mic tools"
     TABS = [("sounds", "Soundboard"), ("voice", "Voice changer")]
     # Tests (and nothing else) replace these three:
     backend_factory = staticmethod(lambda: ae.PawBackend())
@@ -226,6 +227,8 @@ class SoundboardTool(BaseTool):
         self.mixer = None
         self.outputs, self.inputs = [], []
         self.adding = False
+        self.sfx_meta = {}                      # download link -> (title, page) of the sounds picked in 'Find sounds online'
+        self._search_win = None
         self.last_added = []
         self._apply_id = None
         self._save_id = None
@@ -803,6 +806,8 @@ class SoundboardTool(BaseTool):
         self.file_btn = tk.Button(row, text="Choose mp3 / file...", command=self.choose_files)
         self.file_btn.pack(side="left", padx=(8, 0))
         self.player_btn.pack(side="left", padx=(8, 0))
+        self.online_btn = tk.Button(row, text="Find sounds online...", command=self.open_sound_search)
+        self.online_btn.pack(side="left", padx=(8, 0))
         trow = tk.Frame(inner)
         trow.pack(fill="x", pady=(6, 0))
         tk.Label(trow, text="Only the part from", fg="#666666").pack(side="left")
@@ -826,6 +831,17 @@ class SoundboardTool(BaseTool):
             self.undo_btn.pack(side="right", padx=(8, 0))
         elif not self.last_added and self.undo_btn.winfo_ismapped():
             self.undo_btn.pack_forget()
+
+    def open_sound_search(self):
+        """The window that searches a free library of sound effects and adds the picked ones here."""
+        from toolbox_app.tools.soundsearch import SoundSearchWindow
+        win = self._search_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            win.focus_force()
+            return win
+        self._search_win = SoundSearchWindow(self)
+        return self._search_win
 
     def pick_from_player(self):
         """Open the MP3 Player, click a song, and come back here with it added as a sound."""
@@ -894,6 +910,7 @@ class SoundboardTool(BaseTool):
         try:
             for n, (kind, src) in enumerate(jobs, 1):
                 label = f"{n}/{len(jobs)} " if len(jobs) > 1 else ""
+                source = src
                 try:
                     if kind == "url":
                         from toolbox_app.tools.youtube import resolve_link
@@ -903,15 +920,21 @@ class SoundboardTool(BaseTool):
                                                     progress=lambda p, l=label: self.post("sb_status", f"{l}Downloading... {p}%"),
                                                     cancelled=self.cancel.is_set)
                         name = se.clean_name(title)
+                    elif kind == "sfx":
+                        title, landing = self.sfx_meta.get(src, ("Sound", src))
+                        self.post("sb_status", f"{label}Downloading...")
+                        path = sfx_engine.download(src, tmp, cancelled=self.cancel.is_set)
+                        name, source = se.clean_name(title), landing
                     else:
                         path, name = Path(src), se.name_from_path(src)
                     self.post("sb_status", f"{label}Converting...")
                     wav = self.lib.new_wav_path()
                     seconds, cut = se.convert_to_wav(path, wav, start, end)
-                    self.post("sb_added", str(wav), name, src, seconds, cut)
+                    self.post("sb_added", str(wav), name, source, seconds, cut)
                     added += 1
-                except ae.AudioError as e:
-                    self.post("sb_error", f"{label}{Path(src).name if kind == 'file' else src}: {e}")
+                except (ae.AudioError, sfx_engine.SfxError) as e:
+                    shown = self.sfx_meta.get(src, (src,))[0] if kind == "sfx" else (Path(src).name if kind == "file" else src)
+                    self.post("sb_error", f"{label}{shown}: {e}")
                 except Exception as e:  # noqa: BLE001
                     self.post("sb_error", f"{label}Something went wrong: {e}")
         finally:

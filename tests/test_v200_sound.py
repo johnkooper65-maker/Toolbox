@@ -267,8 +267,8 @@ def find(w, cls, text=None):
         o += find(c, cls, text)
     return o
 pump(.5)
-e = [t for t in TOOLS if t["name"] == "Soundboard"][0]
-check("registered with an icon and a description", e["icon"] == "soundboard" and "myinstants" in e["desc"])
+e = [t for t in TOOLS if t.get("id", t["name"]) == "Soundboard"][0]
+check("registered with an icon and a description", e["icon"] == "microphone" and e["name"] == "Mic tools" and "myinstants" in e["desc"])
 app.open_entry(e); pump(.9); t = app.tool
 g = t.grid_canvas
 check("the grid shows every sound as a tile", len(g.tiles) == 8 and g.count_lbl if False else len(g.tiles) == 8, len(g.tiles))

@@ -379,6 +379,8 @@ class Mixer:
         self.peak = 0.0
         self.mic_processor = None             # the voice changer: a function (n, 2) frames -> (n, 2) frames for the microphone
         self.monitor_voice = False            # also play the (changed) microphone on the monitor output
+        self.mic_hold = False                 # while recording for the character voices the microphone is kept out of the mix
+        self._cap = None                      # the recording (bytearray of 48 kHz stereo int16) while one is running
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._voices = []
@@ -484,6 +486,22 @@ class Mixer:
     def set_volume(self, v):
         self.volume = max(0.0, float(v))
 
+    CAPTURE_LIMIT = 60 * RATE * CHANNELS * 2        # a recording is never longer than a minute
+
+    def begin_capture(self):
+        """Start recording what the microphone hears (before any voice effect) and keep it out of the output meanwhile."""
+        with self._lock:
+            self._cap = bytearray()
+            self.mic_hold = True
+
+    def end_capture(self):
+        """Stop recording: (n, 2) int16 frames at 48 kHz (possibly none). The microphone goes back into the output."""
+        with self._lock:
+            data = bytes(self._cap or b"")
+            self._cap = None
+            self.mic_hold = False
+        return np.frombuffer(data[: len(data) // 4 * 4], dtype=np.int16).reshape(-1, CHANNELS).copy()
+
     def set_mic_volume(self, v):
         self.mic_volume = max(0.0, float(v))
 
@@ -505,6 +523,8 @@ class Mixer:
         except ValueError:
             pass
         with self._lock:
+            if self._cap is not None and len(self._cap) < self.CAPTURE_LIMIT:
+                self._cap += out
             self._mic_buf += out
             limit = int(self.buffer_ms / 1000.0 * RATE) * CHANNELS * 2
             if len(self._mic_buf) > limit:                 # falling behind: drop the oldest so the delay stays small
@@ -563,7 +583,7 @@ class Mixer:
                     mic = self._take_mic()
                     if mic is not None:
                         self.mic_passed += 1
-                        mix = sounds + mic * self.mic_volume
+                        mix = sounds if self.mic_hold else sounds + mic * self.mic_volume
                         if self.monitor_voice:
                             heard = mix
                 data = self._to_bytes(mix)

@@ -92,7 +92,7 @@ def pump(t=.25, cond=None):
         if cond and cond(): return True
     return bool(cond and cond())
 pump(.5)
-e = [t for t in TOOLS if t["name"] == "Soundboard"][0]
+e = [t for t in TOOLS if t.get("id", t["name"]) == "Soundboard"][0]
 app.open_entry(e); pump(.9); t = app.tool; vp = t.voice_page
 check("two main tabs: Soundboard and Voice changer", [x[1] for x in t.TABS] == ["Soundboard", "Voice changer"] and len(t.notebook.tabs()) == 2)
 check("the sounds tab still has the grid and the add bar", t.grid_canvas.winfo_exists() and t.add_btn.winfo_exists())

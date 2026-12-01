@@ -254,6 +254,7 @@ STRINGS = {
     'Sounds volume': 'Громкость звуков',
     'Stop all sounds': 'Остановить все звуки',
     'Soundboard': 'Звуковая панель',
+    'Mic tools': 'Инструменты микрофона',
     'Sounds': 'Звуки',
     'Share my screen (I am the host)': 'Показать мой экран (я хост)',
     'Connect to another PC (I am the guest)': 'Подключиться к другому ПК (я гость)',

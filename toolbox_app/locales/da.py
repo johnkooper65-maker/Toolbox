@@ -254,6 +254,7 @@ STRINGS = {
     'Sounds volume': 'Lydstyrke for lyde',
     'Stop all sounds': 'Stop alle lyde',
     'Soundboard': 'Lydbræt',
+    'Mic tools': 'Mikrofonværktøj',
     'Sounds': 'Lyde',
     'Share my screen (I am the host)': 'Del min skærm (jeg er vært)',
     'Connect to another PC (I am the guest)': 'Opret forbindelse til en anden pc (jeg er gæst)',

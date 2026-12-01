@@ -254,6 +254,7 @@ STRINGS = {
     'Sounds volume': 'مستوى صوت المؤثرات',
     'Stop all sounds': 'إيقاف كل الأصوات',
     'Soundboard': 'لوحة الأصوات',
+    'Mic tools': 'أدوات الميكروفون',
     'Sounds': 'الأصوات',
     'Share my screen (I am the host)': 'مشاركة شاشتي (أنا المضيف)',
     'Connect to another PC (I am the guest)': 'الاتصال بحاسوب آخر (أنا الضيف)',

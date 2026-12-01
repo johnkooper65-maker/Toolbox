@@ -162,6 +162,11 @@ class VoicePage(tk.Frame):
         tk.Label(ei, text="Hz. Up = louder, down = quieter. The left sliders are bass, the right ones are treble.", fg=MUTED,
                  font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(2, 0))
 
+        # character voices (online services or RVC): nothing online is listed until a key is entered
+        from toolbox_app.tools.charactervoices import CharacterPanel
+        self.characters = CharacterPanel(self, self.tool)
+        self.characters.pack(fill="x", padx=10, pady=(10, 0))
+
         # discord / the virtual cable
         dc = tk.Frame(self)
         dc._card = True
