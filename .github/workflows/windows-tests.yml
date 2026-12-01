@@ -105,6 +105,12 @@ jobs:
           "Toolbox.exe is {0:N0} MB" -f $mb | Out-File -Append $env:GITHUB_STEP_SUMMARY
           # what is inside the exe: the RAR unpacker and the files Toolbox reads at start must be in it
           $list = python -m PyInstaller.utils.cliutils.archive_viewer -l -r -b dist\Toolbox.exe 2>&1 | Out-String
+          $lines = ($list -split "`n").Count
+          "archive_viewer listed $lines lines" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Write-Host "archive_viewer listed $lines lines; first lines:"
+          ($list -split "`n" | Select-Object -First 12) | ForEach-Object { Write-Host $_ }
+          Write-Host "lines that mention unrar:"
+          ($list -split "`n" | Where-Object { $_ -match "(?i)unrar" }) | ForEach-Object { Write-Host $_ }
           foreach ($need in @("UnRAR.exe", "modmgr_extras", "modmgr_windows")) {
             if ($list -notmatch [regex]::Escape($need)) { "MISSING in the exe: $need" | Out-File -Append $env:GITHUB_STEP_SUMMARY; throw "$need is not in Toolbox.exe" }
           }

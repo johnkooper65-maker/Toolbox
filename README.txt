@@ -1317,3 +1317,25 @@ v32.3: MOD MANAGER: PROFILES, BACKUP + GO BACK, DEPENDENCY CHECK, CLEAN-UP, INST
       Not done (32.4): Blue Star .json text merging and LogicMod (UE4SS) mods; testing with real mod.ini mods; real LoversLab '?do=download' pop-up (saved pages never contain it).
       Not done: load order by renaming Deadlock pakNN slots (profiles cover which mods are on, and the options).
       Tests: test_v323_backup / extras / ui / tabtiles / cleancache; test_v200_notes now also rejects text written to the maker (first person, 'send me', 'you requested' ...).
+v32.4: MOD MANAGER: LOAD ORDER (DEADLOCK), START WITH A PROFILE, PROFILE CODES, KEPT VERSIONS WINDOW, DEPENDENCY UPDATES; PYCACHE OUT OF THE FOLDER.
+      modmgr_extras.py additions (no Tk): backup_overview(mgr) (every mod that has kept versions, also removed ones: id, name, installed, backups, size; biggest first), delete_backup(b),
+      delete_all_backups(mgr) -> bytes; profile_to_code(mgr, name) / profile_from_code(mgr, code) ('TBXP1:' + urlsafe base64 of zlib json {game, name, mods}; whitespace ignored; refuses
+      another game, junk, > PROFILE_CODE_MAX chars, > 4 MB when unpacked (decompressobj max_length), takes at most 2000 mods; a name already taken gets ' 2', ' 3'...);
+      with_dependency_updates(mgr, mods, has_update) (installed mods the picked ones need that have an update, needed first, loops safe); load order for Deadlock: load_order(mgr)
+      (mods whose files are all pakNN_dir.vpk and present, winner = lowest slot first), plan_order(mgr, ids) (the slots those mods use are shared out again in the new order; other
+      files in addons keep theirs), apply_layout(mgr, layout, undo) / apply_order(mgr, ids) / undo_order(mgr) / can_undo_order(mgr) / recover_order(mgr).
+      JOURNAL (order-journal-<key>-<sha1(root)[:10]>.json in <DATA_DIR>/modmanager/): written (fsync + os.replace) BEFORE the first rename: {phase 'A'|'B', moves [{from, tmp, to}],
+      files {id: [names]}, undo {before, after}}. Phase A: every file steps aside to <from>.tbx<k>; a failure puts them back (journal removed, ModError 'close Deadlock'). Then phase is set
+      to 'B' and written, then tmp -> to. recover_order rolls FORWARD only (phase A: files still at 'from' step aside, phase set to B and written; phase B: only tmp -> to; a 'from'
+      is never touched after phase B because it can hold another mod's file) and then _finish_order stores the new files lists + store.extra['order_undo']. Called from
+      Deadlock.install and Deadlock.adopt_existing (before free_slots) and when the Load order window opens. Undo is refused when mods were installed/removed since (file lists differ).
+      modmgr_windows.py: BackupsWindow (Kept versions), LoadOrderWindow; ProfilesWindow got 'Switch and start the game' (tab.can_start_game / start_game; refused while tab.run_state != idle,
+      not started when the switch had a failure), 'Copy as a code', 'Add a profile from a code...'. tools/modmanager.py: ModTab.open_backups / open_load_order / can_reorder (Deadlock only)
+      / can_start_game + start_game (GameBananaTab -> launch, R2ModmanTab -> launch_modded) / status_text / expand_updates (R2ModmanTab uses with_dependency_updates; begin_update calls it).
+      main.py sets sys.pycache_prefix to %LOCALAPPDATA%\Toolbox\pycache (or ~/.cache/Toolbox/pycache) when run from source, unless PYTHONPYCACHEPREFIX / -B / frozen.
+      test_v15ui: the 'never backwards' check starts at the first determinate sample AFTER the indeterminate phase (the bar is determinate at 0 before the engine starts and wanders while indeterminate:
+      the old check failed about 1 run in 8 under load; the app itself does not move the bar back).
+      CI: .github/workflows/windows-tests.yml (repo only) has a 'build' job on every push: build.bat, then checks that UnRAR.exe, modmgr_extras and modmgr_windows are in the exe and that it runs 25 s.
+      tests/run_all.py (repo only) logs each test's output to a file and lists programs a test left running.
+      Tests: test_v324_backups_codes / ui / loadorder / orderui / pycache / rar_bundled.
+      Not done: Blue Star .json text merging and LogicMod (UE4SS) mods (needs a mod that uses them); the real LoversLab '?do=download' pop-up.

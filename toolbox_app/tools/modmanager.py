@@ -1086,6 +1086,9 @@ class ModTab(tk.Frame):
         self.count_label = tk.Label(row, text="", anchor="w")
         self.count_label.pack(side="left", padx=8)
         tk.Button(row, text="Clean up...", command=self.open_cleanup).pack(side="right")
+        tk.Button(row, text="Kept versions...", command=self.open_backups).pack(side="right", padx=(0, 6))
+        if self.can_reorder():
+            tk.Button(row, text="Load order...", command=self.open_load_order).pack(side="right", padx=(0, 6))
         tk.Button(row, text="Profiles...", command=self.open_profiles).pack(side="right", padx=(0, 6))
         self.back_btn = tk.Button(row, text="Go back to earlier version", command=self.rollback_selected, state="disabled")
         self.back_btn.pack(side="right", padx=(0, 6))
@@ -1125,6 +1128,37 @@ class ModTab(tk.Frame):
             self.say("Pick the game first.", True)
             return
         modmgr_windows.ProfilesWindow(self)
+
+    def open_backups(self):
+        from toolbox_app import modmgr_windows
+        if self.current_manager() is None:
+            self.say("Pick the game first.", True)
+            return
+        modmgr_windows.BackupsWindow(self)
+
+    def can_reorder(self):
+        """Whether the mods have an order that matters (Deadlock's pak01 ... pak99)."""
+        return False
+
+    def open_load_order(self):
+        from toolbox_app import modmgr_windows
+        if self.current_manager() is None:
+            self.say("Pick the game first.", True)
+            return
+        modmgr_windows.LoadOrderWindow(self)
+
+    def can_start_game(self):
+        """Whether the Profiles window offers 'Switch and start the game' (a game the Toolbox can start)."""
+        return False
+
+    def start_game(self):
+        self.say("The Toolbox cannot start this game.", True)
+
+    def status_text(self):
+        try:
+            return str(self.status.cget("text"))
+        except tk.TclError:
+            return ""
 
     def open_cleanup(self):
         from toolbox_app import modmgr_windows
@@ -2439,9 +2473,14 @@ class ModTab(tk.Frame):
             return
         self.begin_update(mods)
 
+    def expand_updates(self, mods):
+        """The mods to update: the picked ones, and (where mods list what they need) the needed ones that have an update, first."""
+        return list(mods)
+
     def begin_update(self, mods):
         if self.refuse_busy():
             return
+        mods = self.expand_updates(mods)
         mods = [dict(m, _latest=self.updates[str(m["id"])].get("latest", "")) for m in mods
                 if self.has_update(m) and not m.get("foreign")]
         if not mods:
@@ -2773,6 +2812,12 @@ class GameBananaTab(ModTab):
     def launch(self):
         self.begin_launch(self.GAME_NAME, self.STEAM_ID, [], self.game_path())
 
+    def can_start_game(self):
+        return True
+
+    def start_game(self):
+        self.launch()
+
     def current_manager(self):
         p = self.game_path()
         if not p or not os.path.isdir(p):
@@ -2855,6 +2900,9 @@ class DeadlockTab(GameBananaTab):
     GB_ID, STEAM_ID = me.DEADLOCK_GB, me.DEADLOCK_STEAM
     MANAGER = me.Deadlock
     NOTE = me.MOD_NOTE["deadlock"]
+
+    def can_reorder(self):
+        return True
 
     def build_extra(self, row):
         self.patch_label = tk.Label(row, text="", anchor="w")
@@ -3137,6 +3185,12 @@ class R2ModmanTab(ModTab):
         self.manager.loader = (g or {}).get("loader", "")         # mods that are not from Thunderstore go where this loader reads them
         return self.manager
 
+    def can_start_game(self):
+        return True
+
+    def start_game(self):
+        self.launch_modded()
+
     def launch_modded(self):
         g, d = self.community(), self.profile_dir()
         if g is None or not d:
@@ -3304,6 +3358,12 @@ class R2ModmanTab(ModTab):
                 mgr.set_enabled(m["id"], False)
             except me.ModError:
                 pass
+
+    def expand_updates(self, mods):
+        mgr = self.current_manager()
+        if mgr is None:
+            return list(mods)
+        return mx.with_dependency_updates(mgr, mods, self.has_update)
 
     # ---- what a mod needs (32.3)
     def install(self):

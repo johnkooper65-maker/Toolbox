@@ -163,6 +163,67 @@ def restore_backup(mgr, mod_id, which=None):
     return meta["entry"]
 
 
+def dir_size(path):
+    total = 0
+    for dirpath, _dirs, names in os.walk(path):
+        for n in names:
+            try:
+                total += (Path(dirpath) / n).stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def backup_overview(mgr):
+    """Every mod that has kept versions (also mods that were removed since): [{"id","name","installed","backups":[list_backups item],"size"}],
+    biggest first. The size is what the kept files add up to (a kept file that is linked to another copy takes no extra room)."""
+    base = backup_base(mgr)
+    out = []
+    try:
+        folders = sorted(os.listdir(base))
+    except OSError:
+        return []
+    for folder in folders:
+        found = []
+        sub = base / folder
+        try:
+            versions = sorted(os.listdir(sub))
+        except OSError:
+            continue
+        for n in versions:
+            try:
+                meta = json.loads((sub / n / "meta.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            found.append({"dir": sub / n, "when": int(meta.get("when", 0)), "version": meta.get("version", ""), "name": meta.get("name", ""),
+                          "reason": meta.get("reason", ""), "size": int(meta.get("size", 0)), "meta": meta,
+                          "t": int(meta.get("t") or int(meta.get("when", 0)) * 10 ** 9)})
+        if not found:
+            continue
+        found.sort(key=lambda b: (b["t"], str(b["dir"])), reverse=True)
+        mod_id = found[0]["meta"].get("id", folder)
+        out.append({"id": mod_id, "name": found[0]["name"] or str(mod_id), "installed": bool(mgr.store.get(mod_id)),
+                    "backups": found, "size": sum(b["size"] for b in found)})
+    out.sort(key=lambda r: r["size"], reverse=True)
+    return out
+
+
+def delete_backup(b):
+    """Remove one kept version (a list_backups / backup_overview item)."""
+    shutil.rmtree(b["dir"], ignore_errors=True)
+    try:
+        b["dir"].parent.rmdir()                              # (the mod's folder too when it was the last one)
+    except OSError:
+        pass
+
+
+def delete_all_backups(mgr):
+    """Remove every kept version of this game. Returns how many bytes of kept files were removed."""
+    total = sum(r["size"] for r in backup_overview(mgr))
+    shutil.rmtree(backup_base(mgr), ignore_errors=True)
+    return total
+
+
 def describe_backup(b):
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(b["when"])) if b["when"] else "earlier"
     ver = f"version {b['version']}" if b["version"] else "the earlier version"
@@ -251,6 +312,63 @@ def apply_profile(mgr, name):
     return report
 
 
+PROFILE_CODE_PREFIX = "TBXP1:"
+PROFILE_CODE_MAX = 200_000                            # characters; a profile with hundreds of mods is far below this
+
+
+def profile_to_code(mgr, name):
+    """A profile as one line of text that can be sent to someone (the mods themselves are not in it, only which ones are on)."""
+    import base64
+    import zlib
+    p = (mgr.store.extra.get("profiles") or {}).get(name)
+    if not p:
+        raise ModError("That profile does not exist.")
+    data = {"game": mgr.key, "name": name, "mods": p.get("mods", {})}
+    raw = zlib.compress(json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8"), 9)
+    return PROFILE_CODE_PREFIX + base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+def profile_from_code(mgr, code):
+    """Save the profile a code carries (under its own name, or "name 2" ... when that name is taken) and return that name."""
+    import base64
+    import zlib
+    text = re.sub(r"\s+", "", str(code or ""))
+    if not text.startswith(PROFILE_CODE_PREFIX):
+        raise ModError("That is not a profile code.")
+    if len(text) > PROFILE_CODE_MAX:
+        raise ModError("That profile code is too big.")
+    try:
+        raw = zlib.decompressobj().decompress(base64.urlsafe_b64decode(text[len(PROFILE_CODE_PREFIX):] + "=" * (-len(text) % 4)), 4_000_000)
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, zlib.error, UnicodeDecodeError) as e:
+        raise ModError("That profile code is damaged. Copy all of it again.") from e
+    if not isinstance(data, dict) or not isinstance(data.get("mods"), dict):
+        raise ModError("That is not a profile code.")
+    if data.get("game") != mgr.key:
+        raise ModError("That profile is for another game.")
+    mods = {}
+    for mod_id, r in list(data["mods"].items())[:2000]:
+        if not isinstance(r, dict):
+            continue
+        rec = {"name": str(r.get("name") or mod_id)[:120], "enabled": bool(r.get("enabled"))}
+        opts = r.get("options")
+        if isinstance(opts, dict):
+            rec["options"] = {str(g)[:120]: [str(o)[:120] for o in v][:64] for g, v in list(opts.items())[:64] if isinstance(v, list)}
+        mods[str(mod_id)[:200]] = rec
+    if not mods:
+        raise ModError("That profile has no mods in it.")
+    base = _clean_profile_name(data.get("name")) or "Imported profile"
+    with mgr.store.lock:
+        taken = mgr.store.extra.setdefault("profiles", {})
+        name, n = base, 1
+        while name in taken:
+            n += 1
+            name = f"{base} {n}"[:40]
+        taken[name] = {"saved": int(time.time()), "mods": mods}
+        mgr.store.save()
+    return name
+
+
 def profile_report_text(name, rep):
     parts = [f"Profile \"{name}\": {len(rep['on'])} switched on, {len(rep['off'])} switched off"
              + (f", options changed for {len(rep['options'])}" if rep["options"] else "") + "."]
@@ -299,6 +417,27 @@ def dependents(mgr, mod_id):
             continue
         if any(dep_key(d).lower() == key for d in m.get("dependencies", [])):
             out.append(m["name"])
+    return out
+
+
+def with_dependency_updates(mgr, mods, has_update):
+    """`mods` plus the installed mods they need that have an update waiting, the ones needed first. (Updating a mod without the newer
+    mods it needs is what breaks it.) `has_update(mod)` says whether an installed mod has an update."""
+    by_id = {str(m["id"]).lower(): m for m in mgr.installed() if not m.get("foreign")}
+    out, seen = [], set()
+
+    def visit(m):
+        key = str(m["id"]).lower()
+        if key in seen:
+            return
+        seen.add(key)
+        for dep in m.get("dependencies", []) or []:
+            d = by_id.get(dep_key(dep).lower())
+            if d is not None and has_update(d):
+                visit(d)
+        out.append(m)
+    for m in mods:
+        visit(m)
     return out
 
 
@@ -500,3 +639,187 @@ class InstallClock:
         if self.avg_secs > 0:
             return self.avg_secs * len(sizes)
         return None
+
+
+# ------------------------------------------------------------------ load order (Deadlock): which pakNN slot each mod has
+# Deadlock reads addons/pak01_dir.vpk ... pak99_dir.vpk and when two mods change the same thing the LOWER number wins. Changing the
+# order means renaming files, so every change is written to a journal first: a change that is cut short (power off, a crash, a
+# locked file) is finished or undone the next time, never left half done.
+def order_journal_path(mgr):
+    tag = hashlib.sha1(str(Path(mgr.root)).lower().encode("utf-8", "replace")).hexdigest()[:10]
+    return me.mm_log_path().parent / "modmanager" / f"order-journal-{mgr.key}-{tag}.json"
+
+
+def load_order(mgr):
+    """The mods that can be put in an order, the one that wins first: [{"id","name","files","slots","enabled"}]. Mods whose files are
+    not all there, or are not named pakNN_dir.vpk, keep their place and are not listed."""
+    out = []
+    for m in mgr.store.mods:
+        files = list(m.get("files") or [])
+        if m.get("foreign") or not files:
+            continue
+        slots, ok, on = [], True, False
+        for f in files:
+            mt = me.PAK_RE.match(str(f))
+            p = mgr.addons / f
+            if not mt or mt.group(2) or not (p.exists() or me._off(p).exists()):
+                ok = False
+                break
+            slots.append(int(mt.group(1)))
+            on = on or p.exists()
+        if ok:
+            out.append({"id": str(m["id"]), "name": m.get("name", str(m["id"])), "files": files, "slots": slots, "enabled": on})
+    out.sort(key=lambda r: (min(r["slots"]), r["name"].lower()))
+    return out
+
+
+def plan_order(mgr, ids):
+    """The files each mod gets when the mods are put in the order `ids` (first = wins). The slots the mods use now are shared out again
+    in that order; slots of anything else in the folder stay where they are."""
+    cur = {r["id"]: r for r in load_order(mgr)}
+    ids = [str(i) for i in ids]
+    if len(ids) != len(set(ids)) or set(ids) != set(cur):
+        raise ModError("The list of mods changed. Close this window and open it again.")
+    slots = sorted(s for r in cur.values() for s in r["slots"])
+    layout, at = {}, 0
+    for mod_id in ids:
+        r = cur[mod_id]
+        n = len(r["files"])
+        take = slots[at:at + n]
+        at += n
+        names = [None] * n
+        for rank, k in enumerate(sorted(range(n), key=lambda k: r["slots"][k])):      # a mod with several files keeps their order
+            names[k] = f"pak{take[rank]:02d}_dir.vpk"
+        layout[mod_id] = names
+    return layout
+
+
+def _write_journal(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _finish_order(mgr, j):
+    """Store what the journal says (the list of files of each mod) and remember how to undo it. Then the journal is done."""
+    with mgr.store.lock:
+        for mod_id, names in j["files"].items():
+            m = mgr.store.get(mod_id)
+            if m is not None:
+                m["files"] = list(names)
+        if j.get("undo"):
+            mgr.store.extra["order_undo"] = j["undo"]
+        mgr.store.save()
+    try:
+        order_journal_path(mgr).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def recover_order(mgr):
+    """Finish a change of the order that was cut short. Returns True when there was one. Safe to call any time (no journal = nothing)."""
+    path = order_journal_path(mgr)
+    try:
+        j = json.loads(path.read_text(encoding="utf-8"))
+        moves = j["moves"]
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError):
+        me.mm_log("load order: the journal could not be read and was left alone")
+        return False
+    try:
+        for mv in moves if j.get("phase", "A") == "A" else ():             # (1) everything still in its old place steps aside
+            if Path(mv["from"]).exists() and not Path(mv["tmp"]).exists():   # (only before phase B: after it a "from" may hold another mod's file)
+                os.replace(mv["from"], mv["tmp"])
+        if j.get("phase", "A") == "A":
+            j["phase"] = "B"                                               # everything is aside: a second run only goes forward
+            _write_journal(path, j)
+        for mv in moves:                                                   # (2) and goes to its new place
+            if Path(mv["tmp"]).exists():
+                if Path(mv["to"]).exists():
+                    raise ModError(f"{Path(mv['to']).name} is in the way, so the earlier change of the load order could not be finished.")
+                os.replace(mv["tmp"], mv["to"])
+    except OSError as e:
+        raise ModError("The load order was left half changed by an earlier run, and finishing it did not work (is Deadlock running?). "
+                       "Close it and try again.") from e
+    _finish_order(mgr, j)
+    me.mm_log("load order: finished a change that was cut short")
+    return True
+
+
+def apply_layout(mgr, layout, undo=None):
+    """Rename the files so every mod has the files `layout` says ({mod id: [file names]}). Returns the number of files moved."""
+    recover_order(mgr)
+    moves, before = [], {}
+    for mod_id, names in layout.items():
+        m = mgr.store.get(mod_id)
+        if not m or len(m.get("files", [])) != len(names):
+            raise ModError("The list of mods changed. Close this window and open it again.")
+        before[mod_id] = list(m["files"])
+        for a, b in zip(m["files"], names):
+            if a == b:
+                continue
+            for suffix in ("", ".disabled"):
+                src = mgr.addons / (a + suffix)
+                if src.exists():
+                    moves.append({"from": str(src), "to": str(mgr.addons / (b + suffix))})
+    if not moves:
+        return 0
+    froms = {mv["from"].lower() for mv in moves}
+    tos = [mv["to"].lower() for mv in moves]
+    if len(set(tos)) != len(tos) or any(Path(mv["to"]).exists() and mv["to"].lower() not in froms for mv in moves):
+        raise ModError("A file in the addons folder is in the way, so nothing was changed. Press Look again in Clean up.")
+    for k, mv in enumerate(moves):
+        mv["tmp"] = mv["from"] + f".tbx{k}"
+    after = {k: list(v) for k, v in layout.items()}
+    j = {"v": 1, "phase": "A", "moves": moves, "files": after, "undo": undo if undo is not None else {"before": before, "after": after}}
+    path = order_journal_path(mgr)
+    _write_journal(path, j)
+    done = []
+    try:
+        for mv in moves:
+            os.replace(mv["from"], mv["tmp"])
+            done.append(mv)
+    except OSError as e:
+        try:                                                               # put back what was moved: nothing changed
+            for mv in reversed(done):
+                os.replace(mv["tmp"], mv["from"])
+            path.unlink()
+        except OSError:
+            raise ModError("The files could not be renamed, and putting them back did not work either. The Toolbox finishes the change "
+                           "the next time it looks at this game. Close Deadlock first.") from e
+        raise ModError("The files could not be renamed. Close Deadlock and try again. Nothing was changed.") from e
+    try:
+        j["phase"] = "B"                                                   # everything is aside: from here the change only goes forward
+        _write_journal(path, j)
+        for mv in moves:
+            os.replace(mv["tmp"], mv["to"])
+    except OSError as e:
+        raise ModError("The change could not be finished. It is finished the next time the Toolbox looks at this game. Close Deadlock.") from e
+    _finish_order(mgr, j)
+    me.mm_log(f"load order changed: {len(moves)} file{'s' if len(moves) != 1 else ''} renamed")
+    return len(moves)
+
+
+def apply_order(mgr, ids):
+    """Put the mods in the order `ids` (first = wins). Returns the number of files renamed (0 = the order was that already)."""
+    return apply_layout(mgr, plan_order(mgr, ids))
+
+
+def can_undo_order(mgr):
+    u = mgr.store.extra.get("order_undo")
+    if not u or not isinstance(u.get("before"), dict) or not isinstance(u.get("after"), dict):
+        return False
+    return all((mgr.store.get(k) or {}).get("files") == v for k, v in u["after"].items())
+
+
+def undo_order(mgr):
+    """Go back to the order before the last change. Not possible once mods were installed or removed since."""
+    if not can_undo_order(mgr):
+        raise ModError("There is no change of the order to undo (mods were installed or removed since, or nothing was changed).")
+    u = mgr.store.extra["order_undo"]
+    return apply_layout(mgr, {k: list(v) for k, v in u["before"].items()}, undo={"before": u["after"], "after": u["before"]})

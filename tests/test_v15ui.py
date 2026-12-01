@@ -49,7 +49,7 @@ while tool.busy and time.time() < end:
 del os.environ["FAKE_SLEEP"]; del os.environ["FAKE_START"]
 modes = [m for m, _, _ in samples]
 assert "indeterminate" in modes and "determinate" in modes, set(modes)
-first_det = modes.index("determinate")
+first_det = modes.index("determinate", modes.index("indeterminate"))      # (the bar is determinate at 0 before the engine starts, and wanders while indeterminate: only the part after counts)
 vals = [v for m, v, _ in samples[first_det:]]
 assert all(b >= a - 1e-6 for a, b in zip(vals, vals[1:])), "bar went backwards"
 assert any("Picture 1 of 2" in s for _, _, s in samples) and any("Picture 2 of 2" in s for _, _, s in samples)

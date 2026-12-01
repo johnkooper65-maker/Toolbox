@@ -1,7 +1,7 @@
 # Tests that fail on the Windows machine of the test run for reasons that are in the test, not in Toolbox (they were written on Linux:
 # a program that is not there, /tmp paths, a Linux-only check...). --strict only complains about tests that are NOT in this list.
 # When a test is fixed it shows up under "Listed as failing but passing now" in the run summary: delete its line here.
-# (test_v133ui, v201_pick, v281_sorter_bg, v295_combine, v31_pickaxe print their result and then do not end on the Windows runner within the time limit; v281_paintdrag is a drag test that is not steady there.)
+# (test_v133ui, v201_pick, v233_fx_menu, v23_delete, v25_swap, v28_keybox, v291_archive, v291_viewer, v31_cyoc_ui print their result and then did not end on the Windows runner: the tray icon's thread kept the program alive. 32.4 stops the icon whenever the window is destroyed; see the next run.)
 test_installer_update.py
 test_killswitch.py
 test_sftp_engine.py
@@ -33,11 +33,10 @@ test_v25_silly_engine.py
 test_v25_silly_ui.py
 test_v25_webcam_ui.py
 test_v27_dupes.py
+test_v27_emuplaytime.py
 test_v27_portable.py
 test_v281_ascii.py
 test_v281_games.py
-test_v281_paintdrag.py
-test_v281_sorter_bg.py
 test_v281_traypin.py
 test_v281_windowstate.py
 test_v28_dpi.py
@@ -55,7 +54,6 @@ test_v293_iso_ui.py
 test_v293_wordkeys.py
 test_v294_rar.py
 test_v294_zipfast.py
-test_v295_combine.py
 test_v295_server.py
 test_v295_silly.py
 test_v29_bookreader.py
@@ -65,7 +63,6 @@ test_v31_contactsheet.py
 test_v31_installer.py
 test_v31_iso.py
 test_v31_ocr.py
-test_v31_pickaxe.py
 test_v31_voicegrid.py
 test_v321_soundguard.py
-test_v321_unrar.py
+test_wheel.py

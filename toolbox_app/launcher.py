@@ -113,6 +113,7 @@ class Launcher:
         self.container.pack(fill="both", expand=True)
         self.grid_widget = None
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<Destroy>", self._root_destroyed, add="+")
         self.pending_update = None          # an update found while the window was hidden
         self.update_report = None           # where "Check now" in Settings wants its answer
         self.killed = killswitch.cached()   # tools the maintainer has switched off: {id: message}
@@ -543,6 +544,15 @@ class Launcher:
     def restart_in_safe_mode(self):
         safemode.request_next()
         self.restart_app()
+
+    def _root_destroyed(self, event):
+        """However the window goes away, the tray icon goes with it. Its thread (pystray) keeps a Python process alive after the
+        window is gone, so a copy of Toolbox that was closed in an unusual way would stay in the task manager."""
+        if event.widget is self.root:
+            try:
+                self.tray.hide()
+            except Exception:                                # noqa: BLE001 - closing must never fail because of the icon
+                pass
 
     def on_close(self):
         self.window_keeper.save_now()

@@ -2,6 +2,18 @@
 import os
 import sys
 
+# Running from the source (not the .exe): Python's compiled copies of the files (__pycache__) go to a folder of their own in the user's
+# profile, not next to the source. A version folder then stays as small as it was when it was made (it used to grow by thousands of
+# files). Nothing is lost: Python rebuilds them when they are missing.
+if not getattr(sys, "frozen", False) and not sys.dont_write_bytecode and not os.environ.get("PYTHONPYCACHEPREFIX") and not sys.pycache_prefix:
+    try:
+        _base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".cache")
+        _prefix = os.path.join(_base, "Toolbox", "pycache")
+        os.makedirs(_prefix, exist_ok=True)
+        sys.pycache_prefix = _prefix
+    except OSError:
+        pass
+
 if len(sys.argv) >= 3 and sys.argv[1] == "--toolbox-elevated-registry":
     # the windowless helper Toolbox starts when a registry change needs administrator permission
     from toolbox_app.registry_engine import elevated_main

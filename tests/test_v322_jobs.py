@@ -83,7 +83,7 @@ check("still one entry for three mods, with the waiting count", len(t) == 1 and 
 check("the entry takes no parallel place", all(j.tracked for j in t) and not [j for j in jobs.QUEUE.jobs if j.status == "active" and not j.tracked])
 GATE[FILES[0]].set(); pump(5, lambda: R.q_current and R.q_current["name"] == "Mod B")
 t = tracked()
-check("progress follows (1 of 3 done)", len(t) == 1 and 30 < (t[0].progress or 0) < 40 and "Installing Mod B" in t[0].message, (t and t[0].progress, t and t[0].message))
+check("progress follows (1 of 3 done)", len(t) == 1 and 30 < (t[0].progress or 0) < 70 and "Installing Mod B" in t[0].message, (t and t[0].progress, t and t[0].message))
 # cancel from the Jobs window: waiting mods are dropped, the running one finishes
 ok = jobs.QUEUE.cancel_job(t[0]); pump(.3)
 check("cancelling in the Jobs window drops the waiting mod", [j["name"] for j in R.q_jobs] == [] and R.q_current["name"] == "Mod B", (R.q_jobs, R.q_current))

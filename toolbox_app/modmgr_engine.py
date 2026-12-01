@@ -983,6 +983,8 @@ class Deadlock:
             vpks = _files_with(tmp, (".vpk",))
             if not vpks:
                 raise ModError("This mod has no .vpk file in it, so it is not a Deadlock add-on the manager can install.")
+            from toolbox_app import modmgr_extras
+            modmgr_extras.recover_order(self)              # (a load-order change that was cut short is finished first: it owns slots)
             slots = self.free_slots()
             if len(slots) < len(vpks):
                 raise ModError("The addons folder is full (99 mods).")
@@ -1024,6 +1026,11 @@ class Deadlock:
         the list, so they can be switched off and removed here. Returns how many were added."""
         if not self.valid() or not self.addons.is_dir():
             return 0
+        from toolbox_app import modmgr_extras
+        try:
+            modmgr_extras.recover_order(self)
+        except ModError as e:
+            mm_log(f"load order: {e}")
         known = {f for m in self.store.mods for f in m.get("files", [])}
         found = {}
         try:
