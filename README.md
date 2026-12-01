@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 32.1 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 32.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
