@@ -159,7 +159,7 @@ check("the Settings > Content page has the switch, switched off", hasattr(w, "ta
 w.tabs_switch.toggle(); pump(.4)
 check("flipping it stores the setting", app.tabs_separate() and load_config()["settings"]["tabs_separate"] is True)
 expanded = expand_tab_entries(TOOLS)
-check("the menu now holds a tile per tab", len(app.visible_tools()) == len([e for e in expanded if not e.get("adult")]), len(app.visible_tools()))
+check("the menu now holds a tile per tab", len(app.visible_tools()) == len([e for e in expanded if not e.get("adult") and not e.get("secret")]), len(app.visible_tools()))
 names = [e["name"] for e in app.visible_tools()]
 check("tabs have their own names (Coin flipper, Map art, Macros ...)", all(n in names for n in ("Dice roller", "Coin flipper", "Map art", "Macros", "Steam random pick", "Lossless compress")), names)
 check("tools without tabs are untouched", all(n in names for n in ("Paint", "Soundboard", "Reminders", "MP3 Player", "EmuTool")))
@@ -224,7 +224,7 @@ app.show_menu(); pump(.2)
 kept_before = app.kept.get("Dice & Coin::coin")
 check("(a tab tool is running)", kept_before is not None and kept_before.alive)
 system.set_setting("tabs_separate", False); app.tabs_setting_changed(); pump(.3)
-check("switching it off restores the normal menu", len(app.visible_tools()) == len([e for e in TOOLS if not e.get("adult")]))
+check("switching it off restores the normal menu", len(app.visible_tools()) == len([e for e in TOOLS if not e.get("adult") and not e.get("secret")]))
 check("a tool that only had a tab tile is closed (its tile is gone)", not kept_before.alive and "Dice & Coin::coin" not in app.kept)
 check("a shortcut to a tab opens the whole tool when tabs aren't separate", app.open_by_id("Dice & Coin::coin") is True and app.tool is not None and app.tool.only_tab is None)
 check("...with every tab showing", all(app.tool._tab_notebook.tab(f, "state") != "hidden" for f in app.tool._tab_frames.values()))
@@ -244,9 +244,12 @@ check("entry ids are unique", len(ids) == len(set(ids)))
 check("every tab entry has a name, a description, an icon that exists and a real tab", all(
     e["name"] and e["desc"] and e.get("icon") in menu.ICON_GLYPHS and e["tab"] in {t for t, _ in e["cls"].TABS}
     for e in ex if e.get("tab")))
-check("every tab of every tabbed tool got a tile", all(
-    {e["tab"] for e in ex if e.get("parent") == launcher.entry_id(t)} == {tid for tid, _ in t["cls"].TABS}
-    for t in TOOLS if getattr(t["cls"], "TABS", None)))
+from toolbox_app.registry import TAB_ENTRIES
+# every tool that is listed in TAB_ENTRIES gets one tile per listed tab (tools like Paint/Soundboard, and the File editors'
+# OCR tab, were never given a tile of their own and stay inside their tool)
+check("every listed tab of every tabbed tool got a tile", all(
+    {e["tab"] for e in ex if e.get("parent") == launcher.entry_id(t)} == set(TAB_ENTRIES[launcher.entry_id(t)])
+    for t in TOOLS if launcher.entry_id(t) in TAB_ENTRIES and getattr(t["cls"], "TABS", None)))
 check("every tab tile's icon draws", all(menu.render_icon_image(e).size == (menu.ICON_PX, menu.ICON_PX) for e in ex if e.get("tab")))
 
 print("\nFAILED: %s" % fails if fails else "\nALL OK")

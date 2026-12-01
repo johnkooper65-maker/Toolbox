@@ -81,7 +81,7 @@ check("single folder name", qp.destination([str(D/"folder")], "targz").name=="fo
 check("several items -> parent folder name", qp.destination([str(D/"a.txt"),str(D/"b.txt")], "zip").name==D.name+".zip")
 (D/"a.zip").write_bytes(b"x"); check("never overwrites", qp.destination([str(D/"a.txt")], "zip").name=="a (2).zip")
 # ---- end to end through the real window (process started like Explorer does)
-env=dict(os.environ); env["DISPLAY"]=":99"
+env=dict(os.environ); env["DISPLAY"]=os.environ.get("DISPLAY", ":99")
 for fmt,ext in (("7z",".7z"),("targz",".tar.gz"),("zip",".zip")):
     D2=Path(tempfile.mkdtemp()); (D2/"keep").mkdir(); (D2/"keep/x.txt").write_text("hello "*100); (D2/"solo.txt").write_text("solo")
     e=dict(env); e["HOME"]=tempfile.mkdtemp()

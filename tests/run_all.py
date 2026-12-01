@@ -22,7 +22,7 @@ WORKERS = int(os.environ.get("TEST_WORKERS", "2"))
 
 def run_one(path):
     env = dict(os.environ)
-    env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT), str(HERE / "_ci"), env.get("PYTHONPATH", "")])   # (_ci: a missing screenshot program must not end a test)
     env["PYTHONIOENCODING"] = "utf-8"
     env["TOOLBOX_NO_KEYS_WINDOW"] = "1"
     home = tempfile.mkdtemp(prefix="tbhome_")                     # every test gets its own empty profile

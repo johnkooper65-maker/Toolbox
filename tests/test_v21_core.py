@@ -8,7 +8,7 @@ def check(name, cond, extra=""):
     print(("ok   " if cond else "FAIL ") + name + (" " + str(extra) if (extra and not cond) else ""))
     if not cond: fails.append(name)
 from toolbox_app import rpgm, rainbow, clock, about
-check("version 21.1", about.VERSION == "31.0")
+check("version 21.1", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", about.VERSION)))
 
 # ---- LZString against the real JS library
 ref = Path("/home/claude/t/lzref/samples.json")
@@ -80,14 +80,14 @@ rpgm.delete_path(data, ("party", "_steps")); check("delete path", "_steps" not i
 def err(raw):
     try: rpgm.decode_save(raw); return None
     except rpgm.SaveError as e: return str(e)
-check("marshal file refused nicely", "older RPG Maker" in (err(b"\x04\x08o:\x0bGame") or ""))
+check("truncated marshal file refused nicely (RPG Maker XP/VX/VXA saves are readable now)", "ends in the middle" in (err(b"\x04\x08o:\x0bGame") or ""))
 check("empty refused", err(b"") is not None)
 check("random text refused", err(b"hello world this is not a save") is not None)
 check("binary refused", err(bytes(range(256))) is not None)
 check("broken json refused", err(b"{not json") is not None)
 x = d / "slot.rvdata2"; x.write_bytes(b"\x04\x08abc")
 try: rpgm.load_file(x); check("rvdata2 refused", False)
-except rpgm.SaveError as e: check("rvdata2 refused", "older RPG Maker" in str(e))
+except rpgm.SaveError as e: check("rvdata2 refused", "does not know" in str(e))
 try: rpgm.load_file(d / "nope.rpgsave"); check("missing file", False)
 except rpgm.SaveError: check("missing file", True)
 

@@ -32,7 +32,8 @@ class W:  # check position
 w = tip._win; print("tip pos", w.winfo_x(), w.winfo_y(), w.winfo_width(), w.winfo_height())
 ptr = f.winfo_pointerxy(); print("pointer", ptr)
 tip.follow(250, 150); root.update(); print("after follow", w.winfo_x(), w.winfo_y()); assert (w.winfo_x(), w.winfo_y()) == (264, 170)
-tip.follow(1270, 890); root.update(); print("edge flip", w.winfo_x(), w.winfo_y()); assert w.winfo_x()+w.winfo_width() <= 1280 and w.winfo_y()+w.winfo_height() <= 900
+SW, SH = root.winfo_screenwidth(), root.winfo_screenheight()
+tip.follow(SW - 10, SH - 10); root.update(); print("edge flip", w.winfo_x(), w.winfo_y()); assert w.winfo_x()+w.winfo_width() <= SW and w.winfo_y()+w.winfo_height() <= SH
 root.destroy()
 # steam
 import inspect

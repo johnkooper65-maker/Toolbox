@@ -1,5 +1,6 @@
 import os, sys, tempfile, time, types
 os.environ["HOME"]=tempfile.mkdtemp(); sys.path.insert(0,"/home/claude/stage/toolbox")
+os.environ.pop("TOOLBOX_NO_KEYS_WINDOW", None)   # this test is about that window, so it must not be switched off by the runner
 import tkinter as tk
 from toolbox_app import system, firstrun, notify, winintegration, apikeys, settings
 from toolbox_app.core import load_config, save_config

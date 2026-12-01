@@ -50,6 +50,7 @@ from toolbox_app.launcher import Launcher
 import toolbox_app.launcher as L
 
 root = tk.Tk()
+from toolbox_app import killswitch as _ks; _ks.check_async = lambda *a, **k: None   # no live kill-switch answer may be written into the settings during the test
 app = Launcher(root)
 root.update()
 def click3(wd):

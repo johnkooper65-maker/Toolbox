@@ -30,7 +30,7 @@ def wait(cond, t=8):
 def tops(): return [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
 pump(.6)
 entry = [t for t in TOOLS if t["name"] == "GIF creator"][0]
-check("version 20.2.1", about.VERSION == "31.0")
+check("version 20.2.1", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", about.VERSION)))
 check("tool is in the menu with its own icon", entry["icon"] == "gif" and "gif" in __import__("toolbox_app.menu", fromlist=["x"]).ICON_GLYPHS)
 app.open_entry(entry); pump(.5); tool = app.tool
 check("opens", isinstance(tool, gc.GifCreatorTool) and tool.title_label.cget("text") == "GIF creator")

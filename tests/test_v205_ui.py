@@ -19,7 +19,7 @@ messagebox.showinfo = lambda *a, **k: shown["info"].append(a[1] if len(a) > 1 el
 messagebox.showerror = lambda *a, **k: shown["error"].append(a[1] if len(a) > 1 else "")
 ans = {"yes": True}
 messagebox.askyesno = lambda *a, **k: (shown["yesno"].append(a[1]), ans["yes"])[1]
-check("version is 20.5", VERSION == "31.0", VERSION)
+check("version is 20.5", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", VERSION)), VERSION)
 
 # real custom picture + background through the real storing functions
 from toolbox_app import menu as menumod

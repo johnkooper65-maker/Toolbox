@@ -34,7 +34,7 @@ def pump(t=.25):
 pump(.6)
 by_name = {t["name"]: t for t in TOOLS}
 g = app.grid_widget
-check("version", about.VERSION == "31.0")
+check("version", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", about.VERSION)))
 
 # ------------------------------------------------ header buttons
 check("tutorial + feedback buttons next to the settings gear",

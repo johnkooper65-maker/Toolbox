@@ -48,6 +48,17 @@ jobs:
           }
           exit 0
 
+      - name: Programs and folders the tests expect
+        run: |
+          # ffmpeg is what the video, audio and converter tools run; the tests were written on Linux and look for their
+          # picture files under /home/claude/t and /tmp, so those exist here too (on the same drive as the checkout)
+          choco install ffmpeg -y --no-progress
+          $root = [System.IO.Path]::GetPathRoot((Get-Location).Path)
+          New-Item -ItemType Directory -Force "${root}home\claude" | Out-Null
+          New-Item -ItemType Junction -Path "${root}home\claude\t" -Target "$PWD\tests" | Out-Null
+          New-Item -ItemType Directory -Force "${root}tmp" | Out-Null
+          exit 0
+
       - name: Check that every file compiles
         run: python -m compileall -q toolbox_app main.py github_page installer
 

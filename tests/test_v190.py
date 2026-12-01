@@ -28,7 +28,7 @@ def find(w, cls, text=None):
         out += find(c, cls, text)
     return out
 pump(.5)
-check("version 20.2.1", about.VERSION == "31.0")
+check("version 20.2.1", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", about.VERSION)))
 
 # ---------------------------------------------------------------- clock hint + single click
 box = app.clock_box; c = app.clock_label

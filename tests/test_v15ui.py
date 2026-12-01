@@ -86,7 +86,7 @@ ct.start(); wait(lambda: not ct.busy); assert (out / "one.png").exists() and (ou
 ct.where_var.set("replace"); ct.update_state(); before = (pdir / "one.png").stat().st_size
 ct.start(); wait(lambda: not ct.busy); assert (pdir / "one.png").stat().st_size < before
 # archive mode
-ct.kind_var.set(ce_label := ct.kind_box.cget("values")[1]); ct.update_state(); pump(.2)
+ct.kind_var.set(ce_label := next(v for v in ct.kind_box.cget("values") if v.startswith("Any files"))); ct.update_state(); pump(.2)
 assert ct.where_var.get() == "suffix" and str(ct.where_radios[1][1].cget("state")) == "disabled" and ct.arc_row.winfo_ismapped() and not ct.pic_row.winfo_ismapped()
 ct.clear_files(); ct.add_paths([pdir / "readme.txt", pdir / "one.png"]); assert len(ct.items) == 2
 ct.start(); wait(lambda: not ct.busy)

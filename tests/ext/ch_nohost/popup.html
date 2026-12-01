@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Toolbox</title>
+<style>
+body{font:13px system-ui,sans-serif;margin:0;width:300px;background:#1e1e24;color:#eee}
+h1{font-size:14px;margin:0;padding:10px 12px;background:#2a2a33}
+section{padding:10px 12px;border-top:1px solid #333}
+button{background:#3b82f6;color:#fff;border:0;border-radius:6px;padding:6px 10px;margin:2px 4px 2px 0;cursor:pointer}
+button.alt{background:#3a3a46}
+#tools button{display:block;width:100%;text-align:left;margin:3px 0;background:#3a3a46}
+input[type=range]{width:100%}
+small,#msg{color:#a0a0ad}
+#msg.bad{color:#f87171}
+input[type=text]{width:90px;padding:4px;border-radius:4px;border:1px solid #555;background:#111;color:#eee}
+</style></head><body>
+<h1>Toolbox</h1>
+<section id="pair">
+  <div id="pairmsg">Toolbox is not paired with this browser yet. In Toolbox open <b>Browser extension</b>, press
+  <b>Show pairing code</b>, then type the code here.</div>
+  <p><input type="text" id="code" maxlength="6" inputmode="numeric" placeholder="123456"> <button id="pairbtn">Pair</button></p>
+</section>
+<section id="main" hidden>
+  <div><b id="heading"></b></div>
+  <div id="tools"></div>
+  <button class="alt" id="show">Open Toolbox</button>
+</section>
+<section id="dl" hidden>
+  <div><b>Download this page</b></div>
+  <button id="mp4">MP4 video</button><button id="mp3">MP3 audio</button>
+</section>
+<section id="vol">
+  <div><b>Volume of this page</b> <span id="volv">100%</span></div>
+  <input type="range" id="vslider" min="0" max="600" value="100" step="5">
+  <small>Above 100% makes it louder than the page allows. A few sites play silent then; set it back to 100%.</small>
+</section>
+<section><div id="msg"></div></section>
+<script src="popup.js"></script>
+</body></html>

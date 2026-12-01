@@ -3178,6 +3178,7 @@ class R2ModmanTab(ModTab):
 
 class ModManagerTool(BaseTool):
     TITLE = "Mod manager"
+    TABS = [("deadlock", "Deadlock"), ("r2modman", "r2modman (Thunderstore)"), ("crossworlds", "CrossWorlds")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)

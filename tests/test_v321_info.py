@@ -89,7 +89,7 @@ check("Update is on for a mod with an update", str(D.update_btn.cget("state")) =
 # ---- double-click opens the window
 bb = D.inst.bbox("0")
 class Ev: pass
-ev = Ev(); ev.y = bb[1] + 5
+ev = Ev(); ev.x = bb[0] + 5; ev.y = bb[1] + 5
 D.inst_double(ev); pump(.4)
 check("double-click opens the mod's window", len(D.info_wins) == 1)
 win = list(D.info_wins.values())[0]
@@ -128,7 +128,7 @@ pump(6, lambda: not D.busy and D.updates["77"]["state"] == "ok")
 check("a mod that was off stays off after an update", not [m for m in mgr.installed() if str(m["id"]) == "77"][0]["enabled"] and mgr.store.get(77)["version"] == "1.5", mgr.store.get(77))
 # ---- imported mod window
 win.close()
-D.inst_double(type("E", (), {"y": D.inst.bbox(row(D, "import-mine"))[1] + 5})()); pump(.4)
+D.inst_double(type("E", (), {"x": D.inst.bbox(row(D, "import-mine"))[0] + 5, "y": D.inst.bbox(row(D, "import-mine"))[1] + 5})()); pump(.4)
 w2 = list(D.info_wins.values())[0]
 check("an imported mod's window explains there is no description", "not installed from a mod site" in w2.text.get("1.0", "end") and "Imported by you" in " ".join(x.cget("text") for x in w2.facts.winfo_children() if isinstance(x, tk.Label)))
 check("no picture placeholder", w2.big.cget("text") == "No picture")
@@ -160,7 +160,7 @@ check("Thunderstore mod: update found by comparing versions", R.update_text(R.in
 me.ts_resolve = lambda ns, nm, have=(), **k: [{"namespace": ns, "name": nm, "full_name": f"{ns}-{nm}", "version": "1.2.0", "download_url": "https://dl.x/own.zip", "dependencies": [], "description": "newer desc", "icon": "", "website": ""}]
 R.inst.selection_set("0"); R.inst_pick(); R.update_btn.invoke()
 check("Thunderstore mod updates through the profile", pump(6, lambda: not R.busy and R.updates["Own-Mod1"]["state"] == "ok") and rp.store.get("Own-Mod1")["version"] == "1.2.0", (R.status.cget("text"), rp.store.get("Own-Mod1")))
-R.inst_double(type("E", (), {"y": R.inst.bbox("0")[1] + 5})()); pump(.4)
+R.inst_double(type("E", (), {"x": R.inst.bbox("0")[0] + 5, "y": R.inst.bbox("0")[1] + 5})()); pump(.4)
 w3 = list(R.info_wins.values())[0]
 check("its window says Thunderstore and shows the creator", "Thunderstore" in w3.sub_label.cget("text") and "Own" in w3.sub_label.cget("text"), w3.sub_label.cget("text"))
 w3.close()

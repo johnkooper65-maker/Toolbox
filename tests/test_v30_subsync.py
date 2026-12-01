@@ -1,6 +1,8 @@
-import sys, time, types
+import sys, time, types, os, tempfile
+_h = tempfile.mkdtemp(); os.environ["HOME"] = _h; os.environ["USERPROFILE"] = _h   # its own data folder: a leftover sound-guard note on this machine must not mute the test
 sys.path.insert(0, "/home/claude/stage/toolbox")
 from toolbox_app import viewer as V
+V._LEFTOVER = None
 class Out:
     def __init__(s, lat): s.lat = lat; s.n = 0
     def write(s, d): s.n += len(d)
