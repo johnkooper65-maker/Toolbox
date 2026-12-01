@@ -849,6 +849,9 @@ class Launcher:
             for e in entries:
                 if entry_id(e) == parent:
                     return e
+        for e in entries:                               # the id of a whole tool (a favourite, a shortcut, a saved workspace window) while its tabs are tiles:
+            if e.get("parent") == eid:                  # the first tab stands in for it
+                return e
         return None
 
     def open_share(self, link):

@@ -16,7 +16,7 @@ check("RM_UNIQUE_PROCESS is 12 bytes", ctypes.sizeof(ue.RM_UNIQUE_PROCESS) == 12
 check("wstr", ue._wstr((ctypes.c_uint16 * 5)(72, 105, 0, 88, 0)) == "Hi")
 try: ue.WinBackend(); ok = False
 except ue.UnlockError as e: ok = "only works on Windows" in str(e)
-check("WinBackend refuses off Windows", ok)
+if sys.platform != "win32": check("WinBackend refuses off Windows", ok)
 T = Path(tempfile.mkdtemp())
 f = T / "doc.docx"; f.write_text("x")
 class FakeBackend:

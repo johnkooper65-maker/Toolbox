@@ -16,7 +16,7 @@ check("fit never enlarges by default", V.fit_zoom(100,100,500,500)==1.0 and abs(
 check("clamp keeps picture on screen", V.clamp_center(-50,9999,1000,800,400,400,1.0)==(200,600) and V.clamp_center(0,0,100,100,400,400,1.0)==(50,50))
 check("text decoding", V.decode_text("héllo".encode("utf-8"))=="héllo" and V.decode_text(b"caf\xe9")=="café" and V.decode_text("hi".encode("utf-16"))=="hi" and V.decode_text(b"\xef\xbb\xbfok")=="ok")
 check("time format", V.fmt_time(75)=="1:15" and V.fmt_time(3725)=="1:02:05")
-pr=V.parse_probe(open("/dev/null").read() or "  Duration: 00:01:02.50, start: 0\n  Stream #0:0: Video: h264, yuv420p, 1920x1080 [SAR 1:1 DAR 16:9], 29.97 fps, 30 tbr\n  Stream #0:1: Audio: aac, 44100 Hz")
+pr=V.parse_probe(open(os.devnull).read() or "  Duration: 00:01:02.50, start: 0\n  Stream #0:0: Video: h264, yuv420p, 1920x1080 [SAR 1:1 DAR 16:9], 29.97 fps, 30 tbr\n  Stream #0:1: Audio: aac, 44100 Hz")
 check("probe", abs(pr["duration"]-62.5)<.01 and pr["width"]==1920 and pr["height"]==1080 and abs(pr["fps"]-29.97)<.01 and pr["audio"] and pr["video"])
 pr2=V.parse_probe("Duration: 00:00:10.00\n Stream #0:0: Video: h264, 1920x1080, 30 fps\n    displaymatrix: rotation of -90.00 degrees")
 check("probe handles rotated phone video", pr2["width"]==1080 and pr2["height"]==1920)

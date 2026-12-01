@@ -18,6 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import extbridge, ll_engine
 from toolbox_app import modmgr_engine as me
+from toolbox_app import modmgr_extras as mx
 from toolbox_app import system, theme
 from toolbox_app.core import DATA_DIR, BaseTool, load_config, save_config
 
@@ -737,6 +738,8 @@ class ModTab(tk.Frame):
         self.info_wins = {}                  # id(window) -> ModInfoWindow
         self.cfg_wins = {}                   # mod id -> ConfigWindow
         self.setup_header_widgets = []
+        self.clock = mx.InstallClock()       # size and time left of the install queue
+        self._bar_shown = 0.0
         self._build()
 
     @property
@@ -1053,6 +1056,7 @@ class ModTab(tk.Frame):
         for text, cmd in (("Export to file...", self.export_file), ("Copy code", self.export_code),
                           ("Import from file...", self.import_file), ("Import from code...", self.import_code)):
             tk.Button(packs, text=text, command=cmd).pack(side="left", padx=(6, 0))
+        self.build_extras_row(page)
         tk.Label(page, text="Double-click a mod for its details, pictures and creator.", anchor="w").pack(fill="x", padx=8, pady=(6, 2))
         self.inst = ttk.Treeview(page, columns=("name", "version", "update", "cfg", "state"), show="headings", height=7, selectmode="browse")
         for col, text, w in (("name", "Mod", 230), ("version", "Version", 70), ("update", "Update", 130), ("cfg", "", 34), ("state", "State", 130)):
@@ -1066,6 +1070,90 @@ class ModTab(tk.Frame):
         self.inst.bind("<Double-1>", self.inst_double)
         self.inst.bind("<Return>", lambda e: self.open_info(self.selected_mod()))
         self.inst_ids = []
+
+    # ------------------------------------------------------------------ search, profiles, going back, clean-up (32.3)
+    def build_extras_row(self, page):
+        row = tk.Frame(page)
+        row.pack(fill="x", padx=8, pady=(8, 0))
+        tk.Label(row, text="Search:").pack(side="left")
+        self.search_var = tk.StringVar()
+        self.search_entry = tk.Entry(row, textvariable=self.search_var, width=22)
+        self.search_entry.pack(side="left", padx=(6, 0))
+        self.search_var.trace_add("write", lambda *a: self.fill_installed())
+        self.search_entry.bind("<Escape>", lambda e: self.search_var.set(""))
+        tk.Button(row, text="\u2715", width=2, command=lambda: self.search_var.set("")).pack(side="left", padx=(2, 0))
+        self.count_label = tk.Label(row, text="", anchor="w")
+        self.count_label.pack(side="left", padx=8)
+        tk.Button(row, text="Clean up...", command=self.open_cleanup).pack(side="right")
+        tk.Button(row, text="Profiles...", command=self.open_profiles).pack(side="right", padx=(0, 6))
+        self.back_btn = tk.Button(row, text="Go back to earlier version", command=self.rollback_selected, state="disabled")
+        self.back_btn.pack(side="right", padx=(0, 6))
+        self.build_extra_installed_buttons(row)
+        opts = tk.Frame(page)
+        opts.pack(fill="x", padx=8)
+        mx.BACKUPS_ON = bool(_cfg().get("mod_backups", True))
+        self.backup_var = tk.BooleanVar(value=mx.BACKUPS_ON)
+        tk.Checkbutton(opts, text="Keep the old version when a mod is updated (so it can be put back)", variable=self.backup_var,
+                       command=self.backup_toggled).pack(side="left")
+
+    def build_extra_installed_buttons(self, row):
+        """Buttons only some games have (Thunderstore: install what a mod needs)."""
+
+    def backup_toggled(self):
+        mx.BACKUPS_ON = bool(self.backup_var.get())
+        _set_cfg(mod_backups=mx.BACKUPS_ON)
+
+    def open_profiles(self):
+        from toolbox_app import modmgr_windows
+        if self.current_manager() is None:
+            self.say("Pick the game first.", True)
+            return
+        modmgr_windows.ProfilesWindow(self)
+
+    def open_cleanup(self):
+        from toolbox_app import modmgr_windows
+        if self.current_manager() is None:
+            self.say("Pick the game first.", True)
+            return
+        modmgr_windows.CleanupWindow(self)
+
+    def rollback_selected(self):
+        m, mgr = self.selected_mod(), self.current_manager()
+        if not m or mgr is None or m.get("foreign") or self.refuse_busy():
+            return
+        found = mx.list_backups(mgr, m["id"])
+        if not found:
+            self.say("There is no earlier version of this mod kept.", True)
+            return
+        b = found[0]
+        if not messagebox.askyesno("Go back to an earlier version",
+                                   f"Put {m['name']} back to {mx.describe_backup(b)}?\n\nThe version that is installed now is kept too, "
+                                   "so you can go forward again.", parent=self):
+            return
+        self.set_busy(True)
+        self.say(f"Putting {m['name']} back...")
+
+        def work():                                                 # worker thread
+            return mx.restore_backup(mgr, m["id"], b)
+
+        def done(result, error):
+            self.set_busy(False)
+            if error is not None:
+                self.say(str(error) if isinstance(error, me.ModError) else "The earlier version could not be put back.", True)
+                if not isinstance(error, me.ModError):
+                    me.mm_log(f"rollback failed: {m['name']}: {type(error).__name__}: {error}")
+            else:
+                self.updates.pop(str(m["id"]), None)
+                self.say(f"{m['name']} is back to version {result.get('version') or 'the earlier one'}.")
+            self.refresh_installed()
+        self.tool.background(work, done)
+
+    def match_search(self, m):
+        words = self.search_var.get().lower().split() if hasattr(self, "search_var") else []
+        if not words:
+            return True
+        hay = " ".join(str(m.get(k, "")) for k in ("name", "version", "author", "id")).lower()
+        return all(w in hay for w in words)
 
     # ------------------------------------------------------------------ helpers
     # ------------------------------------------------------------------ starting, cancelling and stopping the game
@@ -1791,13 +1879,60 @@ class ModTab(tk.Frame):
             return f"{len(msgs)} files were installed as separate mods."
 
         self.q_mgrs[str(mgr.root)] = mgr
-        self.q_jobs.append({"detail": detail, "name": detail["name"], "work": work})
+        self.q_jobs.append({"detail": detail, "name": detail["name"], "work": work, "bytes": self.job_bytes(detail, choice)})
         self._q_total += 1
         self.show_queue()
         if self.q_active:
             self.say(f"{detail['name']} was added to the queue ({len(self.q_jobs)} waiting).")
         else:
             self.q_next()
+
+    @staticmethod
+    def job_bytes(detail, choice):
+        """The download size of what was picked (0 when the site does not say)."""
+        files = detail.get("files") or []
+        picks = choice if isinstance(choice, list) else [choice]
+        total = 0
+        for i in picks:
+            try:
+                total += int(files[i].get("size") or 0)
+            except (IndexError, TypeError, ValueError, AttributeError):
+                return 0
+        return total
+
+    def bar_tick(self, value):
+        """The progress of the running install: moves the bar and keeps the time left up to date (the text at most once a second)."""
+        self.bar.configure(value=value)
+        if self.q_active:
+            self.clock.tick(value)
+            now = time.time()
+            if now - self._bar_shown >= 1.0:
+                self._bar_shown = now
+                self.show_queue()
+
+    def time_left_text(self):
+        """'(1.2 GB, about 3 min left)' for the install that runs, '' when nothing is known yet."""
+        job = self.q_current
+        if not job:
+            return ""
+        bits = []
+        if job.get("bytes"):
+            bits.append(me.human_size(job["bytes"]))
+        eta = self.clock.eta()
+        if eta is not None:
+            bits.append(mx.fmt_eta(eta) + " left")
+        return f" ({', '.join(bits)})" if bits else ""
+
+    def waiting_text(self):
+        """'(about 6 min)' for the mods that wait, '' when it cannot be said yet."""
+        if not self.q_jobs:
+            return ""
+        est = self.clock.wait_estimate([j.get("bytes", 0) for j in self.q_jobs])
+        cur = self.clock.eta() if self.q_current else 0
+        if est is None or (self.q_current and cur is None):
+            return ""
+        left = est + (cur or 0)
+        return f" ({mx.fmt_eta(left)} in all)" if left >= 10 else ""
 
     # ---- the install queue: mods are installed one after the other; more can be added while one is running
     def q_next(self):
@@ -1806,6 +1941,7 @@ class ModTab(tk.Frame):
         job = self.q_jobs.pop(0)
         self.q_active, self.q_current = True, job
         job["started"] = time.time()
+        self.clock.start(job.get("bytes", 0))
         me.mm_log(f"install started: {job['name']} ({len(self.q_jobs)} more waiting)")
         self._stop = False
         self.bar.configure(value=0)
@@ -1821,6 +1957,10 @@ class ModTab(tk.Frame):
             self.q_mgrs = {}
         self.bar.configure(value=0)
         took = time.time() - job.get("started", time.time())
+        if error is None:
+            self.clock.finish()
+        else:
+            self.clock.abort()
         if error is not None:
             text = str(error) if isinstance(error, me.ModError) else "The install did not work."
             self.q_results.append((job["name"], False, text))
@@ -1862,8 +2002,9 @@ class ModTab(tk.Frame):
                 self._qjob = jobs.QUEUE.track(self.tool.TITLE, "Installing mods", self.job_cancelled)
             waiting, doing = len(self.q_jobs), 1 if self.q_active else 0
             total = max(self._q_total, waiting + doing, 1)
-            self._qjob.progress = 100.0 * (total - waiting - doing) / total
-            self._qjob.message = (f"Installing {self.q_current['name']}" if self.q_current else "Waiting") + (f", {waiting} waiting" if waiting else "")
+            self._qjob.progress = min(100.0, 100.0 * (total - waiting - doing + (self.clock.pct() / 100.0 if doing else 0)) / total)
+            self._qjob.message = ((f"Installing {self.q_current['name']}" + self.time_left_text()) if self.q_current else "Waiting") + (
+                f", {waiting} waiting" if waiting else "") + (self.waiting_text() if waiting else "")
             jobs.QUEUE._bump()
         except Exception:                                          # noqa: BLE001 - the Jobs window must never break an install
             self._qjob = None
@@ -1908,10 +2049,11 @@ class ModTab(tk.Frame):
             return
         parts = []
         if self.q_current:
-            parts.append(f"Installing: {self.q_current['name']}")
+            parts.append(f"Installing: {self.q_current['name']}{self.time_left_text()}")
         if self.q_jobs:
             names = [j["name"] for j in self.q_jobs]
-            parts.append(f"Waiting ({len(names)}): " + ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else ""))
+            parts.append(f"Waiting ({len(names)}): " + ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+                         + self.waiting_text())
         self.queue_label.configure(text="     ".join(parts), wraplength=max(300, self.winfo_width() - 200))
         if self.queue_row.winfo_manager() != "pack":
             self.queue_row.pack(fill="x", padx=8, pady=(0, 2), before=self._foot)
@@ -1970,6 +2112,10 @@ class ModTab(tk.Frame):
     def refresh_installed(self):
         if not self.q_active:                                      # (not while a mod is being put in: both would write the list)
             self.detect_existing()
+        self.fill_installed()
+
+    def fill_installed(self):
+        """Show the installed mods that match the search box (inst_ids keeps all of them: the row number is the place in it)."""
         self.inst.delete(*self.inst.get_children())
         self.inst_ids = []
         mgr = self.current_manager()
@@ -1980,8 +2126,10 @@ class ModTab(tk.Frame):
             clashes = {}
         self.inst.configure(displaycolumns=self.INST_COLS_CFG if can_cfg else self.INST_COLS)        # the gear column only where mods can have settings files
         if mgr is None:
+            self.count_label.configure(text="")
             self.inst_pick()
             return
+        shown = 0
         for m in mgr.installed():
             state = "missing" if m.get("missing") else ("on" if m.get("enabled") else "off")
             if m.get("foreign"):
@@ -1995,8 +2143,21 @@ class ModTab(tk.Frame):
                     m["_cfg"] = bool(mgr.config_files(m["id"])) or bool(hasattr(mgr, "option_groups") and mgr.option_groups(m["id"]))
                 except (me.ModError, OSError):
                     pass
-            self.inst.insert("", "end", iid=str(len(self.inst_ids)), values=(m["name"], m.get("version", ""), self.update_text(m), "\u2699" if m["_cfg"] else "", state))
+            m["_needs"] = []
+            if not m.get("foreign"):
+                try:
+                    m["_needs"] = mx.missing_deps(mgr, m)
+                except (me.ModError, OSError):
+                    pass
+                if m["_needs"]:
+                    state += f" (needs {len(m['_needs'])})"
             self.inst_ids.append(m)
+            if self.match_search(m):
+                shown += 1
+                self.inst.insert("", "end", iid=str(len(self.inst_ids) - 1),
+                                 values=(m["name"], m.get("version", ""), self.update_text(m), "\u2699" if m["_cfg"] else "", state))
+        total = len(self.inst_ids)
+        self.count_label.configure(text=(f"{shown} of {total} mods" if shown != total else f"{total} mod{'s' if total != 1 else ''}") if total else "")
         self.inst_pick()
 
     def current_manager(self):
@@ -2010,9 +2171,15 @@ class ModTab(tk.Frame):
         self.remove_btn.configure(state="normal" if m and not m.get("foreign") else "disabled")
         self.config_btn.configure(state="normal" if m and m.get("_cfg") else "disabled")
         self.update_btn.configure(state="normal" if m and self.has_update(m) and not m.get("foreign") else "disabled")
+        mgr = self.current_manager()
+        self.back_btn.configure(state="normal" if m and mgr is not None and not m.get("foreign") and mx.has_backup(mgr, m["id"]) else "disabled")
+        self.pick_extra(m)
         if m and m.get("_clash"):
             self.say(f"{m['name']} uses a file with the same name as {', '.join(m['_clash'][:3])}. Only one of them can work: "
                      "switch one off or remove it.", True)
+
+    def pick_extra(self, m):
+        """Games with their own buttons on the Installed page enable them here."""
 
     def selected_mod(self):
         sel = self.inst.selection()
@@ -2043,7 +2210,12 @@ class ModTab(tk.Frame):
         mgr = self.current_manager()
         if not m or mgr is None:
             return False
-        if not messagebox.askyesno("Remove mod", f"Remove {m['name']} from the game?", parent=parent or self):
+        needed_by = mx.dependents(mgr, m["id"])
+        ask = f"Remove {m['name']} from the game?"
+        if needed_by:
+            ask += (f"\n\n{', '.join(needed_by[:4])}{' and more' if len(needed_by) > 4 else ''} need" + ("s" if len(needed_by) == 1 else "")
+                    + " it and may stop working.")
+        if not messagebox.askyesno("Remove mod", ask, parent=parent or self):
             return False
         try:
             mgr.remove(m["id"])
@@ -3117,6 +3289,71 @@ class R2ModmanTab(ModTab):
             except me.ModError:
                 pass
 
+    # ---- what a mod needs (32.3)
+    def install(self):
+        """Before a Thunderstore mod is queued: the mods it needs that are not in the profile are named, and the person agrees."""
+        d, mgr = self.detail, self.current_manager()
+        if d and mgr is not None and d.get("source") != "loverslab" and d.get("dependencies") and not self._busy:
+            queued = [f"{j['detail'].get('namespace', '')}-{j['detail'].get('name', '')}" for j in self.q_jobs]
+            if self.q_current:
+                queued.append(f"{self.q_current['detail'].get('namespace', '')}-{self.q_current['detail'].get('name', '')}")
+            need = mx.missing_deps(mgr, d, also=queued)
+            if need and not messagebox.askyesno(
+                    "This mod needs other mods",
+                    f"{d['name']} needs {len(need)} other mod{'s' if len(need) != 1 else ''} that {'are' if len(need) != 1 else 'is'} not in this "
+                    f"profile yet:\n\n{mx.missing_text(need)}\n\nInstall {'them' if len(need) != 1 else 'it'} too? "
+                    f"({'They are' if len(need) != 1 else 'It is'} put in first. Without {'them' if len(need) != 1 else 'it'} the mod will not work.)",
+                    parent=self):
+                self.say(f"{d['name']} was not installed.")
+                return
+        super().install()
+
+    def build_extra_installed_buttons(self, row):
+        self.needs_btn = tk.Button(row, text="Install what it needs", command=self.install_needed, state="disabled")
+        self.needs_btn.pack(side="right", padx=(0, 6))
+
+    def pick_extra(self, m):
+        if hasattr(self, "needs_btn"):
+            self.needs_btn.configure(state="normal" if m and m.get("_needs") else "disabled")
+
+    def install_needed(self):
+        """Queue the mods the picked mod needs and the profile does not have."""
+        m, mgr = self.selected_mod(), self.current_manager()
+        if not m or mgr is None or not m.get("_needs"):
+            return
+        names = [k for k in m["_needs"]
+                 if k not in {f"{j['detail'].get('namespace', '')}-{j['detail'].get('name', '')}" for j in self.q_jobs}]
+        if not names:
+            self.say("They are in the queue already.")
+            return
+        if self._busy:
+            self.say("Wait for the current task to finish, then press the button again.", True)
+            return
+        self.manager = mgr
+        self.q_mgrs[str(mgr.root)] = mgr
+        for key in names:
+            ns, name = key.split("-", 1)
+
+            def work(ns=ns, name=name):                             # worker thread
+                done = []
+                for pkg in me.ts_resolve(ns, name, have=mgr.installed_names()):
+                    dest = CACHE / "cache" / "r2modman" / f"{pkg['full_name']}-{pkg['version']}.zip"
+                    me.download(pkg["download_url"], dest, self.job_progress)
+                    mgr.install_package(pkg, dest)
+                    done.append(pkg["name"])
+                return f"{name} was installed." if done else f"{name} is already installed."
+            self.q_jobs.append({"detail": {"id": key, "name": name, "namespace": ns}, "name": name, "work": work, "bytes": 0})
+            self._q_total += 1
+        self.show_queue()
+        if self.q_active:
+            self.say(f"{len(names)} mod{'s' if len(names) != 1 else ''} added to the queue.")
+        else:
+            self.q_next()
+
+    def job_progress(self, done, total):                           # worker thread
+        if total:
+            self.post_ui("bar", min(100, done * 100 // total))
+
     def ready_import(self):
         """A profile of the chosen game that can take mods which are not Thunderstore packages."""
         g = self.community()
@@ -3211,7 +3448,7 @@ class ModManagerTool(BaseTool):
         except tk.TclError:
             tab = None
         if kind == "bar" and tab:
-            tab.bar.configure(value=value)
+            tab.bar_tick(value)
         elif kind == "say" and tab:
             tab.say(value)
         else:

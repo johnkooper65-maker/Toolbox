@@ -97,5 +97,10 @@ mode["v"] = "ok"
 sw.load_patch_notes(); sw.close(); pump(.6)
 check("closing during loading is fine", True)
 check("the notes of this version don't mention the hidden menu", all(w not in open("/home/claude/stage/toolbox/release_notes.txt").read().lower() for w in ("killswitch", "kill switch", "admin")))
+
+import re as _re
+_notes = open("/home/claude/stage/toolbox/release_notes.txt", encoding="utf-8").read()
+_bad = [l[:90] for l in _notes.splitlines() if _re.search(r"\bsend me\b|\bI (could|did|have|had|will|am|was)\b|\bI'(ll|ve|m)\b|\byou (asked|requested)\b|\bmade-up\b|\bthe part to watch\b|\bto me\b|\bmy (notes|tests)\b", l, _re.I)]
+check("the notes are only about what changed in Toolbox (nothing written to the maker)", not _bad, _bad)
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -118,7 +118,7 @@ tool.apply_tag_changes(two, {"genre": ""}); pump(.8)
 check("emptying a box removes the tag", "genre" not in File(two[0], easy=True))
 os.chmod(target, 0o444)
 errors.clear()
-if os.geteuid() != 0:
+if hasattr(os, "geteuid") and os.geteuid() != 0:
     tool.apply_tag_changes([target], {"title": "X"}); pump(.8)
     check("a read-only file shows a clear error", errors and tool.library.tracks[target]["title"] == "Calm Seas", errors)
 os.chmod(target, 0o644)

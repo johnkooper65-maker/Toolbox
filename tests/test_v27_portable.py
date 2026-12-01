@@ -127,7 +127,7 @@ check("rebase nested", pt.rebase_value({"k": ["/a/b/c/x", 3, None]}, "/a/b/c", "
 # ---- not writable
 T, home, base, rd = world()
 ro = T / "readonly"; ro.mkdir(); os.chmod(ro, 0o500)
-if os.geteuid() != 0:
+if hasattr(os, "geteuid") and os.geteuid() != 0:
     try:
         pt.enable(ro, home); check("read-only place refuses", False)
     except pt.PortableError as e:

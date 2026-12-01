@@ -1259,3 +1259,61 @@ tricks), read_config / write_config (keeps the first original) / config_original
 file Combobox when >1 files; Save / Undo changes / Restore original / Open folder; asks on unsaved changes; problem_of() checks .json / .xml). The Installed tree has a 'cfg'
 column (INST_COLS_CFG shows it after 'name', only when the manager has config_files; values keep state last and update at [2]); gear_row / inst_click / inst_motion; m['_cfg'] is set
 in refresh_installed; 'Settings' button on the list and in ModInfoWindow.
+v32.2: MOD MANAGER: CROSSWORLDS mod.ini OPTIONS, CONFLICTS, CATEGORY PAGES, AUTO UPDATE CHECK, JOBS + LOG.
+      modmgr_engine.py: LoversLab: ll_page_jsonld / ll_page_version (data-role='versionTitle' first, then JSON-LD softwareVersion, then the old versionNumber / "Version N" text) /
+      ll_page_info (size, dateModified, releaseNotes, screenshot[]); check_update's LoversLab branch uses ll_page_version; ll_listing_items(html) reads <li class=ipsDataItem> rows
+      (forums index, category lists: a.ipsDataItem_title, Downloads tooltip, the thumbnail in the text BEFORE the row) and is the fallback of ll_browse when a page has no
+      ipsStreamItem_title. Log: mm_log_path() = <DATA_DIR>/modmanager.log (200 kB, newest half kept), mm_log(text), redact(text) (csrfKey, ips4_* / session / token / password values,
+      e-mail addresses), mm_dump(name, html) = <DATA_DIR>/modmanager.<name> (redacted); ll_engine.files() logs the names it found and dumps the page it parsed when every
+      name is "File N" or there is no link. CrossWorlds (Blue Star style): install() looks for mod.ini (find_mod_ini, nearest the top) -> _install_bluestar; parse_mod_ini
+      ([Main], [Config:Group] Type/Description/Options, [Files] key = Group.Option[, ...]; own parser, never raises); pak sets = base path without extension (.pak/.ucas/.utoc/.sig);
+      [Files] keys may name a set, a folder of sets, or carry an extension; keys ending .json and mod.json are listed in entry['note'] but NOT applied; Type = LogicMod is refused.
+      Files without an option are always installed. Layout: active sets in ~mods/<folder>/<rel>, inactive ones moved to <store dir>/option_files/crossworlds/<id>/<rel> (_stash; moved,
+      not copied). entry['bluestar'] = {folder, groups, sets, map, selection}; entry['files'] = the active ones (relative to ~mods). option_groups(id), set_options(id, selection)
+      (bs_clean_selection: real groups/options only, one option for SelectOne; works while switched off: files get .disabled), remove() also deletes the stash and empty folders.
+      installed(): an options mod with no active files is still listed (not 'missing'). Conflicts: owner_of(rel, skip_id), _check_free(mod_id, rels) runs BEFORE anything is
+      removed (a failed install/update keeps the old mod), conflicts() = {id: [other names]} (case-insensitive); the flat installer uses _check_free too. Modpacks:
+      make_pack(..., mgr=None) adds _pack_extras (options {group: [..]}, settings {rel: text}, <= 64 kB, 8 files); validate_pack cleans them (_clean_extras: no .., no absolute /
+      drive paths, no NUL, size caps); install_pack -> _apply_pack_extras (set_options; write_config only for files read_config accepts = the mod's own settings files).
+      tools/modmanager.py: OptionsWindow (one per mod in ModTab.cfg_wins; Apply runs set_options through tool.background, refused while ModTab.busy), open_config() chooses
+      OptionsWindow when mgr.option_groups(id) else ConfigWindow; refresh_installed puts '(conflict)' in the state and m['_clash'] (inst_pick says it); gear column also for options.
+      Category filter: category_key / category_changed; go() passes (cat, reuse) to fetch_mixed(..., category, reuse): cat_all() reads the first CAT_CRAWL_PAGES = 10 pages of the
+      search (batches of 3, cached 5 min per (query, sort, adult, game, source); category_changed / source_changed reuse the cache, page 1 of a Search reads afresh), the
+      hits are cut into me.PER_PAGE pages; the result carries 'categories' (the box shows all) and 'looked' (pages read, pages there are). got_page(page, result, error, source, category)
+      sets _src_loaded / _cat_loaded / _cat_universe. Auto update check: auto_check() (tab_changed, 300 ms after the Installed page shows; AUTO_CHECK_SECONDS = 1800 per manager;
+      config key auto_updates, default on; checkable(m)) -> check_updates(auto=True) -> updates_done(.., auto) (silent unless updates exist). Jobs window: sync_job() (called by
+      show_queue) opens one tracked entry (jobs.QUEUE.track, never takes a parallel place) and keeps its progress / message current; end_job(text, ok) in q_done / clear_queue;
+      the Jobs window's Cancel calls job_cancelled -> clear_queue (_q_cancelled stops the entry opening again for the install still running). mm_log lines in q_next / q_done /
+      toggle / remove / update_done / option apply / update checks; 'Log' button (open_log). about.py: VERSION 32.2.
+      Tests: tests/ holds every test; tests/run_all.py runs them (one process each, TEST_WORKERS), tests/known_failures.txt lists the ones that fail on the Windows runner for
+      reasons inside the test; .github/workflows/windows-tests.yml (branch windows-ci of the repo) runs them on Windows with --strict. New: test_v322_ll / bluestar / options /
+      pack / category / jobs / autoupdate (fixtures/ has parts of the real LoversLab pages).
+v32.3: MOD MANAGER: PROFILES, BACKUP + GO BACK, DEPENDENCY CHECK, CLEAN-UP, INSTALLED SEARCH, INSTALL CLOCK; TAB TILES; CLEAN_CACHE.
+      modmgr_extras.py (new, no Tk): backups - backup_mod(mgr, id, reason, force, prune) copies the mod's files (hard link when the disk allows, else copy) and its list entry
+      (+ mgr.backup_extra) to <DATA_DIR>/modmanager/backups/<manager key>/<sha1(root)[:10]>/<safe id>/<stamp>-<ns>/ {files/<n>, meta.json}; BACKUP_KEEP = 2 (newest by meta['t']
+      ns timestamp - NOT by folder name, two backups can be made in one second), BACKUP_MAX_BYTES = 3 GiB, BACKUPS_ON (the 'Keep the old version' box; a manager's own keep_backups
+      wins), foreign entries never. list_backups / has_backup / prune_backups / forget_backups / restore_backup(mgr, id, which) (refuses when a file name was taken by another mod
+      meanwhile; backs up what is installed first with force=True, prune=False; removes it; copies back; store.put(entry); mgr.restore_extra; deletes the restored backup) /
+      describe_backup. Managers implement backup_files(id) -> [(area 'root'|'stash', rel, Path)] (Deadlock: addons files + .disabled; CrossWorlds: ~mods files + configs + .disabled,
+      'stash' = the options kept aside; R2Profile: files, .old, Lovely dirs tree) and scan_folder() -> (folder, owned names) (Deadlock, CrossWorlds); R2Profile has backup_extra /
+      restore_extra (its mods.yml line). modmgr_engine._keep_old_version(mgr, id) is called right before every self.remove(...) inside Deadlock.install, CrossWorlds flat +
+      Blue Star install, R2Profile.install_package and R2Profile.install.
+      Profiles: save_profile / apply_profile / delete_profile / profile_names / profile_info / profile_report_text; stored in store.extra['profiles'] {name: {saved, mods: {id: {name,
+      enabled, options}}}} (Store keeps extra on save). apply_profile only switches mods that are installed, leaves mods not in the profile, reports missing ones.
+      Dependencies: dep_key, missing_deps(mgr, entry, also=()) (loader packages 'bepinexpack'/'lovely' ignored; needs mgr.installed_names), dependents(mgr, id), missing_text.
+      Clean-up: find_orphans (names under scan_folder not owned; .disabled counted as the owned name; '.toolbox-' files ignored), find_missing, find_duplicates (normalized name -
+      version words and '(already installed)' removed - or identical files by size + md5 of first/last MB), findings(mgr), quarantine(mgr, path) moves a stray file to
+      <DATA_DIR>/modmanager/stray files/<key>/<rel> (never deletes). InstallClock(now): start(bytes) / tick(pct) / eta() (over the last 12 samples) / finish() / abort() /
+      wait_estimate(sizes) (bytes/s learned, else average time per install, else None); fmt_eta.
+      modmgr_windows.py (new): ProfilesWindow, CleanupWindow (both Toplevel of a ModTab, work through tab.current_manager(); actions refused while tab.refuse_busy()).
+      tools/modmanager.py: ModTab.build_extras_row (search entry + counter, 'Go back to earlier version', 'Profiles...', 'Clean up...', the backup box; R2ModmanTab adds 'Install what
+      it needs' through build_extra_installed_buttons / pick_extra); refresh_installed = detect_existing + fill_installed(); fill_installed keeps ALL mods in inst_ids (row iid =
+      index in it) and only inserts those match_search() accepts, so update checks / update all / selection helpers still see every mod; m['_needs'] and '(needs N)' in the state;
+      rollback_selected runs restore_backup through tool.background; remove_mod warns with mx.dependents. R2ModmanTab.install asks before queueing a Thunderstore mod whose detail
+      has missing dependencies (also counts mods already in the queue); install_needed queues the missing ones. Queue: job['bytes'] (job_bytes(detail, choice)), ModTab.clock,
+      bar_tick (the 'bar' message; refreshes the queue label at most once a second), time_left_text / waiting_text, sync_job uses clock.pct() for a smoother Jobs progress.
+      registry.TAB_ENTRIES: tiles for PDF editor 'ocr', Mod manager (deadlock, r2modman, crossworlds), Paint (paint, sprites, anim), Soundboard (sounds, voice);
+      ModManagerTool.TABS declared. clean_cache.py / clean_cache.bat (new, project root). modmgr_engine.MOD_NOTE['crossworlds'] reworded. about.py: VERSION 32.3.
+      Not done (32.4): Blue Star .json text merging and LogicMod (UE4SS) mods; testing with real mod.ini mods; real LoversLab '?do=download' pop-up (saved pages never contain it).
+      Not done: load order by renaming Deadlock pakNN slots (profiles cover which mods are on, and the options).
+      Tests: test_v323_backup / extras / ui / tabtiles / cleancache; test_v200_notes now also rejects text written to the maker (first person, 'send me', 'you requested' ...).

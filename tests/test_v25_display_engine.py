@@ -17,7 +17,7 @@ dm = de._blank(); dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency, dm.dmB
 check("mode_of", de._mode_of(dm) == Mode(1920, 1080, 144, 32))
 try: de.WinBackend(); ok = False
 except de.DisplayError as e: ok = "only works on Windows" in str(e)
-check("WinBackend refuses off Windows", ok)
+if sys.platform != "win32": check("WinBackend refuses off Windows", ok)
 modes = [Mode(1920,1080,60,32), Mode(1920,1080,144,32), Mode(1920,1080,60,16), Mode(1920,1080,60,32), Mode(1280,720,60,32),
          Mode(800,600,60,32), Mode(320,200,60,32), Mode(2560,1440,165,32), Mode(2560,1440,60,32), Mode(1920,1200,60,32), Mode(1280,720,1,32)]
 c = de.clean_modes(modes)

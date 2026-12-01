@@ -42,9 +42,9 @@ PER_PAGE = 20
 MAX_DOWNLOAD = 2 * 1024 ** 3
 MOD_NOTE = {"deadlock": "Mods are .vpk files. The manager numbers them pak01_dir.vpk, pak02_dir.vpk... in the game's addons "
                         "folder and makes sure the game reads that folder.",
-            "crossworlds": "Mods that are .pak files are placed in the game's Paks/~mods folder. This has not been checked "
-                           "against a real install: if a mod does not show up in the game, tell me where it should go. Mods "
-                           "with a mod.ini (Blue Star Manager style) get an options window; the text changes in them are not applied yet."}
+            "crossworlds": "Mods that are .pak files are placed in the game's Paks/~mods folder. If a mod does not show "
+                           "up in the game, the Log button shows where its files were put. Mods with a mod.ini (Blue Star Manager "
+                           "style) get an options window; the text changes in them are not applied yet."}
 
 
 class ModError(Exception):
@@ -901,6 +901,13 @@ def write_config_text(path, text, how):
         raise ModError("The file could not be saved. Close the game and try again.") from e
 
 
+def _keep_old_version(mgr, mod_id):
+    """Before a mod that is installed is replaced (an update, or the same mod installed again): its files are kept for a rollback."""
+    if mgr.store.get(mod_id):
+        from toolbox_app import modmgr_extras
+        modmgr_extras.backup_mod(mgr, mod_id, "before an update")
+
+
 # ================================================================== Deadlock
 GAMEINFO_LINE = "Game\t\t\t\tcitadel/addons"
 _ADDONS_RE = re.compile(r"^\s*Game\s+citadel/addons\s*$", re.I | re.M)
@@ -980,6 +987,7 @@ class Deadlock:
             if len(slots) < len(vpks):
                 raise ModError("The addons folder is full (99 mods).")
             self.addons.mkdir(parents=True, exist_ok=True)
+            _keep_old_version(self, mod_id)
             self.remove(mod_id, quiet=True)
             slots = self.free_slots()
             files = []
@@ -996,6 +1004,20 @@ class Deadlock:
         self.store.put(entry)
         entry["patched_now"] = patched
         return entry
+
+    def backup_files(self, mod_id):
+        """[(area, path relative to the game folder, Path)] of the files of one mod that exist now (switched on or off)."""
+        out = []
+        for f in (self.store.get(mod_id) or {}).get("files", []):
+            for p in (self.addons / f, _off(self.addons / f)):
+                if p.exists():
+                    out.append(("root", p.relative_to(self.root).as_posix(), p))
+        return out
+
+    def scan_folder(self):
+        """(the folder the manager owns, the names in it that belong to mods in the list)"""
+        owned = {str(f).replace("\\", "/") for m in self.store.mods for f in m.get("files", [])}
+        return self.addons, owned
 
     def adopt_existing(self):
         """Mods already in the addons folder that this manager did not put there (copied by hand, or by another tool) are added to
@@ -1218,6 +1240,7 @@ class CrossWorlds:
             cfgs = [f for f in _files_with(tmp, tuple(CONFIG_EXTS) + (".txt",)) if is_config_file(f) and f.stat().st_size <= CONFIG_MAX]
             old = self.store.get(mod_id) or {}
             kept = set(old.get("configs", []))                          # (an update keeps the settings the person made)
+            _keep_old_version(self, mod_id)
             self.remove(mod_id, quiet=True, keep_config=True)
             dest = base / "~mods"
             dest.mkdir(exist_ok=True)
@@ -1252,6 +1275,32 @@ class CrossWorlds:
         entry.update(extra or {})
         self.store.put(entry)
         return entry
+
+    def backup_files(self, mod_id):
+        """[(area, path, Path)] of everything of one mod that exists now: its files and settings in ~mods (switched on or off) and
+        the parts of its options that are switched off (kept next to the manager's data)."""
+        m = self.store.get(mod_id) or {}
+        d = self.mods_dir
+        out = []
+        if d is not None:
+            for f in list(m.get("files", [])) + list(m.get("configs", [])):
+                for p in (d / f, _off(d / f)):
+                    if p.exists():
+                        out.append(("root", p.relative_to(self.root).as_posix(), p))
+        stash = self._stash(mod_id)
+        if stash.is_dir():
+            for dirpath, _dirs, names in os.walk(stash):
+                for n in names:
+                    p = Path(dirpath) / n
+                    out.append(("stash", p.relative_to(stash).as_posix(), p))
+        return out
+
+    def scan_folder(self):
+        """(~mods, the names in it that belong to mods in the list: files and settings)"""
+        owned = set()
+        for m in self.store.mods:
+            owned |= {str(f).replace("\\", "/") for f in list(m.get("files", [])) + list(m.get("configs", []))}
+        return self.mods_dir, owned
 
     # ---- who owns a file name in ~mods (two mods cannot use the same file)
     def owner_of(self, rel, skip_id=None):
@@ -1344,6 +1393,7 @@ class CrossWorlds:
             return b not in mapping or any(pair in picked for pair in mapping[b])
         newfiles = [f"{folder}/{r}" for b, fs in sets.items() if active(b) for r in fs]
         self._check_free(mod_id, newfiles)
+        _keep_old_version(self, mod_id)
         self.remove(mod_id, quiet=True, keep_config=True)
         stash = self._stash(mod_id)
         shutil.rmtree(stash, ignore_errors=True)
@@ -2166,6 +2216,7 @@ class R2Profile:
         tmp = Path(tempfile.mkdtemp(prefix="modmgr_"))
         try:
             extract(archive, tmp)
+            _keep_old_version(self, pkg["full_name"])
             self.remove(pkg["full_name"], quiet=True)
             lovely = loose_kind(self.loader) == "lovely"
             if lovely:
@@ -2219,9 +2270,11 @@ class R2Profile:
                     if (self.root / "mods" / folder).exists() and f"mods/{folder}" not in old.get("dirs", []):
                         raise ModError(f"A folder called {folder} is already in this profile's mods folder. Remove it first, "
                                        "or import this under another name.")
+                _keep_old_version(self, mod_id)
                 self.remove(mod_id, quiet=True)
                 files, dirs = place_lovely(groups, self.root, move=True)       # tmp holds the manager's own unpacked copy
             else:
+                _keep_old_version(self, mod_id)
                 self.remove(mod_id, quiet=True)
                 if kind == "bepinex":
                     files, dirs = place_loose_bepinex(tmp, self.root, name), []
@@ -2239,6 +2292,37 @@ class R2Profile:
         self.store.put(entry)
         entry["note"] = note
         return entry
+
+    def backup_files(self, mod_id):
+        """[(area, path relative to the profile folder, Path)] of the files of one mod that exist now (a plugin switched off is a
+        file ending in .old; a Lovely mod is its folders)."""
+        m = self.store.get(mod_id) or {}
+        seen, out = set(), []
+
+        def add(p):
+            if p.is_file() and p not in seen:
+                seen.add(p)
+                out.append(("root", p.relative_to(self.root).as_posix(), p))
+        for f in m.get("files", []):
+            add(self.root / f)
+            add(Path(str(self.root / f) + ".old"))
+        for d in m.get("dirs", []):
+            top = self.root / d
+            if top.is_dir():
+                for dirpath, _dirs, names in os.walk(top):
+                    for n in names:
+                        add(Path(dirpath) / n)
+        return out
+
+    def backup_extra(self, mod_id):
+        """r2modman's own line about the mod (mods.yml), so going back puts that back too."""
+        return {"yml": next((y for y in (self._yml() or []) if y.get("name") == mod_id), None)}
+
+    def restore_extra(self, mod_id, extra):
+        y = (extra or {}).get("yml")
+        mods = self._yml()
+        if y and mods is not None:
+            self._write_yml([m for m in mods if m.get("name") != mod_id] + [y])
 
     MANAGED_FILE = ".toolbox-managed.json"
 

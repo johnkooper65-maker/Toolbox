@@ -161,5 +161,5 @@ check("progress reaches the total", pr and pr[-1][0] >= pr[-1][1] - 100 or pr[-1
 # real cost parameters work and are not toy ones
 rc = le.lock(T / "report (2).txt", PW)
 check("default parameters", rc["output"].endswith(".tbxlock") and Path(rc["output"]).read_bytes()[8] == le.LOG_N == 15 and le.unlock(rc["output"], PW, out_dir=od)["output"].endswith("report (2).txt"))
-check("recycle_only does nothing off Windows", le.recycle_only(str(T / "report.txt")) is False and (T / "report.txt").exists())
+if sys.platform != "win32": check("recycle_only does nothing off Windows", le.recycle_only(str(T / "report.txt")) is False and (T / "report.txt").exists())
 print("\nALL OK" if not fails else f"\nFAILS: {fails}"); sys.exit(1 if fails else 0)

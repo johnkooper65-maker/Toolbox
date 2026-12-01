@@ -25,7 +25,7 @@ app = launcher.Launcher(root); pump(.5)
 ids = {launcher.entry_id(e): e for e in app.tool_entries()}
 check("ids unchanged", "SFTP" in ids and "PDF Editor" in ids)
 check("new default names", ids["SFTP"]["name"] == "File servers" and ids["PDF Editor"]["name"] == "File editors")
-check("tab entries include text", {e["tab"] for e in registry.expand_tab_entries(registry.TOOLS) if e.get("parent") == "PDF Editor"} == {"pdf", "word", "txt"})
+check("tab entries include text", {e["tab"] for e in registry.expand_tab_entries(registry.TOOLS) if e.get("parent") == "PDF Editor"} == {"pdf", "word", "txt", "ocr"})
 check("sftp tabs", {e["tab"] for e in registry.expand_tab_entries(registry.TOOLS) if e.get("parent") == "SFTP"} == {"sftp", "server"})
 app.open_entry(ids["PDF Editor"]); pump(.6)
 tool = app.tool

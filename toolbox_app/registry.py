@@ -271,6 +271,33 @@ TAB_ENTRIES = {
                  "desc": "Open and edit Word documents (.doc and .docx) in a Word-like editor"},
         "txt": {"name": "Text editor", "short": "Text editor", "icon": "tag", "colors": ("#fde68a", "#b45309"),
                 "desc": "The Toolbox text editor for .txt files and other plain text, with find and replace"},
+        "ocr": {"name": "Text from pictures (OCR)", "short": "OCR", "icon": "magnifier", "colors": ("#a7f3d0", "#047857"),
+                "desc": "Read the text out of a picture or a PDF, or grab the text from an area of your screen, and copy or save it"},
+    },
+    "Mod manager": {
+        "deadlock": {"name": "Deadlock mods", "short": "Deadlock mods", "icon": "cube", "colors": ("#f59e0b", "#7c2d12"),
+                     "desc": "Browse, install and manage Deadlock mods from GameBanana"},
+        "r2modman": {"name": "Thunderstore mods", "short": "Thunderstore mods", "icon": "cube", "colors": ("#34d399", "#065f46"),
+                     "desc": "Mods for the games r2modman handles (Risk of Rain 2, Lethal Company, Valheim, Balatro and the "
+                             "rest) from Thunderstore and LoversLab, with the mods they need, into your profiles"},
+        "crossworlds": {"name": "CrossWorlds mods", "short": "CrossWorlds mods", "icon": "cube", "colors": ("#60a5fa", "#1e3a8a"),
+                        "desc": "Browse, install and manage Sonic Racing: CrossWorlds mods, with options and settings"},
+    },
+    "Paint": {
+        "paint": {"name": "Paint", "short": "Paint", "icon": "paint", "colors": ("#d58cff", "#7b3fe4"),
+                  "desc": "Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. "
+                          "Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files"},
+        "sprites": {"name": "Sprite sheet maker", "short": "Sprite sheets", "icon": "copies", "colors": ("#f0abfc", "#86198f"),
+                    "desc": "Cut a sprite sheet into frames or collect frames, tidy them, preview the animation and export a sheet (with an atlas file), a GIF or one picture per frame"},
+        "anim": {"name": "Animation maker", "short": "Animation", "icon": "gif", "colors": ("#c4b5fd", "#5b21b6"),
+                 "desc": "Frame-by-frame animation with layers: each new frame shows the last one as a faint guide"},
+    },
+    "Soundboard": {
+        "sounds": {"name": "Soundboard", "short": "Soundboard", "icon": "soundboard", "colors": ("#fb923c", "#db2777"),
+                   "desc": "A grid of sounds you play with one click, like myinstants. Add them from a YouTube or "
+                           "SoundCloud link or an mp3, favorite and search them, and play them into any output"},
+        "voice": {"name": "Voice changer", "short": "Voice changer", "icon": "headphones", "colors": ("#fdba74", "#be123c"),
+                  "desc": "Change your voice live through your microphone with effects like pitch, robot, radio, echo and an equalizer"},
     },
     "SFTP": {
         "sftp": {"name": "SFTP", "short": "SFTP", "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66"),

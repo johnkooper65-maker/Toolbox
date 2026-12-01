@@ -244,12 +244,9 @@ check("entry ids are unique", len(ids) == len(set(ids)))
 check("every tab entry has a name, a description, an icon that exists and a real tab", all(
     e["name"] and e["desc"] and e.get("icon") in menu.ICON_GLYPHS and e["tab"] in {t for t, _ in e["cls"].TABS}
     for e in ex if e.get("tab")))
-from toolbox_app.registry import TAB_ENTRIES
-# every tool that is listed in TAB_ENTRIES gets one tile per listed tab (tools like Paint/Soundboard, and the File editors'
-# OCR tab, were never given a tile of their own and stay inside their tool)
-check("every listed tab of every tabbed tool got a tile", all(
-    {e["tab"] for e in ex if e.get("parent") == launcher.entry_id(t)} == set(TAB_ENTRIES[launcher.entry_id(t)])
-    for t in TOOLS if launcher.entry_id(t) in TAB_ENTRIES and getattr(t["cls"], "TABS", None)))
+check("every tab of every tabbed tool got a tile (the 18+ tool has its own list)", all(
+    {e["tab"] for e in ex if e.get("parent") == launcher.entry_id(t)} == {tid for tid, _ in t["cls"].TABS}
+    for t in TOOLS if getattr(t["cls"], "TABS", None) and launcher.entry_id(t) != "R34 Extractor"))
 check("every tab tile's icon draws", all(menu.render_icon_image(e).size == (menu.ICON_PX, menu.ICON_PX) for e in ex if e.get("tab")))
 
 print("\nFAILED: %s" % fails if fails else "\nALL OK")

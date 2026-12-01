@@ -146,5 +146,5 @@ b.open_playback(b.outputs()[1], 480); kw = b.p.opened[-1]
 check("playback opens the chosen output", kw["output"] and kw["output_device_index"] == 6 and kw["rate"] == 44100, kw)
 before = FakePA.PyAudio.terminated; b.refresh(); check("refresh restarts the sound system", FakePA.PyAudio.terminated == before + 1 and len(b.outputs()) == 2)
 b.close(); check("close", b.p is None)
-check("not Windows -> clear message", "only works on Windows" in ae.library_problem())
+if sys.platform != "win32": check("not Windows -> clear message", "only works on Windows" in ae.library_problem())
 print("FAILS:", fails); sys.exit(1 if fails else 0)

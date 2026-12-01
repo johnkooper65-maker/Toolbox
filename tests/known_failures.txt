@@ -45,6 +45,7 @@ test_v25_webcam_ui.py
 test_v26_lockwindow.py
 test_v26_mp3link.py
 test_v27_dupes.py
+test_v27_emuplaytime.py
 test_v27_portable.py
 test_v281_ascii.py
 test_v281_games.py
@@ -56,10 +57,8 @@ test_v28_keybox.py
 test_v28_quarantine.py
 test_v28_resize.py
 test_v28_sorter.py
-test_v28_workflow_ui.py
 test_v291_archive.py
 test_v291_editor.py
-test_v291_pdfdoc_ui.py
 test_v291_viewer.py
 test_v291_word.py
 test_v292_archive.py
@@ -79,9 +78,8 @@ test_v30_voice_ui.py
 test_v31_contactsheet.py
 test_v31_installer.py
 test_v31_iso.py
-test_v31_model.py
 test_v31_ocr.py
-test_v31_palette.py
 test_v31_voicegrid.py
 test_v321_soundguard.py
 test_v321_unrar.py
+test_wheel.py

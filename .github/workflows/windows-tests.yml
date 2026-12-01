@@ -56,6 +56,10 @@ jobs:
           $root = [System.IO.Path]::GetPathRoot((Get-Location).Path)
           New-Item -ItemType Directory -Force "${root}home\claude" | Out-Null
           New-Item -ItemType Junction -Path "${root}home\claude\t" -Target "$PWD\tests" | Out-Null
+          # some tests open files by their path in the project (release notes, source files)
+          New-Item -ItemType Directory -Force "${root}home\claude\stage" | Out-Null
+          New-Item -ItemType Junction -Path "${root}home\claude\stage\toolbox" -Target "$PWD" | Out-Null
+          python -m pip install nbtlib          # only the map-art tests use it (it is not part of Toolbox)
           New-Item -ItemType Directory -Force "${root}tmp" | Out-Null
           exit 0
 
