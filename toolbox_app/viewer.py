@@ -82,6 +82,98 @@ def use_palette():
 
 
 NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
+LOG_LIMIT = 200_000
+
+
+def log_path():
+    from toolbox_app.core import DATA_DIR
+    return Path(DATA_DIR) / "viewer.log"
+
+
+def sound_guard_path():
+    from toolbox_app.core import DATA_DIR
+    return Path(DATA_DIR) / "viewer.sound.guard"
+
+
+def sound_guard_set():
+    """Note that the sound system is about to be opened. If the program dies inside the sound driver (which no Python code can
+    catch), the note stays, and the next start plays silently instead of dying again."""
+    try:
+        p = sound_guard_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def sound_guard_clear():
+    try:
+        sound_guard_path().unlink()
+    except OSError:
+        pass
+
+
+def sound_guard_tripped():
+    try:
+        return sound_guard_path().exists()
+    except OSError:
+        return False
+
+
+_LEFTOVER = None                              # did an earlier run of the viewer die while opening the sound? (looked at once per run)
+
+
+def sound_guard_reset():
+    """Forget an earlier crash (the person asked to try the sound again)."""
+    global _LEFTOVER
+    _LEFTOVER = False
+    sound_guard_clear()
+
+
+def log(text):
+    """Write a line to viewer.log (the viewer has no console, so this is where a problem shows up). Never raises."""
+    try:
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > LOG_LIMIT:         # keep the newest half
+            path.write_text(path.read_text(encoding="utf-8", errors="replace")[-LOG_LIMIT // 2:], encoding="utf-8")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(text).rstrip() + "\n")
+    except Exception:                                                 # noqa: BLE001 - a log must never be the problem
+        pass
+
+
+def log_exception(where, exc=None):
+    import traceback
+    if exc is None:
+        log(f"{where}\n{traceback.format_exc()}")
+    else:
+        log(f"{where}\n" + "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+
+
+def install_crash_log():
+    """Anything that goes wrong in the viewer (a Python error in any thread, or the program dying in native code, like a
+    sound driver crash) is written to viewer.log, so 'the window just closed' can be traced afterwards."""
+    try:
+        import faulthandler
+        global _FAULT_FILE
+        path = log_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _FAULT_FILE = open(path, "a", encoding="utf-8")
+        faulthandler.enable(_FAULT_FILE, all_threads=True)
+    except Exception:                                                 # noqa: BLE001
+        pass
+
+    def hook(et, ev, tb):
+        log_exception("Unhandled error", ev)
+
+    def thread_hook(args):
+        log_exception(f"Error in thread {getattr(args.thread, 'name', '?')}", args.exc_value)
+    sys.excepthook = hook
+    threading.excepthook = thread_hook
+
+
+_FAULT_FILE = None
 TEXT_CHUNK = 1_000_000                        # bytes of a big text file read at a time (the rest loads when you scroll)
 CACHE_IMAGES = 4
 SPEEDS = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0)
@@ -428,18 +520,32 @@ class GroupServer:
 
 # --------------------------------------------------------------------------------------------- video and sound
 class VideoStream:
-    """ffmpeg decoding one video to raw RGB frames of a fixed size. A thread keeps a few frames ready."""
+    """ffmpeg decoding one video to raw RGB frames of a fixed size. A thread keeps a few frames ready.
+    `err` holds what ffmpeg complained about, `count` how many frames came out (to tell a real end from a stop)."""
 
-    def __init__(self, ffmpeg, path, w, h, fps, start=0.0):
+    def __init__(self, ffmpeg, path, w, h, fps, start=0.0, tolerant=False):
         self.w, self.h, self.fps, self.start = w, h, fps, start
         self.frames = queue.Queue(maxsize=4)
+        self.err = ""
+        self.count = 0
         self._stop = threading.Event()
-        cmd = [ffmpeg, "-v", "error", "-ss", f"{start:.3f}", "-i", str(path), "-an", "-sn", "-vf",
+        pre = ["-err_detect", "ignore_err", "-fflags", "+discardcorrupt"] if tolerant else []
+        cmd = [ffmpeg, "-v", "error", "-ss", f"{start:.3f}"] + pre + ["-i", str(path), "-an", "-sn", "-vf",
                f"scale={w}:{h}:flags=fast_bilinear", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                      creationflags=NO_WINDOW)
+        threading.Thread(target=self._read_err, daemon=True).start()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
+
+    def _read_err(self):
+        try:
+            for line in self.proc.stderr:
+                text = line.decode("utf-8", "replace").strip()
+                if text:
+                    self.err = (self.err + "\n" + text)[-1500:]
+        except Exception:                                         # noqa: BLE001
+            pass
 
     def _run(self):
         size = self.w * self.h * 3
@@ -451,14 +557,15 @@ class VideoStream:
                     break
                 item = (self.start + n / self.fps, data)
                 n += 1
+                self.count = n
                 while not self._stop.is_set():
                     try:
                         self.frames.put(item, timeout=0.1)
                         break
                     except queue.Full:
                         continue
-        except Exception:                                         # noqa: BLE001
-            pass
+        except Exception as e:                                    # noqa: BLE001
+            self.err = (self.err + f"\n{e}")[-1500:]
         while not self._stop.is_set():
             try:
                 self.frames.put(None, timeout=0.1)                # None = the end
@@ -472,6 +579,9 @@ class VideoStream:
             self.proc.kill()
         except Exception:                                         # noqa: BLE001
             pass
+
+
+_SOUND_LOCK = threading.Lock()                # PortAudio is not safe when two threads start or stop it at the same moment
 
 
 class AudioStream:
@@ -491,6 +601,7 @@ class AudioStream:
         self.error = ""
         self.running = False
         self._backend = backend
+        self.blocked = False                                     # True: the viewer died in the sound driver last time
         self._stop = threading.Event()
         self._cmd = [ffmpeg, "-v", "error", "-ss", f"{start:.3f}", "-i", str(path), "-vn", "-sn"]
         tf = tempo_filter(speed)
@@ -506,24 +617,43 @@ class AudioStream:
         return self.start + max(0.0, self.written / self.RATE - self.latency) * self.speed
 
     def _run(self):
-        try:
-            from toolbox_app.audio_engine import Converter, FRAMES_PER_CHUNK, PawBackend
-            backend = self._backend or PawBackend()
-            dev = backend.default_output()
-            if dev is None:
-                self.error = "No sound output was found."
+        global _LEFTOVER
+        own = None                                                # the sound system this stream started itself (and must stop again)
+        with _SOUND_LOCK:                                         # one at a time: a restart (seek, speed) starts a new stream while the old one is still opening
+            if self._stop.is_set():                               # already replaced before it began: nothing to open
                 return
-            out = backend.open_playback(dev, FRAMES_PER_CHUNK)
-            try:                                                  # what we have written is only heard after the card's buffer
-                self.latency = min(0.6, max(self.LATENCY, float(out.latency())))
-            except Exception:                                     # noqa: BLE001 - a backend that can't say: keep the default
-                pass
-            conv = Converter(self.CHANNELS, self.RATE, dev.channels, dev.rate, self.volume)
-            self.proc = subprocess.Popen(self._cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                         stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
-        except Exception as e:                                    # noqa: BLE001 - no sound system: play silently
-            self.error = f"No sound: {e}"
-            return
+            if _LEFTOVER is None:
+                _LEFTOVER = sound_guard_tripped()                 # a note from an EARLIER run (this run has not written one yet)
+            if _LEFTOVER:
+                self.blocked = True
+                self.error = "Sound is off: the viewer closed while starting the sound last time. Press M twice to try again."
+                log("Sound skipped: the viewer died while opening the sound last time (viewer.sound.guard). M twice = try again.")
+                return
+            sound_guard_set()
+            try:
+                from toolbox_app.audio_engine import Converter, FRAMES_PER_CHUNK, PawBackend
+                backend = self._backend
+                if backend is None:
+                    backend = own = PawBackend()
+                dev = backend.default_output()
+                if dev is None:
+                    self.error = "No sound output was found."
+                    self._release(own)
+                    sound_guard_clear()
+                    return
+                out = backend.open_playback(dev, FRAMES_PER_CHUNK)
+                try:                                              # what we have written is only heard after the card's buffer
+                    self.latency = min(0.6, max(self.LATENCY, float(out.latency())))
+                except Exception:                                 # noqa: BLE001 - a backend that can't say: keep the default
+                    pass
+                conv = Converter(self.CHANNELS, self.RATE, dev.channels, dev.rate, self.volume)
+                self.proc = subprocess.Popen(self._cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            except Exception as e:                                # noqa: BLE001 - no sound system: play silently
+                self.error = f"No sound: {e}"
+                self._release(own)
+                sound_guard_clear()                               # a Python error is not a crash
+                return
         self.running = True
         chunk_bytes = FRAMES_PER_CHUNK * self.CHANNELS * 2
         try:
@@ -538,13 +668,27 @@ class AudioStream:
                 conv.gain = self.volume
                 out.write(conv.convert(data))
                 self.written += len(data) // (self.CHANNELS * 2)
+                if self.written >= self.RATE // 2:                # half a second went out fine: the sound system works
+                    sound_guard_clear()
         except Exception as e:                                    # noqa: BLE001
             if not self._stop.is_set():
                 self.error = f"Sound stopped: {e}"
         finally:
             self.running = False
+            with _SOUND_LOCK:
+                try:
+                    out.close()
+                except Exception:                                 # noqa: BLE001
+                    pass
+                self._release(own)
+                sound_guard_clear()                               # it opened, played and closed: the sound system is fine (under the lock: not while another stream is opening)
+
+    @staticmethod
+    def _release(backend):
+        """Stop a sound system this stream started (every stream used to leave one running)."""
+        if backend is not None:
             try:
-                out.close()
+                backend.close()
             except Exception:                                     # noqa: BLE001
                 pass
 
@@ -1784,8 +1928,9 @@ class Viewer:
             self.setup_subtitles(path)
         self.draw_controls()
 
-    def start_streams(self, start):
+    def start_streams(self, start, tolerant=False):
         self.close_streams()
+        self.canvas.delete("stopmsg")
         self.base = start
         self.t0 = time.perf_counter()
         self.pending = None
@@ -1794,7 +1939,8 @@ class Viewer:
         if self.info["video"] and self.kind == "video":
             vw, vh = self.view_size()
             self.vsize = video_size(self.info, vw, vh)
-            self.video = VideoStream(self.ffmpeg, self.path, self.vsize[0], self.vsize[1], self.info["fps"], start)
+            self.video = VideoStream(self.ffmpeg, self.path, self.vsize[0], self.vsize[1], self.info["fps"], start,
+                                     tolerant=tolerant)
         if self.info["audio"]:
             self.audio = AudioStream(self.ffmpeg, self.path, start, 0.0 if self.muted else self.volume,
                                      backend=self.backend, speed=self.speed)
@@ -1923,6 +2069,17 @@ class Viewer:
 
     def toggle_mute(self):
         if self.kind not in ("video", "audio"):
+            return
+        if self.audio is not None and self.audio.blocked:          # "Press M twice to try again": the second press tries the sound again
+            if self.muted:
+                self.muted = False
+                sound_guard_reset()
+                self.flash("Trying the sound again")
+                if self.info:
+                    self.start_streams(self.position())
+                return
+            self.muted = True
+            self.flash("Muted - press M again to try the sound again")
             return
         self.muted = not self.muted
         if self.audio is not None:
@@ -2357,8 +2514,21 @@ class Viewer:
     def tick(self):
         try:
             self._tick()
+            self._tick_errors = 0
         except tk.TclError:
             return
+        except Exception as e:                                        # noqa: BLE001 - one bad frame must not end the viewer
+            self._tick_errors = getattr(self, "_tick_errors", 0) + 1
+            if self._tick_errors in (1, 10):
+                log_exception("Error while playing", e)
+            if self._tick_errors >= 50:                               # it keeps failing: stop playing, keep the window
+                self._tick_errors = 0
+                try:
+                    self.close_streams()
+                    self.playing = False
+                    self.flash("Playback stopped after repeated errors (see viewer.log)")
+                except Exception:                                     # noqa: BLE001
+                    pass
         busy = self.kind in ("video",) and self.playing
         self.root.after(8 if busy else (15 if self.kind == "gif" else 30), self.tick)
 
@@ -2421,6 +2591,8 @@ class Viewer:
                     except queue.Empty:
                         break
                     if self.pending is None:
+                        if self.video_stopped_early():
+                            return
                         self.video_ended()
                         return
                 if due_frame(self.pending, now):
@@ -2450,6 +2622,38 @@ class Viewer:
             elif int(now * 4) != getattr(self, "_last_ctl", -1):
                 self._last_ctl = int(now * 4)
                 self.draw_controls()
+
+    def video_stopped_early(self):
+        """The picture stream ended well before the end of the file: that is a decoding problem, not the end of the video.
+        Try once more from here, more forgiving of damaged data; if it stops again say so (and why) instead of acting as if
+        the video was over. -> True when handled."""
+        dur = self.duration()
+        now = self.position()
+        if not self.info or dur <= 0 or now >= dur - 3.0:
+            return False
+        why = (self.video.err if self.video is not None else "").strip().splitlines()
+        log(f"Video stopped at {now:.1f}s of {dur:.1f}s: {why[-1] if why else 'no message from ffmpeg'}")
+        if not getattr(self, "_retried_at", None) or abs(self._retried_at - now) > 5.0:
+            self._retried_at = now
+            self.start_streams(now, tolerant=True)
+            return True
+        self.close_streams()
+        self.playing = False
+        self.base = now
+        self.controls_on = True
+        self.say_below(f"The video stopped at {fmt_time(now)}: {why[-1] if why else 'it could not be decoded further'}")
+        self.draw_controls()
+        return True
+
+    def say_below(self, text):
+        """A message over the picture that stays until playing starts again."""
+        try:
+            self.canvas.delete("stopmsg")
+            vw, vh = self.view_size()
+            self.canvas.create_text(vw // 2, max(30, vh // 2 - 40), text=text, fill="#ffffff", width=max(200, vw - 80),
+                                    font=("Segoe UI", 13, "bold"), justify="center", tags="stopmsg")
+        except Exception:                                         # noqa: BLE001
+            pass
 
     def paint_video(self, data):
         from PIL import Image, ImageTk
@@ -2555,6 +2759,18 @@ def window_size(path, screen_w, screen_h):
 
 
 def run(path):
+    install_crash_log()
+    log(f"Viewer start: {path}")
+    try:
+        _run(path)
+    except Exception as e:                                            # noqa: BLE001
+        log_exception("The viewer stopped", e)
+        raise
+    sound_guard_clear()                                               # the window closed on its own: nothing crashed in the sound driver
+    log("Viewer closed normally")
+
+
+def _run(path):
     kind = detect_kind(path)
     if kind in HANDOFF:                                           # a PDF / Word file / book: its own tool, no viewer window
         try:
@@ -2578,6 +2794,7 @@ def run(path):
     use_palette()
     set_taskbar_identity(group)
     root = tk.Tk()
+    root.report_callback_exception = lambda et, ev, tb: log_exception("Error in the window", ev)
     try:
         dpi.apply(root)
     except Exception:                                             # noqa: BLE001

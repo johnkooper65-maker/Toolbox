@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -43,7 +43,7 @@ check("one layer listed", len(tool.rows_frame.winfo_children()) == 1)
 pump(.3)
 check("title", "Paint - Untitled" in tool.title_label.cget("text") and "*" not in tool.title_label.cget("text"), tool.title_label.cget("text"))
 check("undo disabled", str(tool.undo_btn.cget("state")) == "disabled")
-pump(.3); os.system("import -window root ./v17_start.png")
+pump(.3); os.system("import -window root /home/claude/t/v17_start.png")
 
 class Ev:
     def __init__(s, x, y, state=0, delta=0, num=0): s.x, s.y, s.state, s.delta, s.num = x, y, state, delta, num
@@ -104,7 +104,7 @@ tool.layer_duplicate(); check("duplicate", len(tool.doc.layers) == n0 + 2)
 state["ask"] = "Sky"; tool.layer_rename(); check("rename", tool.doc.layer.name == "Sky")
 tool.layer_merge(); check("merge", len(tool.doc.layers) == n0 + 1)
 tool.layer_delete(); check("delete", len(tool.doc.layers) == n0)
-pump(.2); os.system("import -window root ./v17_layers.png")
+pump(.2); os.system("import -window root /home/claude/t/v17_layers.png")
 
 # ---- shapes
 tool.doc.active = 0; tool.refresh_layers()
@@ -172,7 +172,7 @@ tool.set_tool("pan"); sx = tool.sx; tool._press(Ev(200, 200), 1); tool._motion(E
 tool.set_tool("zoom"); z = tool.zoom; click((300, 300)) if False else None
 tool.zoom_var.set("50%"); tool._zoom_picked(); check("typed zoom", abs(tool.zoom - 0.5) < 1e-6)
 tool.fit(); pump(.1); check("fit", tool.zoom <= 1.0 and tool.sx == 0)
-tool.set_zoom(10.0); tool.grid_var.set(True); tool.refresh(); pump(.1); os.system("import -window root ./v17_zoomgrid.png"); tool.grid_var.set(False); tool.fit()
+tool.set_zoom(10.0); tool.grid_var.set(True); tool.refresh(); pump(.1); os.system("import -window root /home/claude/t/v17_zoomgrid.png"); tool.grid_var.set(False); tool.fit()
 
 # ---- keyboard shortcuts
 tool.canvas.focus_force(); pump(.1)
@@ -232,7 +232,7 @@ tool.layer_from_file(); check("bigger picture can enlarge the canvas", tool.doc.
 
 # ---- theme
 for name in ("dark", "light"):
-    app.set_look(mode=name); tool.fit(); pump(.4); os.system(f"import -window root ./v17_{name}.png")
+    app.set_look(mode=name); tool.fit(); pump(.4); os.system(f"import -window root /home/claude/t/v17_{name}.png")
 check("theme applied", True)
 
 # ---- going back with unsaved changes

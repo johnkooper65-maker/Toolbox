@@ -1,7 +1,7 @@
 import os; os.environ["TOOLBOX_NO_KEYS_WINDOW"]="1"
 import sys, tempfile, time, shutil, threading
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog

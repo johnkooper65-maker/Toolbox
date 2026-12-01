@@ -1,18 +1,17 @@
 """CYOC reader (a hidden tool): choose-your-own stories in one easy window.
 
 A chapter is downloaded the first time it is opened (only the chapters that are visited, never the whole story), kept on
-this computer and read here: the chapter text, the choices as buttons, a way back, and a list of the chapters found so far
-that shows which ones are fully read. Chapters can be starred and bookmarks remember the exact place, with a note. Stories can be added from CYOC,
-Writing.com and TextAdventures (those games are programs, so they are played inside the tool in a web view).
-The downloading and the library are in toolbox_app/cyoc_engine.py, the web view in toolbox_app/webembed.py."""
+this computer and read here: the chapter text, the ways on as a list under it, a way back, and a tree of the chapters found so far
+(collapsed until opened) that shows which ones are fully read. Chapters can be starred and bookmarks remember the exact place, with a note.
+Stories are added from CYOC chapter addresses; the Writing.com tab reads the Writing.com archive. The downloading and the library are in toolbox_app/cyoc_engine.py."""
+import threading
 import tkinter as tk
 import urllib.request
 import webbrowser
 from tkinter import messagebox, simpledialog, ttk
 
-from toolbox_app import core
+from toolbox_app import core, theme
 from toolbox_app import cyoc_engine as ce
-from toolbox_app import webembed
 from toolbox_app.core import BaseTool, load_config, save_config
 
 SETTINGS_KEY = "cyoc"
@@ -36,21 +35,28 @@ class CyocTool(BaseTool):
     TITLE = "CYOC reader"
     fetch = staticmethod(http_fetch)                     # the tests put stored pages here
     ask_address = staticmethod(lambda parent: simpledialog.askstring(
-        "Add a story", "Paste the address of a chapter (CYOC, Writing.com) or of a TextAdventures game:", parent=parent))
+        "Add a story", "Paste the address of a chapter (CYOC):", parent=parent))
     ask_text = staticmethod(lambda parent, title, prompt, initial="": simpledialog.askstring(title, prompt, parent=parent,
                                                                                             initialvalue=initial))
     confirm = staticmethod(lambda parent, title, text: messagebox.askyesno(title, text, parent=parent))
     inform = staticmethod(lambda parent, title, text: messagebox.showinfo(title, text, parent=parent))
     open_browser = staticmethod(webbrowser.open)
-    web_factory = webembed.EmbeddedWeb
+    CFG_KEY = SETTINGS_KEY                               # the Writing.com tab is the same reader with its own library and settings
+    LIB_NAME = "cyoc"
+    SEED_DEFAULT = True
+    EMPTY_TEXT = "Nothing here yet. Use \"Add story...\" to add one."
+    DL_PAUSE = 0.25
+    EMBEDDED = False                                     # True: lives inside another tool's tab, so no header of its own
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
-        cfg = load_config().get(SETTINGS_KEY, {})
+        if self.EMBEDDED:
+            self.top_bar.pack_forget()
+        cfg = load_config().get(self.CFG_KEY, {})
         self.cfg = cfg if isinstance(cfg, dict) else {}
         self.size = self.cfg.get("size") if self.cfg.get("size") in FONT_SIZES else 12
-        first_run = not (core.DATA_DIR / "cyoc" / "library.json").exists()
-        self.lib = ce.Library(core.DATA_DIR / "cyoc")
+        first_run = self.SEED_DEFAULT and not (core.DATA_DIR / self.LIB_NAME / "library.json").exists()
+        self.lib = ce.Library(core.DATA_DIR / self.LIB_NAME)
         if first_run:
             site, cid, url = ce.detect(DEFAULT_URL)
             self.lib.add(site, cid, url, DEFAULT_TITLE)
@@ -59,8 +65,8 @@ class CyocTool(BaseTool):
         self.cid = ""
         self.history = []
         self.busy = False
-        self.web = None
         self._read_job = None
+        self._dl_stop = None
         self._fetching = set()
         self.marks_cache = []
         self._build()
@@ -69,6 +75,15 @@ class CyocTool(BaseTool):
     # ------------------------------------------------------------------ the window
     def _build(self):
         b = self.body
+        if not self.EMBEDDED:
+            self.main_tabs = ttk.Notebook(b)
+            self.main_tabs.pack(fill="both", expand=True)
+            b = tk.Frame(self.main_tabs)
+            self.main_tabs.add(b, text="CYOC")
+            self.writing_page = tk.Frame(self.main_tabs)
+            self.main_tabs.add(self.writing_page, text="Writing.com")
+            self._writing_built = False
+            self.main_tabs.bind("<<NotebookTabChanged>>", self._tab_shown)
         top = tk.Frame(b)
         top.pack(fill="x", padx=10, pady=(8, 4))
         tk.Label(top, text="Story:").pack(side="left")
@@ -80,6 +95,8 @@ class CyocTool(BaseTool):
             btn = tk.Button(top, text=text, command=cmd)
             btn.pack(side="left", padx=2)
             setattr(self, attr, btn)
+        self.dl_all_btn = tk.Button(top, text="Download all", command=self.download_all)
+        self.dl_all_btn.pack(side="left", padx=(10, 2))
         info = tk.Frame(b)
         info.pack(fill="x", padx=10)
         self.progress_label = tk.Label(info, text="", anchor="w")
@@ -92,6 +109,33 @@ class CyocTool(BaseTool):
         self.panes.pack(fill="both", expand=True, padx=10, pady=(2, 8))
         self._build_side()
         self._build_reader()
+
+    def _text_colors(self):
+        pal = theme.LAST_PAL
+        return pal.get("link", "#6ea8ff"), pal.get("muted", "#888888")
+
+    def apply_theme_extras(self, pal):
+        """The colours the text tags (links, notes) take from the theme; re-run whenever the theme changes."""
+        self.pal = pal
+        for reader in (self, getattr(getattr(self, "writing", None), "reader", None)):
+            if reader is not None and hasattr(reader, "text"):
+                link, muted = reader._text_colors()
+                reader.text.tag_configure("end_note", foreground=muted)
+                reader.text.tag_configure("choice_head", foreground=muted)
+                for tag in reader.text.tag_names():
+                    if tag.startswith("go_"):
+                        reader.text.tag_configure(tag, foreground=link)
+
+    def _tab_shown(self, _event=None):
+        """The Writing.com tab is built the first time it is opened (it is a whole second reader)."""
+        if self.main_tabs.select() == str(self.writing_page) and not self._writing_built:
+            self._writing_built = True
+            from toolbox_app.tools.writing_archive import WritingTab
+            self.writing = WritingTab(self.writing_page, self.on_back)
+            self.writing.pack(fill="both", expand=True)
+            if theme.LAST_PAL:                               # built after the theme pass of the launcher: colour it like the rest
+                theme.apply_theme_tree(self.writing, theme.LAST_PAL)
+                self.apply_theme_extras(theme.LAST_PAL)
 
     def _build_side(self):
         side = tk.Frame(self.panes)
@@ -120,6 +164,9 @@ class CyocTool(BaseTool):
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", self.on_tree_select)
+        self.tree.bind("<<TreeviewOpen>>", lambda e: self._remember_open(True))
+        self.tree.bind("<<TreeviewClose>>", lambda e: self._remember_open(False))
+        self.open_nodes = set()
         self.tree_legend = tk.Label(chapters, text="✓ read   ★ favorite   🔖 bookmark", anchor="w", fg="#888888")
         self.tree_legend.pack(fill="x")
         self.marks_list = tk.Listbox(marks, activestyle="none", exportselection=False)
@@ -162,9 +209,15 @@ class CyocTool(BaseTool):
         self.text.bind("<Control-MouseWheel>", lambda e: self.change_size(1 if e.delta > 0 else -1) or "break")
         self.text.bind("<Control-Button-4>", lambda e: self.change_size(1) or "break")
         self.text.bind("<Control-Button-5>", lambda e: self.change_size(-1) or "break")
-        self.choice_box = tk.Frame(right)
-        self.choice_box.pack(fill="x", padx=6, pady=(4, 0))
-        self.web_frame = tk.Frame(right)
+        self.choice_targets = []
+        link, muted = self._text_colors()
+        self.text.tag_configure("end_note", foreground=muted)
+        self.text.tag_configure("choice_head", foreground=muted, spacing1=10)
+        self.text.tag_configure("choice", underline=False, lmargin1=18, lmargin2=34, spacing1=3, spacing3=3)
+        self.text.tag_bind("choice", "<Enter>", lambda e: self.text.config(cursor="hand2"))
+        self.text.tag_bind("choice", "<Leave>", lambda e: self.text.config(cursor="arrow"))
+        self.text.mark_set("choices_at", "1.0")
+        self.text.mark_gravity("choices_at", "left")
 
     def _scrolled(self, bar):
         def set_(a, b):
@@ -184,7 +237,7 @@ class CyocTool(BaseTool):
             self.sid = ""
             self.story = None
             self.story_box.set("")
-            self.clear_reader("Nothing here yet. Use \"Add story...\" to add one.")
+            self.clear_reader(self.EMPTY_TEXT)
             self.fill_chapters()
             self.update_buttons()
             return
@@ -200,7 +253,6 @@ class CyocTool(BaseTool):
 
     def open_story(self, sid):
         self.leave_chapter()
-        self.stop_web()
         self.sid = sid
         self.story = self.lib.story(sid)
         entry = self.lib.entry(sid)
@@ -212,10 +264,6 @@ class CyocTool(BaseTool):
         self.fill_side_lists()
         self.update_progress()
         self.update_buttons()
-        if self.story.web:
-            self.show_web()
-            return
-        self.hide_web()
         last = self.lib.last(sid)
         start = last["cid"] if last and last["cid"] in self.story.chapters else self.story.start
         self.open_chapter(start, frac=last["frac"] if last and last["cid"] == start else 0.0, remember=False)
@@ -226,14 +274,10 @@ class CyocTool(BaseTool):
             return False
         found = ce.detect(raw)
         if found is None:
-            self.inform(self, "Add a story", "That isn't an address Toolbox can read. It works with CYOC chapters, "
-                        "Writing.com interactive stories and TextAdventures games.")
+            self.inform(self, "Add a story", "That isn't an address Toolbox can read. It works with CYOC "
+                        "chapters (Writing.com stories are in the Writing.com tab).")
             return False
         site, cid, url = found
-        if site.kind == "web":
-            e = self.lib.add(site, cid, url, "TextAdventures: " + url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ").title())
-            self.refresh_stories(e["id"])
-            return True
         self.busy = True
         self.say("Getting the first chapter...")
 
@@ -253,6 +297,58 @@ class CyocTool(BaseTool):
             self.refresh_stories(e["id"])
             self.say("Added. A chapter is downloaded when you open it.")
         self.background(work, done)
+        return True
+
+    def download_all(self):
+        """Download every chapter that is linked to but not on this computer yet, one after another (a second click stops it)."""
+        if self._dl_stop is not None:
+            self._dl_stop.set()
+            return False
+        if not self.sid or self.story is None or self.busy:
+            return False
+        sid, site = self.sid, ce.site_of(self.lib.entry(self.sid)["url"])
+        if site is None or not self.story.pending():
+            self.say("Every chapter that is known is already downloaded." if site is not None else "This story can't be downloaded.")
+            return False
+        stop = self._dl_stop = threading.Event()
+        work_story = ce.Story({"id": sid, "start": self.story.start}, dict(self.story.chapters))
+        progress = {"done": 0, "failed": set()}
+        self.dl_all_btn.config(text="Stop downloading")
+
+        def work():
+            labels = work_story.label_map()
+            while not stop.is_set():
+                todo = [c for c in work_story.pending() if c not in progress["failed"]]
+                if not todo:
+                    break
+                cid = todo[0]
+                try:
+                    ce.fetch_chapter(self.fetch, site, cid, work_story, label=labels.get(cid, ""))
+                    progress["done"] += 1
+                except Exception:                      # noqa: BLE001 - this chapter is skipped, the rest goes on
+                    progress["failed"].add(cid)
+                labels = work_story.label_map()
+                stop.wait(self.DL_PAUSE)                # not faster than a person clicking: easy on the site
+            return True
+
+        def watch():
+            if self._dl_stop is stop and self.alive:
+                left = len([c for c in work_story.pending() if c not in progress["failed"]])
+                self.say(f"Downloading chapters... {progress['done']} done, {left} to go")
+                self.after(700, watch)
+
+        def done(_result, error):
+            self._dl_stop = None
+            self.dl_all_btn.config(text="Download all")
+            if sid == self.sid and self.story is not None:
+                self.story.chapters.update(work_story.chapters)
+                self.lib.save_story(self.story)
+                self.fill_chapters()
+                self.update_progress()
+            n, bad = progress["done"], len(progress["failed"])
+            self.say(f"{n} chapters downloaded" + (f", {bad} couldn't be" if bad else "") + ("." if not stop.is_set() else " (stopped)."))
+        self.background(work, done)
+        watch()
         return True
 
     def rename_story(self):
@@ -290,27 +386,43 @@ class CyocTool(BaseTool):
     def fill_chapters(self):
         self.tree.delete(*self.tree.get_children())
         self.tree_ids = {}
-        if self.story is None or self.story.web:
+        if self.story is None:
             return
         needle = self.filter_var.get().strip().casefold()
         only_unread = self.unread_var.get()
+        flat = bool(needle or only_unread)
         sets = self.marker_sets()
         read = sets[0]
         labels = self.story.label_map()
+        stack = []                                  # (depth, cid): the chain of parents of the next chapter
         for cid, depth in self.story.outline():
             ch = self.story.chapters.get(cid, {})
             if needle and needle not in (self.story.display_title(cid, labels) + " " + ch.get("text", "")).casefold():
                 continue
             if only_unread and cid in read:
                 continue
-            self.tree.insert("", "end", iid=cid, text=self.label_for(cid, 0 if (needle or only_unread) else depth, sets, labels))
+            while stack and stack[-1][0] >= depth:
+                stack.pop()
+            parent = "" if flat or not stack else stack[-1][1]
+            self.tree.insert(parent, "end", iid=cid, text=self.label_for(cid, 0, sets, labels), open=flat or cid in self.open_nodes)
             self.tree_ids[cid] = True
+            stack.append((depth, cid))
         self.reselect(self.cid)
+
+    def _remember_open(self, opened):
+        sel = self.tree.focus()
+        if sel:
+            (self.open_nodes.add if opened else self.open_nodes.discard)(sel)
 
     def reselect(self, cid):
         if cid in self.tree_ids:
             self._selecting = True
             try:
+                up = self.tree.parent(cid)
+                while up:                           # the chapter being read is always visible: its ancestors open
+                    self.tree.item(up, open=True)
+                    self.open_nodes.add(up)
+                    up = self.tree.parent(up)
                 self.tree.selection_set(cid)
                 self.tree.see(cid)
             finally:
@@ -320,8 +432,7 @@ class CyocTool(BaseTool):
 
     def refresh_row(self, cid):
         if cid in self.tree_ids and self.story is not None:
-            depth = dict(self.story.outline()).get(cid, 0) if not (self.filter_var.get().strip() or self.unread_var.get()) else 0
-            self.tree.item(cid, text=self.label_for(cid, depth))
+            self.tree.item(cid, text=self.label_for(cid, 0))
 
     def on_tree_select(self, _event=None):
         if self._selecting:
@@ -356,13 +467,12 @@ class CyocTool(BaseTool):
 
     def update_buttons(self):
         have = bool(self.sid) and self.story is not None
-        web = have and self.story.web
         for key in ("back", "up", "start", "next", "fav", "mark", "read", "smaller", "bigger"):
-            self.buttons[key].config(state="normal" if have and not web else "disabled")
+            self.buttons[key].config(state="normal" if have else "disabled")
         self.buttons["web"].config(state="normal" if have else "disabled")
         for btn in (self.rename_btn, self.remove_btn):
             btn.config(state="normal" if have else "disabled")
-        if have and not web and self.cid:
+        if have and self.cid:
             on = self.cid in self.lib.favourites(self.sid)
             self.buttons["fav"].config(text="★ Favorite" if on else "☆ Favorite")
             isread = self.cid in self.lib.read_set(self.sid)
@@ -373,18 +483,18 @@ class CyocTool(BaseTool):
         self.cid = ""
         self.title_label.config(text="")
         self.show_text(message)
-        for w in self.choice_box.winfo_children():
-            w.destroy()
 
     def show_text(self, text):
         self.text.config(state="normal")
         self.text.delete("1.0", "end")
         self.text.insert("1.0", text)
+        self.text.mark_set("choices_at", "end-1c")
+        self.choice_targets = []
         self.text.config(state="disabled")
 
     def open_chapter(self, cid, frac=0.0, remember=True):
         """Show a chapter; when it hasn't been downloaded yet, get it first (this is the only time a chapter is downloaded)."""
-        if self.story is None or self.story.web:
+        if self.story is None:
             return False
         if cid not in self.story.chapters:
             self.fetch_one(cid, frac, remember)
@@ -404,18 +514,35 @@ class CyocTool(BaseTool):
         return True
 
     def make_choices(self, ch):
-        for w in self.choice_box.winfo_children():
-            w.destroy()
+        """The ways on from this chapter, written as clickable lines at the end of the text itself; none means the path ends."""
         read = self.lib.read_set(self.sid)
+        self.text.config(state="normal")
+        self.text.delete("choices_at", "end")
+        for tag in self.text.tag_names():
+            if tag.startswith("go_"):
+                self.text.tag_delete(tag)
+        self.choice_targets = []
         choices = ch.get("choices", [])
         if not choices:
-            tk.Label(self.choice_box, text="— The end of this path. —", anchor="w", fg="#888888").pack(fill="x")
-            return
-        for c in choices:
-            have = c["to"] in self.story.chapters
-            mark = "✓ " if c["to"] in read else ("" if have else "↧ ")
-            tk.Button(self.choice_box, text=f"{mark}{c['label']}", anchor="w", justify="left", wraplength=620,
-                      command=lambda to=c["to"]: self.open_chapter(to)).pack(fill="x", pady=1)
+            self.text.insert("end", "\n— The end of this path. —", "end_note")
+        else:
+            self.text.insert("end", "\nWhat now?\n", "choice_head")
+            link = self._text_colors()[0]
+            for i, c in enumerate(choices):
+                if not c["to"]:                                # words without a chapter behind them (never archived)
+                    self.text.insert("end", f"▹ {c['label']}  (not available)\n", ("choice", "end_note"))
+                    self.choice_targets.append("")
+                    continue
+                have = c["to"] in self.story.chapters
+                mark = "✓ " if c["to"] in read else ("" if have else "↧ ")
+                tag = f"go_{i}"
+                self.text.tag_configure(tag, foreground=link)
+                self.text.tag_bind(tag, "<Button-1>", lambda e, to=c["to"]: self.open_chapter(to))
+                self.text.tag_bind(tag, "<Enter>", lambda e, t=tag: self.text.tag_configure(t, underline=True))
+                self.text.tag_bind(tag, "<Leave>", lambda e, t=tag: self.text.tag_configure(t, underline=False))
+                self.text.insert("end", f"▸ {mark}{c['label']}\n", ("choice", tag))
+                self.choice_targets.append(c["to"])
+        self.text.config(state="disabled")
 
     def fetch_one(self, cid, frac=0.0, remember=True):
         if cid in self._fetching:
@@ -567,49 +694,16 @@ class CyocTool(BaseTool):
     def open_in_browser(self):
         if not self.sid:
             return False
-        url = self.story.chapters[self.cid]["url"] if self.cid and not self.story.web else self.lib.entry(self.sid)["url"]
+        url = (self.story.chapters[self.cid].get("url") if self.cid else "") or self.lib.entry(self.sid)["url"]
         self.open_browser(url)
         return True
 
     def save_cfg(self):
         self.cfg["size"] = self.size
-        save_config({SETTINGS_KEY: self.cfg})
-
-    # ------------------------------------------------------------------ a game that is played in a web view
-    def show_web(self):
-        self.title_label.config(text=self.lib.entry(self.sid)["title"])
-        self.page.pack_forget()
-        self.choice_box.pack_forget()
-        self.web_frame.pack(fill="both", expand=True)
-        self.web_frame.bind("<Configure>", lambda e: self.web is not None and self.web.resize())
-        self.web = self.web_factory(self.web_frame, self.lib.entry(self.sid)["url"])
-        if self.web.state == "browser":
-            self.say(self.web.message)
-        else:
-            self.say("Starting the game...")
-        self.after(300, self.poll_web)
-
-    def poll_web(self):
-        if self.web is None or not self.alive:
-            return
-        if self.web.poll():
-            self.after(300, self.poll_web)
-        elif self.web.state == "browser":
-            self.say(self.web.message)
-        if self.web is not None and self.web.state == "shown":
-            self.say("")
-
-    def hide_web(self):
-        self.web_frame.pack_forget()
-        self.page.pack(fill="both", expand=True)
-        self.choice_box.pack(fill="x", padx=6, pady=(4, 0))
-
-    def stop_web(self):
-        if self.web is not None:
-            self.web.stop()
-            self.web = None
+        save_config({self.CFG_KEY: self.cfg})
 
     def destroy(self):
+        if getattr(self, "writing", None) is not None:
+            self.writing.destroy()
         self.leave_chapter()
-        self.stop_web()
         super().destroy()

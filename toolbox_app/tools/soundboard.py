@@ -298,7 +298,14 @@ class SoundboardTool(BaseTool):
             return "The virtual cable isn't listed yet. If you just installed it, restart Windows and press \"Refresh the lists\"."
         self.out_var.set(cable.name)
         if self.mic_is_none() and self.inputs:
-            self.mic_var.set(self.inputs[0].name)
+            pick = None
+            try:
+                pick = self.backend.default_input() if self.backend is not None and hasattr(self.backend, "default_input") else None
+            except Exception:  # noqa: BLE001
+                pick = None
+            if pick is None:
+                pick = next((d for d in self.inputs if "cable" not in d.name.lower()), self.inputs[0])
+            self.mic_var.set(pick.name)
         default = None
         try:
             default = self.backend.default_output() if self.backend is not None else None
@@ -312,7 +319,8 @@ class SoundboardTool(BaseTool):
         self.audio_changed()
         self.voice_page.refresh_live()
         return ("Done. Your voice now goes to \"CABLE Input\". In Discord open Settings > Voice & Video and choose "
-                "\"CABLE Output\" as the input device.")
+                "\"CABLE Output\" as the input device. If Discord still hears nothing, set Input Sensitivity to manual (or lower it) "
+                "and turn off its Noise Suppression there.")
 
     def install_cable(self):
         self.voice_page.install_cable()
@@ -408,6 +416,13 @@ class SoundboardTool(BaseTool):
         self.refresh_btn.config(state="disabled")
         existing = self.backend
         first = existing is None
+        if not first and not initial:
+            # Looking at the devices again restarts the sound library; with the microphone and the output still open
+            # (the voice changer) that crashed the whole program. Close them first: they open again once the lists are in.
+            if self._apply_id is not None:
+                self.after_cancel(self._apply_id)
+                self._apply_id = None
+            self._stop_mixer()
 
         def work():
             backend = existing
@@ -697,6 +712,7 @@ class SoundboardTool(BaseTool):
         else:
             self.grid_canvas.set_playing(())
         self.voice_page.tick(bool(self.voice.enabled and m is not None))
+        self.voice_page.mic_warning(m.mic_silent_seconds() if (m is not None and self.voice.enabled) else 0)
         self._tick_id = self.after(TICK_MS, self._tick)
 
     # ------------------------------------------------------------------ rename / delete

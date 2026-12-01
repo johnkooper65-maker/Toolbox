@@ -345,6 +345,13 @@ class Mixer:
         self._mon_q = deque(maxlen=max(4, buffer_ms // 10))
         self._mon_event = threading.Event()
         self._out_conv = self._mon_conv = self._mic_conv = None
+        self._mic_started = self._mic_last_sound = 0.0
+
+    def mic_silent_seconds(self):
+        """How long the microphone has delivered nothing but silence (0 when there is no microphone or it was heard lately)."""
+        if self.mic is None or not self.running:
+            return 0.0
+        return max(0.0, time.time() - max(self._mic_started, self._mic_last_sound))
 
     # ---- opening / closing
     def start(self):
@@ -368,6 +375,7 @@ class Mixer:
             except Exception as e:  # noqa: BLE001
                 self._close_handles()
                 raise AudioError(f"Couldn't listen to the microphone \"{self.mic.name}\": {e}") from None
+        self._mic_started = time.time()
         self.running = True
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -430,6 +438,11 @@ class Mixer:
             out = self._mic_conv.convert(bytes(data))
         except Exception:  # noqa: BLE001
             return
+        try:
+            if len(out) >= 2 and int(np.abs(np.frombuffer(out[: len(out) // 2 * 2], dtype=np.int16)).max()) > 150:
+                self._mic_last_sound = time.time()
+        except ValueError:
+            pass
         with self._lock:
             self._mic_buf += out
             limit = int(self.buffer_ms / 1000.0 * RATE) * CHANNELS * 2

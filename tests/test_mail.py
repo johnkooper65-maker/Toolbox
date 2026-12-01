@@ -83,7 +83,7 @@ tool.tree.selection_set("m1"); pump(1.0)
 shown = tool.text.get("1.0", "end"); print(shown)
 assert "123456" in shown and "Shop <no-reply@shop.test>" in shown and "a.pdf" in shown
 assert "unread" not in tool.tree.item("m1", "tags")
-subprocess.run(["import", "-window", "root", "./mail.png"])
+subprocess.run(["import", "-window", "root", "/home/claude/t/mail.png"])
 # new message while open -> notified, ordered newest first
 state["msgs"][addr]["m2"] = {"id": "m2", "from": {"address": "b@x.test"}, "subject": "Second", "createdAt": "2026-11-24T11:00:00+00:00", "seen": False, "text": "hi"}
 pump(1.2); assert tool.tree.get_children()[0] == "m2", tool.tree.get_children(); print("status:", tool.status.cget("text"))

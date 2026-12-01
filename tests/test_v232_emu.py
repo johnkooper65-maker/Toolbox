@@ -1,7 +1,7 @@
 import os, sys, tempfile, time, json
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
 os.environ["TOOLBOX_NO_KEYS_WINDOW"] = "1"
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 from toolbox_app import emu_engine as ee
 fails = []

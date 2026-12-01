@@ -72,9 +72,9 @@ pump(.2)
 
 
 import importlib.util, types
-spec = importlib.util.spec_from_file_location("t232", "./test_v232_emu.py")
+spec = importlib.util.spec_from_file_location("t232", "/home/claude/t/test_v232_emu.py")
 # reuse the disc builder from the engine test without running its checks
-src2 = open("./test_v232_emu.py").read()
+src2 = open("/home/claude/t/test_v232_emu.py").read()
 ns = {"Path": Path}
 exec(src2[src2.index("def dirrec"):src2.index("cnf = ")], ns)
 make_disc = ns["make_disc"]

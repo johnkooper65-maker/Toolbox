@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -56,7 +56,7 @@ app.open_entry(entry); pump(.6); tool = app.tool
 check("tool opened", type(tool).__name__ == "PdfEditorTool")
 check("buttons disabled at start", str(tool.saveas_btn.cget("state")) == "disabled" and str(tool.undo_btn.cget("state")) == "disabled")
 check("placeholder", len(tool.canvas.find_withtag("ph")) > 0)
-pump(.3); os.system("import -window root ./v16_empty.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_empty.png")
 
 def px(pt):      # display point -> widget coords on the page canvas
     cx, cy = tool.to_px(pt)
@@ -80,7 +80,7 @@ check("page shown", tool.photo is not None and tool.page_total.cget("text") == "
 check("fit width", abs(tool.zoom * 72 * 96 / 72 / 96 * 595 * 96 / 72 - (tool.canvas.winfo_width() - 2 * 14 - 4)) < 6 or tool.fit, tool.zoom)
 check("thumbs", len(tool.t_y) == 4 and len(tool.thumb_cache) >= 3)
 check("save disabled until change", str(tool.save_btn.cget("state")) == "disabled")
-pump(.3); os.system("import -window root ./v16_open.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_open.png")
 
 # --- navigation
 tool.goto(2); pump(.1); check("goto", tool.cur == 2 and tool.page_var.get() == "3" and tool.sel == {2})
@@ -107,7 +107,7 @@ tool.set_tool("edittext"); pump(.1)
 click((100, 94)); pump(.1)
 check("line editor opened", tool.editor is not None and tool.editor["w"].get() == "Hello world from page 1", tool.editor and tool.editor["w"].get())
 check("options from line", tool.size_var.get() == "18" and tool.family.get().startswith("Sans"))
-pump(.3); os.system("import -window root ./v16_edit.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_edit.png")
 tool.editor["w"].delete(0, "end"); tool.editor["w"].insert(0, "Greetings from page one")
 tool.commit_editor(); pump(.2)
 check("text replaced", "Greetings from page one" in tool.doc.doc[0].get_text() and "Hello world from page 1" not in tool.doc.doc[0].get_text())
@@ -164,7 +164,7 @@ tool.set_tool("signature"); click((100, 700)); pump(.1)
 check("signature placed by click", len(tool.doc.doc[0].get_images()) == 2)
 state["open"] = ""
 tool.set_tool("select"); tool.pic_path.pop("picture"); tool.set_tool("picture"); check("cancelled picture -> select", tool.tool.get() == "select")
-pump(.3); os.system("import -window root ./v16_marked.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_marked.png")
 state["open"] = str(T / "sample.pdf")
 
 # --- form fields
@@ -245,13 +245,13 @@ click(((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)); pump(.1)
 check("edit text on rotated page", tool.editor is not None and tool.editor["w"].get().startswith("Hello"))
 tool.editor["w"].delete(0, "end"); tool.editor["w"].insert(0, "Rotated edit"); tool.commit_editor(); pump(.1)
 check("rotated edit applied", "Rotated edit" in tool.doc.doc[0].get_text())
-pump(.3); os.system("import -window root ./v16_rot.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_rot.png")
 tool.undo(); pump(.1)
 
 # --- themes
-app.set_look(mode="light"); pump(.4); pump(.3); os.system("import -window root ./v16_light.png")
+app.set_look(mode="light"); pump(.4); pump(.3); os.system("import -window root /home/claude/t/v16_light.png")
 check("tool buttons painted", tool.tool_buttons["edittext"].cget("bg") != "")
-app.set_look(mode="dark"); pump(.4); pump(.3); os.system("import -window root ./v16_dark.png")
+app.set_look(mode="dark"); pump(.4); pump(.3); os.system("import -window root /home/claude/t/v16_dark.png")
 # --- app quit hook
 state["ync"] = None
 tool.set_tool("rect"); drag((100, 300), (200, 360))

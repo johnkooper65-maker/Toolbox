@@ -1,5 +1,5 @@
 import json, os, sys, tempfile, time, subprocess
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 from toolbox_app import portable as pt
 

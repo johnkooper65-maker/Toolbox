@@ -33,6 +33,8 @@ from toolbox_app.tools.emutool import EmuTool
 from toolbox_app.tools.malwarechecker import MalwareCheckerTool
 from toolbox_app.tools.minecraft import MinecraftTool
 from toolbox_app.tools.mp3player import Mp3PlayerTool
+from toolbox_app.tools.modmanager import ModManagerTool
+from toolbox_app.tools.browserext import BrowserExtensionTool
 from toolbox_app.tools.r34 import R34Tool
 from toolbox_app.tools.reminders_tool import RemindersTool
 from toolbox_app.tools.regexplorer import RegistryExplorerTool
@@ -117,10 +119,20 @@ TOOLS = [
              "stopped in every book",
      "icon": "book", "colors": ("#fcd34d", "#92400e")},
     {"name": "CYOC reader", "short": "CYOC reader", "cls": CyocTool, "secret": "secret_cyoc",
-     "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once, the choices as buttons, a "
-             "way back, bookmarks, favorite chapters and a list that shows which chapters are fully read. Chapters from "
-             "CYOC, Writing.com and TextAdventures games can be added too",
+     "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once (or all at once with one button), the chapters in a collapsible tree, the ways on as "
+             "clickable lines at the end of the text, a way back, bookmarks, favorite chapters and marks for what is fully read. Chapters from "
+             "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list",
      "icon": "book", "colors": ("#6ee7b7", "#065f46")},
+    {"name": "Mod manager", "short": "Mod manager", "cls": ModManagerTool,
+     "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
+             "handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your "
+             "r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the "
+             "Installed list",
+     "icon": "cube", "colors": ("#f59e0b", "#7c2d12")},
+    {"name": "Browser extension", "short": "Browser extension", "cls": BrowserExtensionTool,
+     "desc": "Add Toolbox to Firefox, Floorp, Chrome, Brave, Opera, Edge and more: a popup with your tools, one-click video download "
+             "(MP4 / MP3) of the page you are on, and a volume slider for any page (up to 600%)",
+     "icon": "link", "colors": ("#38bdf8", "#0c4a6e")},
     {"name": "Paint", "short": "Paint", "cls": PaintTool,
      "desc": "Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. "
              "Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files",
@@ -446,15 +458,15 @@ TOOL_SETTINGS = {
 }
 
 
-def _cyoc_library():
+def _cyoc_libraries():
     from toolbox_app import core, cyoc_engine
-    return cyoc_engine.Library(core.DATA_DIR / "cyoc")
+    return [cyoc_engine.Library(core.DATA_DIR / name) for name in ("cyoc", "writing_archive")]    # the CYOC and the Writing.com tab
 
 
 # Things a tool downloads and keeps on this computer that its "Erase" button (Settings > Tools) can empty, and that
 # "Clear settings" empties too. tool id -> (button text, how many items are saved, erase them all)
 TOOL_DATA = {
-    "CYOC reader": ("Erase saved chapters", lambda: _cyoc_library().saved_chapters(), lambda: _cyoc_library().erase_chapters()),
+    "CYOC reader": ("Erase saved chapters", lambda: sum(lib.saved_chapters() for lib in _cyoc_libraries()), lambda: sum(lib.erase_chapters() for lib in _cyoc_libraries())),
 }
 
 

@@ -93,7 +93,7 @@ class AsciiArtTool(BaseTool):
         tk.Checkbutton(drow, text="Fit one Discord message", variable=self.discord_var,
                        command=self._changed).pack(side="left", padx=(0, 12))
         tk.Checkbutton(drow, text="Nitro (4000 characters)", variable=self.nitro_var,
-                       command=self._changed).pack(side="left", padx=(0, 12))
+                       command=self._nitro_changed).pack(side="left", padx=(0, 12))
         self.discord_note = tk.Label(drow, text="", fg="#666666", anchor="w")
         self.discord_note.pack(side="left", padx=4)
 
@@ -167,6 +167,12 @@ class AsciiArtTool(BaseTool):
                 "custom": self.custom_var.get(), "discord": bool(self.discord_var.get()),
                 "nitro": bool(self.nitro_var.get())}
 
+    def _nitro_changed(self):
+        """Nitro only means something for a picture that is fitted to one message, so ticking it turns that on."""
+        if self.nitro_var.get() and not self.discord_var.get():
+            self.discord_var.set(True)
+        self._changed()
+
     def discord_limit(self):
         return ae.DISCORD_NITRO_LIMIT if self.nitro_var.get() else ae.DISCORD_LIMIT
 
@@ -174,7 +180,8 @@ class AsciiArtTool(BaseTool):
         """With the Discord option on, the width is picked for you: as big as one message allows."""
         on = bool(self.discord_var.get())
         self.width_scale.config(state="disabled" if on else "normal")
-        self.discord_note.config(text="Copy text adds the ``` lines for Discord." if on else "")
+        self.discord_note.config(text=(f"Up to {self.discord_limit():,} characters. Copy text adds the ``` lines for Discord."
+                                       if on else ""))
         if on and self.image is not None:
             try:
                 self.width_var.set(ae.discord_width(self.image.size, self.discord_limit()))

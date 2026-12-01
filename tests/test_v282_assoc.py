@@ -12,7 +12,7 @@ fails = []
 def check(n, c, x=""):
     print(("ok   " if c else "FAIL ") + n + (f" {x}" if x and not c else ""))
     if not c: fails.append(n)
-exec(open("./test_v26_winint.py").read().split("class Key:")[1].split("w = FakeW()")[0].join(["class Key:", ""]) if False else "")
+exec(open("/home/claude/t/test_v26_winint.py").read().split("class Key:")[1].split("w = FakeW()")[0].join(["class Key:", ""]) if False else "")
 # a small fake registry (same idea as test_v26_winint)
 class Key:
     def __init__(s, path): s.path = path
@@ -128,11 +128,11 @@ fw.opened = False; sw.make_type_default("text"); check("if Windows' page can't o
 root.destroy()
 # ---- PDF editor: EPUB and Word
 for f, pages in (("dfix/t.docx", 2), ("dfix/t.epub", 2)):
-    d = pe.PdfDocument.open("./" + f)
+    d = pe.PdfDocument.open("/home/claude/t/" + f)
     check(f"{f} opens as a PDF", d.page_count >= pages and d.path is None and d.suggested.name == "t.pdf" and not d.dirty)
     out = os.path.join(home, "out.pdf"); d.save(out)
     check(f"{f} can be saved as a real PDF", pe.PdfDocument.open(out).page_count == d.page_count)
-d = pe.PdfDocument.open("./dfix/t.docx")
+d = pe.PdfDocument.open("/home/claude/t/dfix/t.docx")
 check("docx keeps text, table and picture", "Big Title" in d.doc[0].get_text() and sum(len(d.doc[i].get_images()) for i in range(d.page_count)) >= 1)
 open(os.path.join(home, "bad.docx"), "wb").write(b"not a docx")
 try: pe.PdfDocument.open(os.path.join(home, "bad.docx")); ok = False
@@ -150,9 +150,9 @@ def pump2(t=.3):
     end = time.time() + t
     while time.time() < end: root.update(); time.sleep(.02)
 pump2(.5)
-tool.open_path("./dfix/t.epub"); pump2(.8)
+tool.open_path("/home/claude/t/dfix/t.epub"); pump2(.8)
 check("the PDF editor shows an EPUB", tool.doc is not None and tool.doc.page_count >= 2 and tool.name() == "t.pdf")  # (the engine still can; the Book reader is where books open)
-tool.open_path("./dfix/t.docx"); pump2(.8)
+tool.open_path("/home/claude/t/dfix/t.docx"); pump2(.8)
 check("... and a Word file", tool.doc is not None and tool.doc.source.name == "t.docx" and tool.name() == "t.pdf")
 root.destroy()
 print("ALL OK" if not fails else f"FAILED: {fails}")

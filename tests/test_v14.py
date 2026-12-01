@@ -35,7 +35,7 @@ print("tabs:", names); assert names == ["Rule 34", "Xvideos", "Pornhub", "XHamst
 assert tool.log.winfo_exists() and "Hi!" in tool.log.get("1.0", "end"); tool.entry.insert(0, "x"); tool.entry.delete(0, "end")
 
 tab_x, tab_p, tab_h, tab_o = tool.site_tabs
-tool.tabs.select(tab_p); pump(.3); os.system("import -window root ./v14_tabs.png")
+tool.tabs.select(tab_p); pump(.3); os.system("import -window root /home/claude/t/v14_tabs.png")
 
 # validation
 tab_x.url_box.insert("1.0", "https://www.pornhub.com/view_video.php?viewkey=1"); tab_x.start(); pump(.2)

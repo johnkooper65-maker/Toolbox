@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -60,7 +60,7 @@ tool.set_tool("eraser"); pump(.1)
 check("tool name follows", tool.tool_name.cget("text") == "Eraser")
 sel_img = str(tool.tool_buttons["eraser"].cget("image")); other_img = str(tool.tool_buttons["pencil"].cget("image"))
 check("selected button uses its own (highlight) picture", sel_img != other_img)
-os.system("import -window root ./v175_paint_icons.png")
+os.system("import -window root /home/claude/t/v175_paint_icons.png")
 tool.set_tool("brush")
 
 # ---------------- pixel art mode
@@ -194,7 +194,7 @@ check("config saved", tool.cfg.get("pixel_lock") == "Alt")
 tool.pixel_var.set(True); tool._pixel_toggled(); pump(.2)
 tool.primary = (170, 60, 170, 255); tool.set_tool("pencil")
 drag((4, 3), (4, 20)); drag((5, 3), (5, 12), state=0)
-pump(.3); os.system("import -window root ./v175_pixel.png")
+pump(.3); os.system("import -window root /home/claude/t/v175_pixel.png")
 
 root.destroy()
 print("FAILS:", fails); print("ALL OK" if not fails else "SOME FAILED")

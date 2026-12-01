@@ -54,7 +54,7 @@ jobs:
       - name: Tests
         env:
           TEST_WORKERS: "2"
-        run: python tests/run_all.py
+        run: python tests/run_all.py --strict
 
       - name: Window pictures
         if: always()

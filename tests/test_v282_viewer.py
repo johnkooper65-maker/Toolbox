@@ -7,7 +7,7 @@ bad=[]
 def check(n,c):
     print("ok  " if c else "BAD ", n)
     if not c: bad.append(n)
-F="./vfix/"
+F="/home/claude/t/vfix/"
 # ---- pure helpers
 check("kinds", [V.kind_of(x) for x in ("a.PNG","b.gif","c.mp4","d.mp3","e.log","f.xyz","g.heic")] == ["image","gif","video","audio","text",None,"image"])
 check("natural order", sorted(["img10.png","img2.png","Img1.png"], key=V.natural_key) == ["Img1.png","img2.png","img10.png"])

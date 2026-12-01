@@ -15,7 +15,7 @@ root=tk.Tk(); root.geometry("1100x760+0+0")
 def pump(s):
     e=time.time()+s
     while time.time()<e: root.update(); time.sleep(.02)
-BOOK="./vfix/long.epub"
+BOOK="/home/claude/t/vfix/long.epub"
 t=BookReaderTool(root, lambda: None); t.pack(fill="both", expand=True); pump(.5)
 check("shelf shows with no books", t.book is None and str(t.toc_btn.cget("state"))=="disabled")
 check("registered", any(e["name"]=="Book reader" for e in registry.TOOLS) and registry.TOOL_SETTINGS.get("Book reader"))

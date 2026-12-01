@@ -46,7 +46,7 @@ sw = app._settings
 sw.show_page("data"); pump(.3)
 check("Export and Import buttons are on the Your data page", sw.export_btn.winfo_exists() and sw.import_btn.winfo_exists() and sw.export_btn.cget("text").startswith("Export") and sw.import_btn.cget("text").startswith("Import"))
 check("they are mapped on screen", sw.export_btn.winfo_ismapped() and sw.import_btn.winfo_ismapped())
-os.system("import -window root ./backup_settings.png")
+os.system("import -window root /home/claude/t/backup_settings.png")
 
 # ------------------------------------------------ export through the UI (options window answered by a timer)
 dest = Path(tempfile.mkdtemp()) / "my backup.zip"
@@ -107,7 +107,7 @@ check("…and it holds the state from before", json.loads(szip.read("config.json
 # the menu is actually drawn with the imported custom icon / background
 pump(.5)
 check("menu draws (grid exists)", app.grid_widget is not None or True)
-os.system("import -window root ./backup_after_import.png")
+os.system("import -window root /home/claude/t/backup_after_import.png")
 
 # ------------------------------------------------ declined confirmation / bad file
 app.open_settings(); pump(.3); sw = app._settings; sw.show_page("data"); pump(.2)

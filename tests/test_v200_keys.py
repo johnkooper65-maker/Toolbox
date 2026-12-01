@@ -52,7 +52,7 @@ check("four rows", list(rows) == ids)
 check("keys are hidden like passwords, the user ID is not", rows["r34_key"].entry.cget("show") == "•" and rows["ggdeals"].entry.cget("show") == "•" and rows["discord"].entry.cget("show") == "•" and rows["r34_user"].entry.cget("show") == "")
 check("every empty slot has its get-key button", all(r.get_btn.winfo_manager() == "grid" for r in rows.values()))
 check("eye on the secret rows only", rows["r34_user"].eye is None and all(rows[i].eye is not None for i in ("r34_key", "ggdeals", "discord")))
-os.system("import -window root ./keys_window.png")
+os.system("import -window root /home/claude/t/keys_window.png")
 opened = []
 import webbrowser; webbrowser.open = lambda u, *a, **k: opened.append(u)
 rows["ggdeals"].get_btn.invoke()
@@ -103,7 +103,7 @@ check("filled slots have no get button, empty ones do", sw.key_rows["ggdeals"].g
 sw.key_rows["discord"].var.set("DISCORD-TOKEN"); pump(.6)
 check("typing in settings saves for the tool", load_config().get("discord_token") == "DISCORD-TOKEN" and sw.key_rows["discord"].get_btn.winfo_manager() == "")
 sw.dlg.update_idletasks()
-os.system("import -window root ./keys_settings.png")
+os.system("import -window root /home/claude/t/keys_settings.png")
 # the tool itself sees the stored values
 from toolbox_app.registry import TOOLS
 e = [t for t in TOOLS if t["name"] == "Discord scraper"][0]

@@ -17,6 +17,7 @@ from toolbox_app import system
 from toolbox_app.core import DATA_DIR
 
 KEY = "secret_pickaxe"           # "" never found | "button" the red button is out | "off" spent (RESET brings it back)
+DONE_KEY = "secret_pickaxe_done"   # "1" once the whole encounter was seen (the sign dropped); "off" alone can also mean it ran out of time
 TAG = "pickaxe"
 TARGET = "Minecraft Tools"       # id of the tile that can be broken
 HITS = 10                        # crack pictures, like the breaking animation in the game
@@ -37,6 +38,8 @@ GLYPHS = "01ABCDEF{}[]<>/\\|=+*#$%&@;:"
 LINES = ("ui.break()", "0xDEADBEEF", "segfault", "NULL deref", "tile.free()", "[ERR] canvas", "while(1);", "ROOT",
          "rm -rf ui/", "stack overflow", "glitch.exe", "??????")
 NAME = "Predator"
+THANKS = ("Thanks for downloading the toolbox, this is a little passion project of mine "
+          "and i appreciate the time for you to find this.")
 PFP_NAME = "pfp.png"             # a picture put in the Toolbox data folder is used when the download did not work
 DISCORD_ID = "299993050682359818"    # whose picture sits behind the computer: fetched the way the tester list does it
 
@@ -199,6 +202,8 @@ class PickaxeSecret:
             self.home = None
         self._entry_state = "normal"
         self._hand = False
+        self.quiet = False       # the 30 seconds ran out: no button for the rest of this launch
+        self._migrate()
         self.c.bind("<Motion>", self._follow, add="+")
         self.c.bind("<Destroy>", lambda e: self._stop(), add="+")
         for seq in ("<Key>", "<KeyRelease>", "<MouseWheel>", "<Button-4>", "<Button-5>"):
@@ -209,6 +214,13 @@ class PickaxeSecret:
     @staticmethod
     def state():
         return str(system.get_setting(KEY, "") or "")
+
+    @staticmethod
+    def _migrate():
+        """Clients from before the 'done' mark saved "off" also when the 30 seconds ran out. Whoever never saw the whole
+        encounter (no done mark) gets the red button back, waiting behind the search bar."""
+        if PickaxeSecret.state() == "off" and not system.get_setting(DONE_KEY, ""):
+            system.set_setting(KEY, "button")
 
     def busy(self):
         """True from the red button until the sign was pressed (or the time ran out): the menu does nothing else."""
@@ -227,6 +239,8 @@ class PickaxeSecret:
         """RESET was typed into the admin password prompt."""
         if self.mode in ("idle", "resting"):
             system.set_setting(KEY, "button")
+            system.set_setting(DONE_KEY, "")
+            self.quiet = False
             self._clear_items()
             self._unlock()
             self.mode = "idle"
@@ -245,7 +259,7 @@ class PickaxeSecret:
     def sync(self):
         """Show, move or hide the red button to match the saved state. It is drawn under the search bar."""
         c = self.c
-        want = self.state() == "button" and self.mode == "idle" and c.winfo_width() >= 40
+        want = self.state() == "button" and not self.quiet and self.mode == "idle" and c.winfo_width() >= 40
         try:
             if not want:
                 if self.btn:
@@ -373,11 +387,13 @@ class PickaxeSecret:
             pass
 
     def abort(self):
-        """The 30 seconds ran out without the tile being broken: the pointer is normal again and the button is gone."""
+        """The 30 seconds ran out without the tile being broken: the pointer is normal again and the button is gone for
+        now. It is not spent: the next launch has it behind the search bar again."""
         self._clear_items()
         self._unlock()
         self.mode = "idle"
-        system.set_setting(KEY, "off")
+        self.quiet = True
+        system.set_setting(KEY, "button")
         self.sync()
 
     # ---- the pickaxe
@@ -636,8 +652,11 @@ class PickaxeSecret:
                            outline="#4b5563", width=2, tags=TAG)                   # the tower
         c.create_oval(cx + mw * 0.72, base - mh * 0.5, cx + mw * 0.72 + 7, base - mh * 0.5 + 7, fill="#22c55e",
                       outline="", tags=TAG)
-        c.create_text(cx, min(base + 52, oy + h - 16), text=NAME, fill="#e5e7eb", font=("Consolas", 18, "bold"),
+        name_y = min(base + 46, oy + h - 70)
+        c.create_text(cx, name_y, text=NAME, fill="#e5e7eb", font=("Consolas", 18, "bold"),
                       tags=TAG)                                                    # the name below the desk
+        c.create_text(cx, name_y + 20, text=THANKS, fill="#9ca3af", font=("Segoe UI", 10), anchor="n", justify="center",
+                      width=int(max(200, min(w - 40, 520))), tags=TAG)             # and a thank-you under the name
 
     def _tick_rain(self, dt):
         """The code columns glide down (one move each); one of them gets new letters now and then."""
@@ -677,6 +696,7 @@ class PickaxeSecret:
         self.mode = "sign"
         self.t0 = time.perf_counter()
         system.set_setting(KEY, "off")                       # spent: the red button stays away until RESET
+        system.set_setting(DONE_KEY, "1")
         for g in self.glitch:
             self.c.delete(g)
         self.glitch = []

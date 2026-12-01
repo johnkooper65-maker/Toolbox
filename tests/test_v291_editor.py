@@ -108,7 +108,7 @@ ed.cur.text.insert("end-1c","unsaved\n"); ans["ync"]=None
 check("can_close asks and can cancel", ed.can_close() is False)
 ans["ync"]=False; check("can_close lets you discard", ed.can_close() is True)
 # big file
-big=D+"big.txt"; shutil.copy("./vfix/b.txt",big)
+big=D+"big.txt"; shutil.copy("/home/claude/t/vfix/b.txt",big)
 app.open(big); pump(.6); ed=app.view
 check("big file opens read-only in pieces", ed.cur.readonly and ed.cur.file is not None, (ed.cur.readonly,ed.cur.file))
 check("big file didn't load everything", int(ed.cur.text.index("end-1c").split(".")[0])<30000)

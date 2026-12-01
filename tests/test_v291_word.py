@@ -70,13 +70,13 @@ check("context menu still on", wi.context_menu_state(w) == "on")
 wi.remove_context_menu(w, lambda: None)
 check("removing menu removes open-with", wi.open_with_state(w) == "none" and not any("openwithlist" in k and name in k for k in w.keys))
 # ---- reading .doc
-doc = "./dfix/t.doc"
+doc = "/home/claude/t/dfix/t.doc"
 paras = W.doc_text(doc)
 check("doc text read directly", paras[0] == "Quarterly report" and "café ünïcode" in paras[1] and "First paragraph." in paras[1], paras)
 check("tab kept", "tab\there" in paras[2])
 check("table rows split", paras[3] == "a\tb" and paras[4] == "c\td", paras)
 try:
-    W.doc_text("./dfix/t.docx"); check("docx is not a doc", False)
+    W.doc_text("/home/claude/t/dfix/t.docx"); check("docx is not a doc", False)
 except W.WordError: check("docx is not a doc", True)
 bad = tempfile.mkdtemp() + "/bad.doc"; open(bad, "wb").write(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 600)
 try: W.doc_text(bad); check("damaged doc raises", False)
@@ -86,7 +86,7 @@ t = time.time(); d = pe.PdfDocument.open(doc); dt = time.time() - t
 check(".doc opens (conversion)", d.page_count >= 1 and "Quarterly report" in d.doc[0].get_text(), d.doc[0].get_text()[:80])
 check(".doc keeps its own name", d.suggested.name == "t.doc" and d.format == "doc", (d.suggested, d.format))
 d.close()
-d = pe.PdfDocument.open("./dfix/t.docx")
+d = pe.PdfDocument.open("/home/claude/t/dfix/t.docx")
 check(".docx keeps its own name", d.suggested.name == "t.docx" and d.format == "docx")
 d.close()
 # without Word / LibreOffice: own reader
@@ -98,9 +98,9 @@ check("fallback tells the person", "plain text" in d.notice, d.notice)
 d.close()
 W.find_soffice = real
 # epub still becomes .pdf
-d = pe.PdfDocument.open("./dfix/t.epub"); check("epub suggests .pdf", d.suggested.name == "t.pdf" and d.format == "pdf"); d.close()
+d = pe.PdfDocument.open("/home/claude/t/dfix/t.epub"); check("epub suggests .pdf", d.suggested.name == "t.pdf" and d.format == "pdf"); d.close()
 # ---- saving
-d = pe.PdfDocument.open("./dfix/t.docx")
+d = pe.PdfDocument.open("/home/claude/t/dfix/t.docx")
 out = Path(tempfile.mkdtemp())
 n = d.save(out / "o.docx"); check("save as docx", (out / "o.docx").stat().st_size == n and n > 1000)
 import zipfile; check("docx is a zip with document.xml", "word/document.xml" in zipfile.ZipFile(out / "o.docx").namelist())

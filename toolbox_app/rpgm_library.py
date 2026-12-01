@@ -20,8 +20,8 @@ GENERIC_FOLDERS = {"game", "games", "www", "windows", "win", "win32", "win64", "
                    "program", "program files", "program files (x86)", "pc", "pc version", "windows version", "dist",
                    "package", "package.nw", "files", "data", "latest", "final", "full", "binaries", "winclient",
                    "windowsnoeditor", "windowsclient", "x64", "x86", "x86_64", "shipping", "pc64"}
-MARKERS = ("www", "package.json", "Game.ini", "js", "data", "Game.rgss3a", "Game.rgss2a", "Game.rgssad")
-SAVE_SUFFIXES = (".rpgsave", ".rmmzsave")
+MARKERS = ("www", "package.json", "Game.ini", "js", "data", "Game.rgss3a", "Game.rgss2a", "Game.rgssad", "RPG_RT.exe", "RPG_RT.ldb")
+SAVE_SUFFIXES = (".rpgsave", ".rmmzsave", ".rxdata", ".rvdata", ".rvdata2", ".lsd")
 NOT_A_SAVE = {"global", "config"}                    # the game's own settings files, not a playthrough
 SAVE_FOLDERS = ("www/save", "save", "Save", "www/Save", "saves", "www/saves")
 ICON_FILES = ("icon/icon.png", "www/icon/icon.png", "icon.png", "www/icon.png")
@@ -168,6 +168,35 @@ class Library:
         for exe, _engine in found:
             self.add_game(exe, folder=str(folder))
         return len(found)
+
+    def folders(self):
+        """The folders that were added with "+ Add folder of games" (games added one by one have none)."""
+        return sorted({g["folder"] for g in self.games.values() if g.get("folder")})
+
+    def folder_scan_plan(self):
+        """The slow half of "Refresh folders": the games found in every added folder that can be reached right now.
+        Touches nothing of the library, so it can run on a worker thread."""
+        return [{"folder": f, "found": [str(Path(exe)) for exe, _engine in ge.find_games(f)]}
+                for f in self.folders() if Path(f).is_dir()]
+
+    def apply_folder_scan(self, plan):
+        """Adds the new games a scan found and drops the ones whose file is gone from a folder that could be read.
+        Returns (added, removed)."""
+        added = removed = 0
+        for part in plan:
+            have = set(part["found"])
+            for exe in part["found"]:
+                if exe not in self.games:
+                    try:
+                        self.add_game(exe, folder=part["folder"])
+                        added += 1
+                    except RpgmError:
+                        pass
+            gone = [p for p, g in self.games.items() if g.get("folder") == part["folder"] and p not in have and not Path(p).exists()]
+            removed += len(gone)
+            if gone:
+                self.remove_games(gone)
+        return added, removed
 
     def remove_games(self, paths):
         for p in paths:

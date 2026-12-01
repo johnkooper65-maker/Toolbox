@@ -17,7 +17,7 @@ from toolbox_app import windowstate
 from toolbox_app import pagedl
 from toolbox_app import workspace
 from toolbox_app import i18n
-from toolbox_app import access, achievements, apikeys, dlwatch, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime
+from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime
 from toolbox_app.about import VERSION, show_testers
 from toolbox_app.clock import ClockBox, StopwatchWindow, count_open
 from toolbox_app.menu import (REORDER_TIP, WidgetTip, ICON_PX, IMAGE_FILETYPES, ReorderDialog, ToolGrid, ask_name, delete_quietly, make_tool_icon,
@@ -79,6 +79,11 @@ class Launcher:
         self.game_sessions = []
         self.page_watch = self.page_loop = None
         self.page_results = []
+        self.ext_downloads = []
+        self.ext = extbridge.Bridge(on_open=lambda eid: system.requests.put("open:" + eid), on_show=lambda: system.requests.put("show"),
+                                    on_download=self.ext_download, on_ll_cookies=self.ext_ll_cookies)
+        self.ext.refresh_snapshot = lambda: self.ext.set_snapshot(*self._tray_items())
+        extbridge.CURRENT = self.ext
         self.game_hid_window = False
         self.workspace_view = None          # the Workspace display mode's desktop (kept alive while hidden)
         self.body_area = None
@@ -126,6 +131,8 @@ class Launcher:
             root.after(1500, self.reminder_tick)
             root.after(3000, self.mailwatch.sync)
         root.after(RECENT_TICK_MS, self.recent_tick)
+        if system.get_setting("ext_enabled", False):
+            root.after(2500, self.start_ext_bridge)
         if not quiet:
             root.after(6000, self.dlwatch.start)
             root.after(8000, self.workflow_runtime.start)
@@ -588,6 +595,7 @@ class Launcher:
         self.window_keeper.save_now()
         self.window_keeper.stop()
         self.stop_page_watch()
+        self.ext.stop()
         self.finish_portable()
         self.tray.hide()
         self.root.destroy()
@@ -677,7 +685,7 @@ class Launcher:
         def done(ok, message, folder, page=page, kind=kind):
             self.page_results.append((ok, message, folder, kind))
             system.requests.put("dl:done")
-        pagedl.run_async(page, kind, done)
+        pagedl.run_as_job(page, kind, done, tool="Tray download")
         return True
 
     def page_download_done(self):
@@ -781,8 +789,48 @@ class Launcher:
             return False
         return True
 
+    def start_ext_bridge(self):
+        """The browser extension's local server (only when the person switched it on in the Browser extension tool)."""
+        ok = self.ext.start()
+        if ok:
+            self.ext.set_snapshot(*self.tray_items())
+        return ok
+
+    def ext_ll_cookies(self, cookies, user_agent):
+        """The browser extension hands over the browser's LoversLab login (captcha and 2-step sign-in were done there).
+        Called from the extension server's thread; returns the member's name."""
+        from toolbox_app.tools import modmanager
+        sess = modmanager.ll_session()
+        sess.import_cookies(cookies, user_agent)
+        return sess.member_name()
+
+    def ext_download(self, url, title, kind):
+        """A download asked for by the browser extension (called from the extension server's thread)."""
+        self.ext_downloads.append((url, title, kind))
+        system.requests.put("ext:dl")
+
+    def run_ext_downloads(self):
+        while self.ext_downloads:
+            url, title, kind = self.ext_downloads.pop(0)
+            site = pagedl.site_of(url) or "Web"
+            if site in pagedl.ADULT and not system.get_setting("adult_content", False):
+                self.tray.notify("Downloads from that site are only offered when 18+ is switched on in Settings.", "Toolbox")
+                continue
+            page = {"site": site, "url": url, "title": title, "seen": time.time()}
+            self.tray.notify(f"Downloading {kind.upper()}... you'll get a message when it is done.", title or site)
+
+            def done(ok, message, folder, page=page, kind=kind):
+                self.page_results.append((ok, message, folder, kind))
+                system.requests.put("dl:done")
+            pagedl.run_as_job(page, kind, done, tool="Browser extension")
+
     def tray_items(self):
         """(heading, [(label, tool id)]) for the tray menu: favorites if there are any, else the last 3 opened tools."""
+        head, items = self._tray_items()
+        self.ext.set_snapshot(head, items)
+        return head, items
+
+    def _tray_items(self):
         pool = [e for e in self.visible_pool() if not self.is_disabled(e)]
         favs = [e for e in pool if self.is_favorite(e)]
         if favs:
@@ -1069,6 +1117,8 @@ class Launcher:
                 self.start_page_download(req[3:])
             elif req == "dl:done":
                 self.page_download_done()
+            elif req == "ext:dl":
+                self.run_ext_downloads()
             elif isinstance(req, str) and req.startswith("game:ended:"):
                 self.game_ended(req[11:])
             elif isinstance(req, str) and req.startswith("game:"):

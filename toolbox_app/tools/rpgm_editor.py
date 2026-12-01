@@ -1,6 +1,6 @@
 """Game launcher: a Launcher tab (add your games - RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG - and start them
 from one place), an RPG Maker save editor, a Ren'Py save editor and a Wolf RPG save tab (see game_saves_tabs).
-The RPG Maker tab opens an MV (.rpgsave) or MZ (.rmmzsave) save file, changes gold, party members, items, switches and
+The RPG Maker tab opens a save of any RPG Maker (2000/2003 .lsd, XP .rxdata, VX .rvdata, VX Ace .rvdata2, MV .rpgsave, MZ .rmmzsave), changes gold, party members, items, switches and
 variables (or anything else in the 'All data' tab), and saves it. The first save also keeps a '<file>.bak' copy of the original next to it.
 Works offline: the file never leaves the computer. Games added in the Launcher are listed beside the editor: click one
 and its newest save opens."""
@@ -188,7 +188,8 @@ class RpgmEditorTool(BaseTool):
     def update_header(self):
         if self.path is None:
             self.file_label.configure(text="No save is open. Pick one of your games on the left, or press 'Open save…' and "
-                                           "choose a file like file1.rpgsave (RPG Maker MV) or file1.rmmzsave (MZ).")
+                                           "choose a save: file1.rpgsave (MV), file1.rmmzsave (MZ), Save1.rvdata2 (VX Ace), Save1.rvdata (VX), "
+                                           "Save1.rxdata (XP) or Save01.lsd (2000/2003).")
             self.note_label.configure(text="")
             return
         mark = "   ● unsaved changes" if self.dirty else ""
@@ -212,7 +213,7 @@ class RpgmEditorTool(BaseTool):
             return
         path = filedialog.askopenfilename(
             parent=self, title="Open an RPG Maker save", initialdir=self.last_dir(),
-            filetypes=[("RPG Maker saves", "*.rpgsave *.rmmzsave *.json"), ("All files", "*.*")])
+            filetypes=[("RPG Maker saves", "*.rpgsave *.rmmzsave *.rxdata *.rvdata *.rvdata2 *.lsd *.json"), ("All files", "*.*")])
         if path:
             self.open_file(path)
 
@@ -264,8 +265,8 @@ class RpgmEditorTool(BaseTool):
                                     initialdir=str(self.path.parent) if self.path else self.last_dir())
         if not d:
             return
-        if not (Path(d) / "System.json").is_file():
-            self.say("That folder has no System.json in it. Pick the game's 'data' folder.", error=True)
+        if not (Path(d) / "System.json").is_file() and not rpgm._ruby_file(Path(d), "System"):
+            self.say("That folder has no System file in it. Pick the game's 'data' folder.", error=True)
             return
         self.data_dir = Path(d)
         self.names = rpgm.load_names(self.data_dir)
@@ -281,7 +282,8 @@ class RpgmEditorTool(BaseTool):
     def save_as(self):
         if self.data is None:
             return
-        ext = {"mv": ".rpgsave", "mz": ".rmmzsave", "mzbin": ".rmmzsave"}.get(self.fmt, ".json")
+        ext = {"mv": ".rpgsave", "mz": ".rmmzsave", "mzbin": ".rmmzsave", "xp": ".rxdata", "vx": ".rvdata",
+               "vxa": ".rvdata2", "lsd": ".lsd"}.get(self.fmt, ".json")
         target = filedialog.asksaveasfilename(parent=self, title="Save the file as", initialdir=str(self.path.parent),
                                               initialfile=self.path.stem + "-edited" + ext, defaultextension=ext)
         if target:
@@ -367,8 +369,10 @@ class RpgmEditorTool(BaseTool):
             self.char_vars[key] = self.entry_row(right, label, r, width=22 if key in ("name", "nickname") else 14)
         tk.Label(right, text="Permanent stat bonuses", font=(UI, 10, "bold")).grid(
             row=len(fields), column=0, columnspan=3, sticky="w", pady=(10, 2))
+        self.param_rows = []
         for i, label in enumerate(rpgm.PARAM_NAMES):
             self.char_vars[f"p{i}"] = self.entry_row(right, label, len(fields) + 1 + i)
+            self.param_rows.append(right.grid_slaves(row=len(fields) + 1 + i))
         self.char_btn = tk.Button(right, text="Apply to this character", font=(UI, 10, "bold"), padx=12,
                                   command=self.apply_char)
         self.char_btn.grid(row=len(fields) + 10, column=1, sticky="w", padx=(8, 0), pady=(10, 0))
@@ -412,6 +416,15 @@ class RpgmEditorTool(BaseTool):
         v["exp"].set(str(int(rpgm.actor_exp(a)[0])))
         for key in ("hp", "mp", "tp"):
             v[key].set(str(int(rpgm.get_number(a, "_" + key))))
+        names = rpgm.param_names(a)
+        for i, rows in enumerate(self.param_rows):                  # older RPG Maker versions have 6 stats with other names
+            for w in rows:
+                if int(w.grid_info().get("column", 0)) == 0:
+                    w.configure(text=names[i] if i < len(names) else "")
+                if i >= len(names):
+                    w.grid_remove()
+                else:
+                    w.grid()
         for i, value in enumerate(rpgm.param_plus(a)):
             v[f"p{i}"].set(str(int(value)))
 
@@ -426,12 +439,18 @@ class RpgmEditorTool(BaseTool):
             hp = self.whole(v["hp"].get(), "HP", 0)
             mp = self.whole(v["mp"].get(), "MP", 0)
             tp = self.whole(v["tp"].get(), "TP", 0)
-            plus = [self.whole(v[f"p{i}"].get(), name) for i, name in enumerate(rpgm.PARAM_NAMES)]
+            plus = [self.whole(v[f"p{i}"].get(), name) for i, name in enumerate(rpgm.param_names(a))]
         except ValueError as e:
             self.say(str(e), error=True)
             return
-        a["_name"], a["_nickname"] = v["name"].get(), v["nickname"].get()
-        a["_level"], a["_hp"], a["_mp"], a["_tp"] = level, hp, mp, tp
+        a["_name"] = v["name"].get()
+        if "_nickname" in a:
+            a["_nickname"] = v["nickname"].get()
+        a["_level"] = level
+        for what, value in (("hp", hp), ("mp", mp), ("tp", tp)):       # not every RPG Maker version has every value
+            key = rpgm.actor_key(a, what) or ("_" + what if "_name" in a and "_paramPlus" in a and len(a["_paramPlus"]) == 8 else None)
+            if key:
+                a[key] = value
         rpgm.set_actor_exp(a, exp)
         for i, value in enumerate(plus):
             rpgm.set_param_plus(a, i, value)

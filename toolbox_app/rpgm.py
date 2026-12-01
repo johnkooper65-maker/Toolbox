@@ -7,20 +7,33 @@ The JSON is the game's own object dump (JsonEx): objects can carry "@" (class na
 (a reference to the object with that id), arrays can be wrapped as {"@c": id, "@a": [...]}. Everything here
 leaves those markers alone, so a save that is read and written again is the same save.
 
-Older RPG Maker versions (XP, VX, VX Ace: .rxdata / .rvdata / .rvdata2) use Ruby's binary format and are
-not supported; load_file() says so instead of failing in a confusing way.
+  XP / VX / VX Ace   .rxdata / .rvdata / .rvdata2   Ruby's Marshal format (see rubymarshal.py): turned into the same kind of
+                     data as MV's, with an object's @gold as "_gold", and written back the way it was read
+  2000 / 2003       .lsd                              the LCF format (see lcf.py): gold, steps, items, switches, variables
+                     and the heroes' main values
 """
 import base64
 import binascii
 import json
 import re
 import zlib
+from struct import error as struct_error
 from pathlib import Path
+
+from toolbox_app import lcf
+from toolbox_app import rubymarshal as rm
 
 PARAM_NAMES = ["Max HP", "Max MP", "Attack", "Defense", "M. Attack", "M. Defense", "Agility", "Luck"]
 FORMAT_LABELS = {"mv": "RPG Maker MV (.rpgsave)", "mz": "RPG Maker MZ (.rmmzsave)",
-                 "mzbin": "RPG Maker MZ (.rmmzsave)", "json": "plain JSON"}
-SAVE_EXTENSIONS = (".rpgsave", ".rmmzsave", ".json")
+                 "mzbin": "RPG Maker MZ (.rmmzsave)", "json": "plain JSON",
+                 "xp": "RPG Maker XP (.rxdata)", "vx": "RPG Maker VX (.rvdata)", "vxa": "RPG Maker VX Ace (.rvdata2)",
+                 "lsd": "RPG Maker 2000/2003 (.lsd)"}
+LEGACY_EXT = {".rxdata": "xp", ".rvdata": "vx", ".rvdata2": "vxa", ".lsd": "lsd"}
+SAVE_EXTENSIONS = (".rpgsave", ".rmmzsave", ".json", ".rxdata", ".rvdata", ".rvdata2", ".lsd")
+BINARY_FORMATS = ("xp", "vx", "vxa", "lsd")
+PART_NAMES = {"Game_Party": "party", "Game_Actors": "actors", "Game_Switches": "switches", "Game_Variables": "variables",
+              "Game_SelfSwitches": "selfSwitches", "Game_System": "system", "Game_Map": "map", "Game_Player": "player",
+              "Game_Screen": "screen", "Game_Troop": "troop", "Game_Message": "message", "Game_Timer": "timer"}
 MAX_FILE_BYTES = 200 * 1024 * 1024
 
 
@@ -214,9 +227,8 @@ def _dump(data):
 def decode_save(raw):
     """The bytes (or text) of a save file -> (data, format). Raises SaveError."""
     if isinstance(raw, bytes):
-        if raw[:2] == b"\x04\x08":
-            raise SaveError("This is an older RPG Maker save (XP, VX or VX Ace). Only RPG Maker MV and MZ "
-                            "saves (.rpgsave, .rmmzsave) can be edited here.")
+        if raw[:2] == b"\x04\x08" or lcf.looks_like_lsd(raw):
+            return decode_legacy(raw, "")
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
@@ -265,6 +277,97 @@ def encode_save(data, fmt):
     return text
 
 
+# ================================================================== XP / VX / VX Ace / 2000 / 2003
+class SaveData(dict):
+    """The data of a save; `raw` keeps the original bytes of a 2000/2003 file, which is edited in place."""
+    raw = b""
+
+
+def top(data):
+    """Where party / actors / switches / variables are: in the data itself, or (VX Ace) inside its 'contents' hash."""
+    inner = data.get("contents") if isinstance(data, dict) else None
+    if isinstance(inner, dict) and inner.get("@sk"):
+        return inner
+    return data
+
+
+def decode_legacy(raw, ext):
+    """Bytes of an XP / VX / VX Ace / 2000 / 2003 save -> (data, format). Raises SaveError."""
+    kind = LEGACY_EXT.get(ext.lower())
+    try:
+        if kind == "lsd" or lcf.looks_like_lsd(raw):
+            data = SaveData(lcf.to_view(raw))
+            data.raw = bytes(raw)
+            return data, "lsd"
+        parts = rm.loads_all(raw)
+    except rm.MarshalError as e:
+        raise SaveError(str(e)) from e
+    except (struct_error, IndexError, ValueError, RecursionError):
+        raise SaveError("This save is damaged, or it is not a RPG Maker save.") from None
+    style, codec = rm.scan([v for v, _ in parts])
+    data = SaveData()
+    used = set()
+    order = []
+    for i, (value, linked) in enumerate(parts):
+        j = rm.Converter(linked, style, codec).convert(value)
+        name = None
+        if isinstance(j, dict):
+            name = PART_NAMES.get(j.get("@"))
+            if name is None and j.get("@sk"):
+                name = "contents" if {"party", "actors", "switches"} & set(j) else "header"
+        name = name or f"part{i}"
+        base, n = name, 2
+        while name in used:
+            name, n = f"{base}{n}", n + 1
+        used.add(name)
+        order.append(name)
+        data[name] = j
+    if kind is None:
+        kind = "vxa" if isinstance(data.get("contents"), dict) else "xp"
+    data["@rgss"], data["@style"], data["@codec"], data["@order"] = kind, style, codec, order
+    return data, kind
+
+
+def sync_party_copies(data):
+    """XP keeps its own copy of each party member inside the party: the editable values are copied there from the
+    character list, so the game sees the same hero in both places."""
+    t = top(data)
+    party_node = t.get("party") if isinstance(t, dict) else None
+    members = party_node.get("_actors") if isinstance(party_node, dict) else None
+    members = as_list(members) or []
+    by_id = {}
+    for _, a in actors(data):
+        if "_actor_id" in a:
+            by_id[a["_actor_id"]] = a
+    for m in members:
+        src = by_id.get(m.get("_actor_id")) if isinstance(m, dict) else None
+        if src is None or src is m:
+            continue
+        for key in EDITABLE_ACTOR_KEYS:
+            if key in src:
+                m[key] = src[key]
+
+
+EDITABLE_ACTOR_KEYS = ("_name", "_nickname", "_level", "_exp", "_hp", "_mp", "_sp", "_tp", "_maxhp_plus", "_maxmp_plus",
+                       "_maxsp_plus", "_atk_plus", "_def_plus", "_spi_plus", "_agi_plus", "_str_plus", "_dex_plus",
+                       "_int_plus", "_param_plus")
+
+
+def encode_legacy(data, fmt):
+    """-> the bytes of the file."""
+    try:
+        if fmt == "lsd":
+            return lcf.apply_view(data.raw, data)
+        sync_party_copies(data)
+        style, codec = bool(data.get("@style", True)), data.get("@codec", "utf-8")
+        out = b""
+        for name in data.get("@order", []):
+            out += rm.dumps(rm.Builder(codec, style).build(data[name]))
+        return out
+    except rm.MarshalError as e:
+        raise SaveError(str(e)) from e
+
+
 def load_file(path):
     path = Path(path)
     try:
@@ -274,9 +377,8 @@ def load_file(path):
         raw = path.read_bytes()
     except OSError as e:
         raise SaveError(f"The file could not be read ({e.strerror or e.__class__.__name__}).") from e
-    if path.suffix.lower() in (".rxdata", ".rvdata", ".rvdata2"):
-        raise SaveError("This is an older RPG Maker save (XP, VX or VX Ace). Only RPG Maker MV and MZ "
-                        "saves (.rpgsave, .rmmzsave) can be edited here.")
+    if path.suffix.lower() in LEGACY_EXT or raw[:2] == b"\x04\x08" or lcf.looks_like_lsd(raw):
+        return decode_legacy(raw, path.suffix)
     return decode_save(raw)
 
 
@@ -284,7 +386,7 @@ def save_file(path, data, fmt, backup=True):
     """Write the save. The first time, the original is kept next to it as '<name>.bak'. Returns the backup path
     (or None)."""
     path = Path(path)
-    text = encode_save(data, fmt)
+    payload = encode_legacy(data, fmt) if fmt in BINARY_FORMATS else encode_save(data, fmt).encode("utf-8")
     kept = None
     try:
         if backup and path.exists():
@@ -292,7 +394,7 @@ def save_file(path, data, fmt, backup=True):
             if not kept.exists():                # never overwrite the very first original
                 kept.write_bytes(path.read_bytes())
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_bytes(text.encode("utf-8"))      # bytes: no newline changes on Windows
+        tmp.write_bytes(payload)      # bytes: no newline changes on Windows
         tmp.replace(path)
     except OSError as e:
         raise SaveError(f"The file could not be saved ({e.strerror or e.__class__.__name__}).") from e
@@ -310,7 +412,7 @@ def as_list(node):
 
 
 def _obj(data, key):
-    node = data.get(key) if isinstance(data, dict) else None
+    node = top(data).get(key) if isinstance(data, dict) else None
     return node if isinstance(node, dict) else {}
 
 
@@ -336,7 +438,7 @@ def inventory(data, kind):
 
 def set_inventory(data, kind, item_id, count):
     """Set how many of one item/weapon/armor the party carries (0 or less removes it, like the game does)."""
-    p = data.get("party")
+    p = top(data).get("party")
     if not isinstance(p, dict):
         raise SaveError("This save has no party in it.")
     box = p.get("_" + kind)
@@ -359,12 +461,18 @@ def actors(data):
     return out
 
 
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def actor_exp(actor):
-    """(exp value, key in the _exp table) of the actor's current class."""
+    """(exp value, key in the _exp table) of the actor's current class. XP / VX / 2000 / 2003 keep one number (key '')."""
     table = actor.get("_exp")
+    if _number(table):
+        return table, ""
     if not isinstance(table, dict):
         return 0, None
-    key = str(actor.get("_classId", ""))
+    key = str(actor.get("_classId", actor.get("_class_id", "")))
     if key not in table:
         digits = [k for k in table if k.isdigit()]
         key = digits[0] if digits else None
@@ -373,27 +481,74 @@ def actor_exp(actor):
 
 def set_actor_exp(actor, value):
     table = actor.get("_exp")
+    if _number(table) or "_exp" in actor and table is None:
+        actor["_exp"] = int(value)
+        return
     if not isinstance(table, dict):
         table = actor["_exp"] = {}
     _, key = actor_exp(actor)
-    table[key or str(actor.get("_classId", 1))] = int(value)
+    table[key or str(actor.get("_classId", actor.get("_class_id", 1)))] = int(value)
+
+
+XP_PARAMS = [("Max HP bonus", "_maxhp_plus"), ("Max SP bonus", "_maxsp_plus"), ("Strength bonus", "_str_plus"),
+             ("Dexterity bonus", "_dex_plus"), ("Agility bonus", "_agi_plus"), ("Intelligence bonus", "_int_plus")]
+VX_PARAMS = [("Max HP bonus", "_maxhp_plus"), ("Max MP bonus", "_maxmp_plus"), ("Attack bonus", "_atk_plus"),
+             ("Defense bonus", "_def_plus"), ("Spirit bonus", "_spi_plus"), ("Agility bonus", "_agi_plus")]
+
+
+def param_defs(actor):
+    """[(label, key, list index or None)] of the permanent stat bonuses this kind of actor has."""
+    if not isinstance(actor, dict):
+        return [(n, "_paramPlus", i) for i, n in enumerate(PARAM_NAMES)]
+    lst = as_list(actor.get("_paramPlus"))
+    if lst is not None and len(lst) == len(lcf.PARAM_LABELS):
+        return [(n, "_paramPlus", i) for i, n in enumerate(lcf.PARAM_LABELS)]
+    if "_param_plus" in actor:
+        return [(n, "_param_plus", i) for i, n in enumerate(PARAM_NAMES)]
+    if "_maxsp_plus" in actor:
+        return [(n, k, None) for n, k in XP_PARAMS]
+    if "_maxhp_plus" in actor:
+        return [(n, k, None) for n, k in VX_PARAMS]
+    return [(n, "_paramPlus", i) for i, n in enumerate(PARAM_NAMES)]
+
+
+def param_names(actor):
+    return [n for n, _, _ in param_defs(actor)]
 
 
 def param_plus(actor):
-    """The 8 permanent stat bonuses (Max HP, Max MP, Attack, Defense, M. Attack, M. Defense, Agility, Luck)."""
-    lst = as_list(actor.get("_paramPlus"))
-    values = list(lst or [])
-    values += [0] * (8 - len(values))
-    return [v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0 for v in values[:8]]
+    """The permanent stat bonuses of the actor, in the order of param_names()."""
+    out = []
+    for _, key, idx in param_defs(actor):
+        if idx is None:
+            v = actor.get(key, 0)
+        else:
+            lst = as_list(actor.get(key)) or []
+            v = lst[idx] if idx < len(lst) else 0
+        out.append(v if _number(v) else 0)
+    return out
 
 
 def set_param_plus(actor, index, value):
-    lst = as_list(actor.get("_paramPlus"))
+    defs = param_defs(actor)
+    if index >= len(defs):
+        return
+    _, key, idx = defs[index]
+    if idx is None:
+        actor[key] = int(value)
+        return
+    lst = as_list(actor.get(key))
     if lst is None:
-        lst = actor["_paramPlus"] = [0] * 8
-    while len(lst) < 8:
+        lst = actor[key] = [0] * len(defs)
+    while len(lst) <= idx:
         lst.append(0)
-    lst[index] = int(value)
+    lst[idx] = int(value)
+
+
+def actor_key(actor, what):
+    """The key of 'hp' / 'mp' / 'tp' in this actor, or None when this game has no such value (XP calls MP 'SP')."""
+    names = {"hp": ("_hp",), "mp": ("_mp", "_sp"), "tp": ("_tp",)}[what]
+    return next((k for k in names if k in actor), None)
 
 
 def flags(data, key):
@@ -403,7 +558,7 @@ def flags(data, key):
 
 
 def set_flag(data, key, flag_id, value):
-    holder = data.get(key)
+    holder = top(data).get(key)
     if not isinstance(holder, dict):
         raise SaveError(f"This save has no {key} in it.")
     lst = as_list(holder.get("_data"))
@@ -450,10 +605,62 @@ def find_data_dir(save_path):
     """The game's 'data' folder next to a save file (MV: www/data, MZ: data), or None."""
     p = Path(save_path).resolve().parent
     for base in (p.parent, p, p.parent.parent):
-        for sub in ("data", "www/data"):
-            if (base / sub / "System.json").is_file():
-                return base / sub
+        for sub in ("data", "www/data", "Data"):
+            d = base / sub
+            if (d / "System.json").is_file() or any((d / ("System" + e)).is_file() for e in (".rvdata2", ".rvdata", ".rxdata")):
+                return d
     return None
+
+
+def _ruby_file(d, stem):
+    for e in (".rvdata2", ".rvdata", ".rxdata"):
+        if (d / (stem + e)).is_file():
+            return d / (stem + e)
+    return None
+
+
+def _rstr(v):
+    if isinstance(v, rm.RStr):
+        for c in ("utf-8", "cp932", "cp1252"):
+            try:
+                return v.raw.decode(c)
+            except UnicodeError:
+                continue
+    return ""
+
+
+def _ruby_names(d, stem):
+    f = _ruby_file(d, stem)
+    if f is None:
+        return {}
+    try:
+        parts = rm.loads_all(f.read_bytes())
+    except (OSError, rm.MarshalError, struct_error, ValueError, RecursionError):
+        return {}
+    arr = parts[0][0] if parts else None
+    out = {}
+    if isinstance(arr, rm.RArray):
+        for i, e in enumerate(arr):
+            if isinstance(e, rm.RObject):
+                out[i] = next((_rstr(x) for k, x in e.ivars if k == "@name"), "")
+    return out
+
+
+def _ruby_system_names(d):
+    f = _ruby_file(d, "System")
+    out = {"switches": {}, "variables": {}}
+    if f is None:
+        return out
+    try:
+        system = rm.loads_all(f.read_bytes())[0][0]
+    except (OSError, rm.MarshalError, struct_error, ValueError, IndexError, RecursionError):
+        return out
+    if isinstance(system, rm.RObject):
+        for k, x in system.ivars:
+            key = {"@switches": "switches", "@variables": "variables"}.get(str(k))
+            if key and isinstance(x, rm.RArray):
+                out[key] = {i: _rstr(n) for i, n in enumerate(x) if isinstance(n, rm.RStr) and n.raw}
+    return out
 
 
 def _names(path, key="name"):
@@ -469,6 +676,11 @@ def _names(path, key="name"):
 def load_names(data_dir):
     """{'items': {id: name}, 'weapons': ..., 'armors': ..., 'actors': ..., 'switches': ..., 'variables': ...}"""
     d = Path(data_dir)
+    if not (d / "System.json").is_file() and _ruby_file(d, "System"):           # XP / VX / VX Ace
+        out = {k: _ruby_names(d, stem) for k, stem in (("items", "Items"), ("weapons", "Weapons"), ("armors", "Armors"),
+                                                       ("actors", "Actors"))}
+        out.update(_ruby_system_names(d))
+        return out
     out = {"items": _names(d / "Items.json"), "weapons": _names(d / "Weapons.json"),
            "armors": _names(d / "Armors.json"), "actors": _names(d / "Actors.json"),
            "switches": {}, "variables": {}}

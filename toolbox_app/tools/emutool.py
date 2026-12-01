@@ -610,10 +610,12 @@ class EmuTool(BaseTool):
         self._ps1_queue = queue.Queue()
         self._ps1_seen = set()         # game paths already handed to a worker
         self._art_dirty = False        # an art_ready message is waiting to be turned into one redraw
+        self._refreshing = False
         self._build_ui()
         self.refresh_emulators()
         self.start_polling()
         self._start_maintenance()
+        self.after(400, lambda: self.alive and self.refresh_folders(quiet=True))      # the folders are looked at every time the tool opens
 
     # ---------- theme ----------
     def apply_theme_extras(self, pal):
@@ -687,6 +689,9 @@ class EmuTool(BaseTool):
         self.add_files_btn = tk.Button(toolbar, text="+ Add files", font=("Segoe UI", 9),
                                        command=self.add_files, state="disabled")
         self.add_files_btn.pack(side="right", padx=(0, 6))
+        self.refresh_btn = tk.Button(toolbar, text="\u21bb Refresh folders", font=("Segoe UI", 9),
+                                     command=self.refresh_folders)
+        self.refresh_btn.pack(side="right", padx=(0, 6))
 
         find = tk.Frame(main)
         find.pack(fill="x", pady=(6, 0))
@@ -986,6 +991,28 @@ class EmuTool(BaseTool):
         self.grid_widget.set_sections(sections, empty_text=empty)
         for f in self.library.folders_for(eid):
             self.folder_list.insert("end", f)
+
+    def refresh_folders(self, quiet=False):
+        """Looks in every added folder again: new games appear, games whose file is gone disappear. Runs while the
+        window stays usable; `quiet` (the automatic one when the tool opens) says nothing unless something changed."""
+        if self._refreshing or not any(self.library.folders_for(e) for e in self.library.emulators):
+            return False
+        self._refreshing = True
+        self.refresh_btn.configure(text="\u21bb Refreshing...", state="disabled")
+
+        def done(plan, err):
+            self._refreshing = False
+            self.refresh_btn.configure(text="\u21bb Refresh folders", state="normal")
+            if err is not None or plan is None:
+                return
+            added, removed = self.library.apply_folder_scan(plan)
+            if added or removed:
+                self.refresh_emulators()
+            if not quiet:
+                messagebox.showinfo("Refresh folders", f"{added} new game{'s' if added != 1 else ''} found, "
+                                                       f"{removed} removed (their files are gone).", parent=self)
+        self.background(self.library.folder_scan_plan, done)
+        return True
 
     def add_folder(self):
         if self.selected is None or self.selected == self.ALL:

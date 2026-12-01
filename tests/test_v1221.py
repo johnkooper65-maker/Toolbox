@@ -50,7 +50,7 @@ dlg2 = about.show_testers(root, lambda d: None); dlg2.destroy()
 for _ in range(5): root.update(); time.sleep(0.1)
 # screenshot
 dlg3 = about.show_testers(root, lambda d: None); root.update(); time.sleep(0.8); root.update()
-os.system("import -window root ./testers_avatars.png")
+os.system("import -window root /home/claude/t/testers_avatars.png")
 labs=[w for r in dlg3.winfo_children()[0].winfo_children() for w in (r.winfo_children() if isinstance(r, tk.Frame) else [])]
 print("OK tester window")
 

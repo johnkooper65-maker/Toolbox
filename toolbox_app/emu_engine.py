@@ -575,6 +575,37 @@ class Library:
         self.save()
         return len(grouped)
 
+    def folder_scan_plan(self, eid=None):
+        """The slow half of "Refresh folders": looks in every added folder (of one emulator, or of all) for games.
+        Touches nothing of the library, so it can run on a worker thread. A folder that can't be reached right now
+        (a drive that isn't plugged in) is skipped, and so are its games."""
+        plan = []
+        for e in ([eid] if eid else list(self.emulators)):
+            exts = self.emulators.get(e, {}).get("exts") or []
+            for folder in self.folders_for(e):
+                if os.path.isdir(folder):
+                    plan.append({"eid": e, "folder": folder, "found": group_tracks(scan_folder(folder, exts))})
+        return plan
+
+    def apply_folder_scan(self, plan):
+        """Adds the games a folder scan found that are new, and drops the ones whose file is gone from a folder that
+        could be read. Returns (added, removed)."""
+        added = removed = 0
+        for part in plan:
+            have = set()
+            for path, title, size in part["found"]:
+                have.add(str(path))
+                if str(path) not in self.games:
+                    self.add_game(part["eid"], path, source_folder=part["folder"], title=title, size=size)
+                    added += 1
+            for path, g in list(self.games.items()):
+                if g["emulator"] == part["eid"] and g["folder"] == part["folder"] and path not in have and not os.path.exists(path):
+                    self.games.pop(path, None)
+                    removed += 1
+        if added or removed:
+            self.save()
+        return added, removed
+
     def remove_game(self, path):
         self.games.pop(str(path), None)
         self.save()

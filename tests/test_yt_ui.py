@@ -15,5 +15,5 @@ assert all(getattr(t, n).get() for n in ("meta_var","guess_var","cover_var"))
 t.fmt_var.set("MP4") if hasattr(t, "fmt_var") else None
 t.update_qualities() if hasattr(t, "update_qualities") else None; pump(.2)
 print("cover state on mp4:", str(t.cover_chk.cget("state")) if hasattr(t, "cover_chk") else "?")
-os.system("import -window root ./v15_yt.png")
+os.system("import -window root /home/claude/t/v15_yt.png")
 print("OK")

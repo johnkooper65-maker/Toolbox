@@ -174,8 +174,34 @@ class Tree:
 
 
 # ------------------------------------------------------------------------------------------ external tools
+def bundled_unrar(windows=None, roots=None):
+    """The UnRAR.exe that comes inside Toolbox itself (the 'vendor' folder, put into the installer by the build), so RAR files
+    unpack on a PC that has no 7-Zip or WinRAR. None off Windows or when the file isn't there."""
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return None
+    if roots is None:
+        roots = []
+        if getattr(sys, "frozen", False):
+            if getattr(sys, "_MEIPASS", None):
+                roots.append(Path(sys._MEIPASS))
+            roots.append(Path(sys.executable).parent)
+        roots.append(Path(__file__).resolve().parent.parent)
+    for r in roots:
+        for sub in ("vendor", "tools", "_internal/vendor"):
+            f = Path(r) / sub / "UnRAR.exe"
+            if f.is_file():
+                return str(f)
+    return None
+
+
 def find_tool(kind):
-    """Path of 7-Zip ('7z') or bsdtar ('tar') or UnRAR, if the PC has one. Also looks next to Toolbox (a tools folder)."""
+    """Path of UnRAR ('unrar': the one inside Toolbox first), or 7-Zip ('7z') or bsdtar ('tar') if the PC has one."""
+    if kind == "unrar":
+        own = bundled_unrar()
+        if own:
+            return own
     names = {"7z": ("7z", "7za", "7zr", "7zz"), "tar": ("bsdtar", "tar"), "unrar": ("unrar", "UnRAR")}[kind]
     here = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
     extra = []
@@ -687,8 +713,8 @@ class RarArchive(Archive):
             ext = ExternalArchive.for_extract(self.path, self.entries, self.password)
             if ext is None:
                 if isinstance(first, ToolMissing):
-                    raise ArchiveError("To unpack RAR files Toolbox needs 7-Zip (7-zip.org) or WinRAR installed, "
-                                       "or Windows 10/11's built-in tar.")
+                    raise ArchiveError("This RAR could not be unpacked: Toolbox's own RAR unpacker (vendor\\UnRAR.exe) was not found. "
+                                       "Reinstall Toolbox, or copy that file next to Toolbox.exe.")
                 raise
             return ext.extract(entries, dest, progress, cancel, strip)
 

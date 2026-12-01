@@ -32,7 +32,7 @@ class Job:
     _next = 1
 
     def __init__(self, tool, title, run, cancel, owner=None, can_pause=False, result_path="", scale=100.0, priority="normal",
-                 extra=(), private=False):
+                 extra=(), private=False, quiet=False):
         self.id = Job._next
         Job._next += 1
         self.tool = tool
@@ -41,6 +41,7 @@ class Job:
         self.cancel = cancel                             # the tool's cancel Event: set = stop as soon as you can
         self.extra = tuple(extra)                        # more Events that stop it (the tool's own Cancel button)
         self.private = bool(private)                     # never written to disk (the 18+ tools)
+        self.quiet = bool(quiet)                         # the one who started it says how it ended: no notification from the queue
         self._owner = weakref.ref(owner) if owner is not None else None
         self.can_pause = bool(can_pause)
         self.result_path = str(result_path or "")
@@ -135,9 +136,9 @@ class JobQueue:
 
     # ---- making jobs
     def submit(self, tool, title, run, cancel, owner=None, can_pause=False, result_path="", scale=100.0, priority="normal",
-               extra=(), private=False, start_at=None):
+               extra=(), private=False, start_at=None, quiet=False):
         self.load()
-        job = Job(tool, title, run, cancel, owner, can_pause, result_path, scale, priority, extra, private)
+        job = Job(tool, title, run, cancel, owner, can_pause, result_path, scale, priority, extra, private, quiet)
         wait = (float(start_at) - time.time()) if start_at else 0.0
         if wait > 0:
             job.not_before = float(start_at)
@@ -244,7 +245,7 @@ class JobQueue:
             self._trim()
             self._bump()
         self.save()
-        if not job.owner_alive():                         # nobody is looking at the tool: say it in a notification
+        if not job.owner_alive() and not job.quiet:       # nobody is looking at the tool: say it in a notification
             self._announce(job)
         self._pump()
 
@@ -339,7 +340,7 @@ class JobQueue:
             e.clear()
         owner = job._owner() if job._owner is not None else None
         new = self.submit(job.tool, job.title, job.run, job.cancel, owner, job.can_pause, job.result_path, job.scale, job.priority,
-                          job.extra, job.private)
+                          job.extra, job.private, quiet=job.quiet)
         new.attempt = job.attempt + 1
         self.save()
         return new
@@ -510,6 +511,24 @@ QUEUE = JobQueue()
 def current():
     """The job the calling thread is working on (None in any other thread)."""
     return getattr(_local, "job", None)
+
+
+def report(progress=None, message=None):
+    """For work that is not a tool's page (the tray's and the extension's downloads): say how far the calling job is. Does nothing
+    in a thread that is not running a job. The Jobs window redraws when the queue's version moves."""
+    job = current()
+    if job is None:
+        return
+    with QUEUE.lock:
+        changed = False
+        if _num(progress):
+            value = max(0.0, min(100.0, float(progress)))
+            if job.progress is None or abs(value - job.progress) >= 1.0:
+                job.progress, changed = value, True
+        if message is not None and str(message)[:200] != job.message:
+            job.message, changed = str(message)[:200], True
+        if changed:
+            QUEUE._bump()
 
 
 def observe(msg):

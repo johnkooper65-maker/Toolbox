@@ -173,6 +173,15 @@ pump(.3); check("level meter draws when on", True)
 t.go_back(); pump(.3)
 app.open_entry(e); pump(.9); t2 = app.tool
 check("reopening restores the chain and the switch", t2.voice.enabled and len(t2.voice.chain.nodes) >= 1 and t2.voice_page.on_var.get())
+# refreshing the lists while the voice changer is running must close the sound streams first (it crashed otherwise)
+open_during = []
+fake.refresh = lambda: open_during.append(not (fake.mic_h.closed and all(h.closed for h in fake.handles.values())) )
+t2 = app.tool
+pump(1.0, lambda: t2.mixer is not None)
+fake.mic_h.closed = False; [setattr(h, "closed", False) for h in fake.handles.values()]
+t2.refresh_devices(); pump(1.5, lambda: str(t2.refresh_btn.cget("state")) == "normal")
+check("refresh closes the streams before restarting the sound system", open_during and open_during[-1] is False, open_during)
+check("and the sound comes back after the refresh", pump(2, lambda: t2.mixer is not None))
 t2.go_back(); pump(.2)
 root.destroy()
 print("FAILS:", fails); sys.exit(1 if fails else 0)

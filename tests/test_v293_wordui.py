@@ -1,7 +1,7 @@
 import os; os.environ["TOOLBOX_NO_KEYS_WINDOW"]="1"
 import os, sys, tempfile, time, io
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -73,7 +73,7 @@ check("composite font applied", len(fd) == 1 and "|27|" in fd[0], fd)   # 20pt *
 print(fd)
 check("table embedded", len(w.tables) == 1)
 check("image embedded", len(w.img_names) == 1)
-os.system("import -window root ./v293_word_open.png")
+os.system("import -window root /home/claude/t/v293_word_open.png")
 
 # --- typing: plain text typed at the end of the last paragraph
 last = w._last_line()
@@ -191,7 +191,7 @@ w.rc("mark", "set", "insert", "1.0"); type_text("zz")
 state["ync"] = False
 check("dirty -> needs saving", tool.needs_saving())
 check("can discard when answering No", tool.confirm_discard())
-os.system("import -window root ./v293_word_end.png")
+os.system("import -window root /home/claude/t/v293_word_end.png")
 print("ERRORS:", [l for l in log if l[0] == "err"])
 print("FAILED:", fails) if fails else print("ALL OK")
 root.destroy()

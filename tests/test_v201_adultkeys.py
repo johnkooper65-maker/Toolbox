@@ -77,7 +77,7 @@ check("the first-start flag was not touched by that popup (still done from befor
 check("Settings refreshed itself when the popup closed", sw.key_rows["r34_key"].var.get() == "ABCDEF123")
 sw.show_page("data"); pump(.3)
 check("Settings shows the saved values", sw.key_rows["r34_key"].var.get() == "ABCDEF123")
-os.system("import -window root ./adult_keys_settings.png")
+os.system("import -window root /home/claude/t/adult_keys_settings.png")
 
 # switching it on again with slots empty skips nothing; with them filled there is no popup
 sw.set_adult(False); pump(.3)

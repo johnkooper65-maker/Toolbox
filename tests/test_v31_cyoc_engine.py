@@ -11,10 +11,6 @@ def check(n, c, x=""):
 cy = ce.CyocSite()
 check("cyoc chapter ids", cy.chapter_id("https://www.cyoc.net/interactives/chapter_9228.html") == "9228" and cy.chapter_id("http://cyoc.net/interactives/chapter_12.html#top") == "12" and cy.chapter_id("https://www.cyoc.net/interactives/index.html") is None and cy.chapter_id("https://evil.example/interactives/chapter_1.html") is None)
 check("canonical cyoc address", cy.canonical("http://cyoc.net/interactives/chapter_5.html?x=1") == "https://www.cyoc.net/interactives/chapter_5.html")
-wr = ce.WritingSite()
-check("writing.com pages", wr.chapter_id("https://www.writing.com/main/interact/item_id/2012345-My-Story") == "2012345" and wr.chapter_id("https://www.writing.com/main/interact/item_id/2012345-My-Story/map/1-2-1") == "2012345-1-2-1" and wr.chapter_id("https://www.writing.com/main/profile/x") is None)
-ta = ce.TextAdventuresSite()
-check("textadventures games", ta.chapter_id("https://textadventures.co.uk/games/view/abc123/the-cave") == "abc123" and ta.canonical("https://textadventures.co.uk/games/view/abc123/the-cave") == "https://textadventures.co.uk/games/play/abc123/the-cave" and ta.kind == "web" and ta.chapter_id("https://textadventures.co.uk/") is None)
 d = ce.detect("cyoc.net/interactives/chapter_9228.html"); check("detect adds https and finds the site", d and d[0].key == "cyoc" and d[1] == "9228" and d[2].startswith("https://www.cyoc"))
 check("detect: other sites / homepages", ce.detect("https://example.com/x") is None and ce.detect("https://www.cyoc.net/") is None and ce.detect("") is None)
 
@@ -126,7 +122,6 @@ check("edit and remove bookmark", lib.edit_bookmark(sid, 0, "x") and lib.bookmar
 lib.set_last(sid, "4", 0.3); check("where you left off survives", ce.Library(tmp).last(sid) == {"cid": "4", "frac": 0.3} and lib.last("nope") is None)
 check("rename", lib.rename(sid, "  My   cave ") and lib.entry(sid)["title"] == "My cave" and not lib.rename(sid, " ") and not lib.rename("nope", "x"))
 check("adding the same story twice keeps one", len(lib.entries) == 1 and lib.add(cy, "1", U % 1)["id"] == sid and len(lib.entries) == 1)
-w = lib.add(ta, "abc123", "https://textadventures.co.uk/games/play/abc123/x", "Cave game"); check("a web game is an entry of kind web", lib.story(w["id"]).web and w["kind"] == "web")
 check("remove drops the chapters and the progress", lib.remove(sid) and lib.story(sid) is None and sid not in ce.Library(tmp).state and not (tmp / (ce._safe(sid) + ".json")).exists() and not lib.remove(sid))
 (tmp / "library.json").write_text("not json"); (tmp / "progress.json").write_text("[1]"); l2 = ce.Library(tmp); check("broken files give an empty library", l2.entries == [] and l2.state == {})
 print("FAILS:", fails); sys.exit(1 if fails else 0)

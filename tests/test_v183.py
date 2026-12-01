@@ -107,7 +107,7 @@ shown_now = c.cget("text"); real = clock.format_time(time.localtime(), clock.loa
 check("clock shows the machine's local time", shown_now[:5] == real[:5] or abs(int(shown_now[3:5]) - int(real[3:5])) in (0, 1, 59), (shown_now, real))
 first = c.cget("text"); pump(2.2)
 check("clock ticks", c.cget("text") != first)
-os.system("import -window root ./v183_header.png")
+os.system("import -window root /home/claude/t/v183_header.png")
 # appearance settings
 app.open_settings(); pump(.4)
 sett = [v for v in vars(app).values() if isinstance(v, settings.SettingsWindow)][0]
@@ -132,7 +132,7 @@ sett.set_clock(show=False); pump(.2)
 check("clock can be hidden", not app.clock_box.winfo_manager())
 sett.set_clock(show=True); pump(.2)
 check("and shown again", app.clock_box.winfo_manager() == "pack")
-os.system("import -window root ./v183_settings.png")
+os.system("import -window root /home/claude/t/v183_settings.png")
 app.settings_win = None
 sett.dlg.destroy(); pump(.1)
 app.show_menu(); pump(.3)
@@ -166,7 +166,7 @@ sw.close(); pump(.2)
 check("closed", not sw.alive())
 dbl(c); pump(.3)
 check("reopening gives a fresh stopwatch at zero", app._stopwatch is not sw and app._stopwatch.face.cget("text") == "00:00.00" and not app._stopwatch.watch.running)
-os.system("import -window root ./v183_stopwatch.png")
+os.system("import -window root /home/claude/t/v183_stopwatch.png")
 app._stopwatch.close(); pump(.1)
 
 # ------------------------------------------------------------------ whole-program killswitch

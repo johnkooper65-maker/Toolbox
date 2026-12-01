@@ -67,7 +67,7 @@ print("closed running tool:", app.tool is None, shown[-1]); assert app.tool is N
 # tile marked
 labels = [root.nametowidget(".") ]
 texts = [app.grid_widget.canvas.itemcget(it[2], "text") for it in app.grid_widget._items]; print(texts[-3:]); assert texts[-1].startswith("⛔") and texts[-2].startswith("⛔") and not texts[0].startswith("⛔") and not any(t.startswith("⛔") for t in texts[:-2])
-os.system("import -window root -crop 820x400+0+0 ./killed_grid.png")
+os.system("import -window root -crop 820x400+0+0 /home/claude/t/killed_grid.png")
 # failed check keeps state; restart reads the cache
 ks._check_once = lambda timeout=12: (_ for _ in ()).throw(ks.KillswitchError("offline"))
 ks.check_async(force=True); pump(1.0); assert app.killed == {"R34 Extractor": "Down for fixes", "Temp Mail": ""}, "offline must not change state"

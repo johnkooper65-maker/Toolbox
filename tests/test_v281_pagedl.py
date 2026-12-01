@@ -97,7 +97,7 @@ check("tray menu updated with the page", shown and any(i[0] == "Download video a
 done = []
 def fake_run(page, kind, on_done, **kw):
     done.append((page["url"], kind)); threading.Thread(target=lambda: on_done(True, "My Video", "/dl")).start()
-pagedl.run_async = fake_run
+pagedl.run_async = fake_run; pagedl.run_as_job = fake_run
 system.requests.put("dl:mp4"); pump(.8)
 check("MP4 request starts the download of that page", done == [("https://www.youtube.com/watch?v=zzz", "mp4")], done)
 check("start and finish messages", any(c[0] == "notify" and "Downloading MP4" in c[1] for c in app.tray.calls) and any(c[0] == "notify" and "was saved to /dl" in c[1] for c in app.tray.calls), [c for c in app.tray.calls if c[0] == "notify"])

@@ -15,7 +15,7 @@ def pump(s):
     e=time.time()+s
     while time.time()<e: root.update(); time.sleep(.005)
 t=BookReaderTool(root, lambda: None); t.pack(fill="both", expand=True); pump(.5)
-t.open_book("./vfix/long.epub"); pump(3)
+t.open_book("/home/claude/t/vfix/long.epub"); pump(3)
 check("open", t.book is not None and t.double)
 
 # --- crease: the two spine strips are mirror images and the centre line is soft

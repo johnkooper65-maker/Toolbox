@@ -615,7 +615,7 @@ def build_options(page_site, dest, ffmpeg, hook, kind, impersonate=False):
     return opts
 
 
-def download(page, kind, ytdlp=None, ffmpeg=None, dest=None, cancel=None):
+def download(page, kind, ytdlp=None, ffmpeg=None, dest=None, cancel=None, progress=None):
     """Download `page` ({"url","site","title"}) as kind 'mp4' / 'mp3'. Runs in the calling (helper) thread.
     Returns (ok, message, folder). Never raises."""
     from toolbox_app import core
@@ -638,6 +638,18 @@ def download(page, kind, ytdlp=None, ffmpeg=None, dest=None, cancel=None):
         def hook(d):
             if cancel is not None and cancel.is_set():
                 raise core.Cancelled()
+            if progress is None:
+                return
+            try:
+                if d.get("status") == "downloading":
+                    total = d.get("total_bytes") or d.get("total_bytes_estimate")
+                    if total:
+                        pct = 100.0 * (d.get("downloaded_bytes") or 0) / total
+                        progress(min(99.0, pct), f"Downloading {pct:.0f}%")
+                elif d.get("status") == "finished":
+                    progress(None, "Processing...")
+            except Exception:                                            # noqa: BLE001 - a progress report never stops a download
+                pass
         opts = build_options(page["site"], dest, ffmpeg, hook, kind, as_browser)
         try:
             with yt.YoutubeDL(opts) as ydl:
@@ -667,6 +679,33 @@ def run_async(page, kind, on_done, **kw):
     t = threading.Thread(target=run, daemon=True)
     t.start()
     return t
+
+
+def run_as_job(page, kind, on_done, tool="Tray download", **kw):
+    """Like run_async, but the download is a job of the job queue: the Jobs window lists it with its progress, it can be cancelled
+    there, it waits its turn when other jobs are running, and how it ended is remembered. on_done(ok, message, folder) is
+    still called (from the job's thread) so the caller can say how it went. Returns the Job."""
+    from toolbox_app import jobs
+    cancel = threading.Event()
+    title = "Download %s: %s" % (kind.upper(), jobs.short(page.get("title") or page["url"], 70))
+
+    def run():
+        res = download(page, kind, cancel=cancel, progress=jobs.report, **kw)
+        ok, message, folder = res
+        job = jobs.current()
+        if job is not None:
+            if ok:
+                job.ok += 1
+                job.message = "Saved to %s" % folder
+                job.result_path = str(folder or "")
+            elif not cancel.is_set():
+                job.errors.append(str(message))
+                job.error = str(message)
+        try:
+            on_done(*res)
+        except Exception:                                                # noqa: BLE001
+            pass
+    return jobs.QUEUE.submit(tool, title, run, cancel, owner=None, private=page.get("site") in ADULT, quiet=True)
 
 
 class PageLoop:

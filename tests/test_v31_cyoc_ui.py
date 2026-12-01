@@ -3,7 +3,7 @@ os.environ["HOME"] = tempfile.mkdtemp(); os.environ["TOOLBOX_NO_KEYS_WINDOW"] = 
 sys.path.insert(0, "/home/claude/stage/toolbox")
 import tkinter as tk
 from pathlib import Path
-from toolbox_app import core, launcher, achievements, killswitch as ks, system, cyoc_engine as ce, webembed
+from toolbox_app import core, launcher, achievements, killswitch as ks, system, cyoc_engine as ce
 from toolbox_app.core import save_config
 from toolbox_app.registry import TOOLS
 from toolbox_app.tools import cyoc as ct
@@ -78,8 +78,8 @@ app.open_entry(entry); pump(1.0, lambda: app.tool is not None and len(app.tool.s
 t = app.tool
 check("the story from chapter 9228 is in the library, the first chapter shown", t.lib.ids() == ["cyoc:9228"] and t.cid == "9228" and t.title_label.cget("text") == "Chapter One", (t.lib.ids(), t.cid))
 pump(1.0)
-check("only the first chapter was downloaded: nothing else is fetched by itself", sorted(t.story.chapters) == ["9228"] and len(asked) == 1 and not hasattr(t, "download_all") and not hasattr(t, "dl_btn"), (sorted(t.story.chapters), asked))
-check("the chapters that are linked to are listed already, named by their choice, marked as not downloaded", list(t.tree.get_children()) == ["9228", "2", "3"] and "Open the door" in t.tree.item("2", "text") and "↧" in t.tree.item("2", "text") and "↧" not in t.tree.item("9228", "text"), [t.tree.item(c, "text") for c in t.tree.get_children()])
+check("only the first chapter was downloaded: nothing else is fetched by itself", sorted(t.story.chapters) == ["9228"] and len(asked) == 1 and not t.busy and t._dl_stop is None, (sorted(t.story.chapters), asked))
+check("the chapters that are linked to are listed already, named by their choice, marked as not downloaded", t.tree.get_children() == ("9228",) and list(t.tree.get_children("9228")) == ["2", "3"] and "Open the door" in t.tree.item("2", "text") and "↧" in t.tree.item("2", "text") and "↧" not in t.tree.item("9228", "text"), [t.tree.item(c, "text") for c in t.tree.get_children()])
 check("the progress line says what is saved", "Read 0 of 1 saved chapters" in t.progress_label.cget("text") and "2 more not opened yet" in t.progress_label.cget("text"), t.progress_label.cget("text"))
 t.tree.selection_set("3"); pump(1.0, lambda: t.cid == "3")
 check("picking a not yet downloaded chapter in the list downloads just that one and shows it", t.cid == "3" and sorted(t.story.chapters) == ["3", "9228"] and len(asked) == 2 and "↧" not in t.tree.item("3", "text"), (t.cid, sorted(t.story.chapters), asked))
@@ -87,12 +87,17 @@ for cid in ("2", "4", "9228"):                                    # the reader g
     t.open_chapter(cid); pump(.8, lambda c=cid: t.cid == c and c in t.story.chapters)
 check("every visited chapter was downloaded once and nothing more", sorted(t.story.chapters) == ["2", "3", "4", "9228"] and len(asked) == 4, (sorted(t.story.chapters), asked))
 pump(.6)
-check("all four chapters are in the list, in story order", [c for c in t.tree.get_children()] == ["9228", "2", "4", "3"], t.tree.get_children())
-check("the list shows nesting and titles", t.tree.item("2", "text").startswith("   ") and "The Door" in t.tree.item("2", "text") and "Seven years" in t.tree.item("4", "text"))
-check("choices are buttons", [b.cget("text") for b in t.choice_box.winfo_children()] == ["Open the door", "Run away"], [b.cget("text") for b in t.choice_box.winfo_children()])
+check("all four chapters are in the tree, in story order, nested", t.tree.get_children() == ("9228",) and list(t.tree.get_children("9228")) == ["2", "3"] and list(t.tree.get_children("2")) == ["4"], (t.tree.get_children(), t.tree.get_children("9228")))
+t.open_nodes.clear(); t.cid = "9228"; t.fill_chapters()
+check("the tree is collapsed by default", not t.tree.item("9228", "open") and not t.tree.item("2", "open"))
+t.tree.item("9228", open=True); t.tree.focus("9228"); t.tree.event_generate("<<TreeviewOpen>>"); pump(.1)
+check("an opened node is remembered over a refresh", "9228" in t.open_nodes and (t.fill_chapters() or True) and t.tree.item("9228", "open") and not t.tree.item("2", "open"))
+check("the tree shows titles",  "The Door" in t.tree.item("2", "text") and "Seven years" in t.tree.item("4", "text"))
+body = t.text.get("1.0", "end")
+check("the choices are clickable lines inside the text itself", t.choice_targets == ["2", "3"] and "▸ Open the door" in body and "▸ Run away" in body and not hasattr(t, "choice_list") and not hasattr(t, "choice_box"), body[-120:])
 check("the Back link is the way up, not a choice", t.story.chapters["2"]["parent"] == "9228")
 # reading
-t.history.clear(); asked.clear(); t.choice_box.winfo_children()[0].invoke(); pump(.3)
+t.history.clear(); asked.clear(); t.text.see("go_0.first"); t.update(); bx = t.text.bbox("go_0.first + 2c"); t.text.event_generate("<Motion>", x=bx[0] + 2, y=bx[1] + 2); t.text.event_generate("<Button-1>", x=bx[0] + 2, y=bx[1] + 2); pump(.5)
 check("a choice opens the next chapter", t.cid == "2" and "mirrors" in t.text.get("1.0", "end") and not asked)
 check("the way back and up", t.go_previous() and t.cid == "9228" and t.go_up() is False and t.history == [])
 t.open_chapter("2"); check("up goes to the chapter before", t.go_up() and t.cid == "9228")
@@ -104,12 +109,12 @@ check("a long one is not read until scrolled to the end", "9228" not in t.lib.re
 t.text.yview_moveto(1.0); pump(2.0)
 check("scrolled to the end: read", "9228" in t.lib.read_set(t.sid))
 check("progress line", "Read 2 of 4" in t.progress_label.cget("text"), t.progress_label.cget("text"))
-check("the read mark shows on the choice buttons too", t.choice_box.winfo_children()[1].cget("text").startswith("✓ ") or t.choice_box.winfo_children()[0].cget("text").startswith("✓ "), [b.cget("text") for b in t.choice_box.winfo_children()])
+check("the read mark shows on the choice lines too", "✓ " in "".join(t.text.get(*t.text.tag_ranges(f"go_{i}")[:2]) for i in range(len(t.choice_targets))), t.text.get("1.0", "end")[-100:])
 t.toggle_read(); check("mark as unread by hand", "9228" not in t.lib.read_set(t.sid) and t.buttons["read"].cget("text") == "✓ Mark read")
 t.toggle_read(); check("and read again", "9228" in t.lib.read_set(t.sid))
 # next unread / unread only
 check("next unread skips what is read", t.go_next_unread() and t.cid == "2", t.cid)
-t.unread_var.set(True); t.fill_chapters(); check("'unread only' hides read chapters", "3" not in t.tree.get_children() and "9228" not in t.tree.get_children() and "2" in t.tree.get_children(), t.tree.get_children())
+t.unread_var.set(True); t.fill_chapters(); check("'unread only' hides read chapters", "3" not in t.tree_ids and "9228" not in t.tree_ids and "2" in t.tree_ids, t.tree.get_children())
 t.unread_var.set(False); t.filter_var.set("mirror"); t.fill_chapters(); pump(.1); check("the filter searches titles and text", list(t.tree.get_children()) == ["2"], t.tree.get_children())
 t.filter_var.set(""); t.fill_chapters()
 # favourite + bookmark
@@ -144,50 +149,28 @@ t.story_box.set("CYOC story from chapter 9228"); t.story_box.event_generate("<<C
 check("switch stories from the list", t.sid == "cyoc:9228" and t.cid, t.sid)
 answers["text"] = "My story"; check("rename", t.rename_story() and t.story_box.get() == "My story")
 check("open in the browser", t.open_in_browser() and opened_urls[-1].startswith("https://www.cyoc.net/interactives/chapter_"), opened_urls)
-# a game in the web view
-class FakeWeb:
-    made = []
-    def __init__(self, frame, url): self.url, self.state, self.message, self.stopped = url, "shown", "", False; FakeWeb.made.append(self)
-    def poll(self): return True
-    def resize(self): pass
-    def stop(self): self.stopped = True
-ct.CyocTool.web_factory = FakeWeb
-answers["address"] = "https://textadventures.co.uk/games/view/xyz789/the-cave-game"; t.add_story(); pump(.6)
-check("a TextAdventures game is added and played inside the tool", t.story.web and FakeWeb.made and FakeWeb.made[-1].url == "https://textadventures.co.uk/games/play/xyz789/the-cave-game" and t.web_frame.winfo_ismapped() and not t.page.winfo_ismapped(), FakeWeb.made)
-check("the reading buttons are off for a game, 'open in browser' stays", str(t.buttons["next"].cget("state")) == "disabled" and str(t.buttons["web"].cget("state")) == "normal")
-g = FakeWeb.made[-1]; t.story_box.set("My story"); t.story_box.event_generate("<<ComboboxSelected>>"); pump(.4)
-check("leaving the game closes its window and brings the text back", g.stopped and t.page.winfo_ismapped() and not t.web_frame.winfo_ismapped() and not t.story.web)
-# fallback of the real class when there is no web view
-class Frame: 
-    def winfo_id(self): return 1
-    def winfo_width(self): return 100
-    def winfo_height(self): return 100
-opened_here = []
-w = webembed.EmbeddedWeb(Frame(), "https://textadventures.co.uk/games/play/a", available=False, opener=opened_here.append)
-check("without a web view the game opens in the browser and says so", w.state == "browser" and opened_here == ["https://textadventures.co.uk/games/play/a"] and "browser" in w.message and w.poll() is False)
-class Api:
-    def __init__(self): self.calls = []; self.hwnd = 0
-    def find(self, title): self.calls.append(("find", title)); return self.hwnd
-    def attach(self, h, p): self.calls.append(("attach", h, p))
-    def move(self, h, w_, h_): self.calls.append(("move", h, w_, h_))
-    def close(self, h): self.calls.append(("close", h))
-class Proc:
-    def __init__(self): self.dead = False
-    def poll(self): return 0 if self.dead else None
-    def terminate(self): self.dead = True
-clock = [100.0]; api = Api(); procs = []
-w = webembed.EmbeddedWeb(Frame(), "https://textadventures.co.uk/games/play/a", api=api, spawn=lambda cmd, **kw: (procs.append(cmd), Proc())[1], clock=lambda: clock[0], available=True, opener=opened_here.append)
-check("the helper is started with the address, a title to find it by, and our process id", procs and procs[0][-6:-4] == ["--webview", "https://textadventures.co.uk/games/play/a"] and procs[0][-4] == "--title" and procs[0][-3].startswith("ToolboxWeb-") and procs[0][-2] == "--parent", procs)
-check("waiting for its window", w.poll() is True and w.state == "starting")
-api.hwnd = 4242; check("its window is found, moved into the frame and sized", w.poll() is True and w.state == "shown" and ("attach", 4242, 1) in api.calls and ("move", 4242, 100, 100) in api.calls, api.calls)
-w.stop(); check("stopping closes its window", ("close", 4242) in api.calls and w.state == "closed")
-api2 = Api(); clock[0] = 100.0; w2 = webembed.EmbeddedWeb(Frame(), "https://x.example/", api=api2, spawn=lambda cmd, **kw: Proc(), clock=lambda: clock[0], available=True, opener=opened_here.append)
-clock[0] += webembed.FIND_SECONDS + 1; check("a helper that never shows up: browser instead", w2.poll() is False and w2.state == "browser" and opened_here[-1] == "https://x.example/")
-p3 = Proc(); api3 = Api(); w3 = webembed.EmbeddedWeb(Frame(), "https://y.example/", api=api3, spawn=lambda cmd, **kw: p3, clock=lambda: clock[0], available=True, opener=opened_here.append)
-p3.dead = True; check("a helper that quits at once (no WebView2): browser instead", w3.poll() is False and w3.state == "browser" and opened_here[-1] == "https://y.example/")
-def boom(*a, **k): raise OSError("no")
-w4 = webembed.EmbeddedWeb(Frame(), "https://z.example/", api=Api(), spawn=boom, available=True, opener=opened_here.append); check("a helper that can't start: browser instead", w4.state == "browser")
-check("helper arguments", webembed.run_view(["x", "--webview", "ftp://nope"]) == 2)
+# download everything
+PAGES[70] = page("Start", ["a"], [(71, "One"), (72, "Two")]); PAGES[71] = page("One", ["b"], [(73, "Deeper")]); PAGES[72] = page("Two", ["c"], []); PAGES[73] = page("Deeper", ["d"], [])
+answers["address"] = "https://www.cyoc.net/interactives/chapter_70.html"; t.add_story(); pump(2, lambda: t.sid == "cyoc:70" and t.cid == "70")
+t.DL_PAUSE = 0; asked.clear()
+check("the Download all button is there", t.dl_all_btn.winfo_ismapped() and t.dl_all_btn.cget("text") == "Download all")
+check("only the first chapter is saved before", sorted(t.story.chapters) == ["70"], sorted(t.story.chapters))
+t.dl_all_btn.invoke(); check("it says it is stopping-capable while running", t.dl_all_btn.cget("text") == "Stop downloading" or t._dl_stop is None)
+pump(5, lambda: t._dl_stop is None)
+check("Download all gets every chapter, once each", sorted(t.story.chapters) == ["70", "71", "72", "73"] and sorted(asked) == sorted(U % n for n in (71, 72, 73)), (sorted(t.story.chapters), asked))
+check("the tree shows them as downloaded and the button is back", "↧" not in "".join(t.tree.item(c, "text") for c in t.tree_ids) and t.dl_all_btn.cget("text") == "Download all" and "3 chapters downloaded" in t.status.cget("text"), t.status.cget("text"))
+check("it is saved on this computer", set(t.lib.story("cyoc:70").chapters) == {"70", "71", "72", "73"})
+t.dl_all_btn.invoke(); check("with nothing left it says so", "already downloaded" in t.status.cget("text"), t.status.cget("text"))
+PAGES[80] = page("S", ["a"], [(81, "x"), (82, "y"), (83, "z")]); [PAGES.__setitem__(n, page("c%d" % n, ["t"], [])) for n in (81, 82, 83)]
+answers["address"] = "https://www.cyoc.net/interactives/chapter_80.html"; t.add_story(); pump(2, lambda: t.sid == "cyoc:80" and t.cid == "80")
+t.DL_PAUSE = 0.4; t.dl_all_btn.invoke(); pump(.6); t.dl_all_btn.invoke(); pump(3, lambda: t._dl_stop is None)
+check("a second click stops it part way and keeps what came", len(t.story.chapters) < 4 and "stopped" in t.status.cget("text") and "80" in t.lib.story("cyoc:80").chapters, (t.story.chapters.keys(), t.status.cget("text")))
+t.DL_PAUSE = 0
+# old TextAdventures entries are dropped from the library
+import json as _j
+lp = core.DATA_DIR / "cyoc" / "library.json"; es = _j.loads(lp.read_text()); es.append({"id": "textadventures:x", "site": "textadventures", "kind": "web", "start": "x", "url": "u", "title": "Old game"}); lp.write_text(_j.dumps(es))
+check("saved TextAdventures games are no longer listed", "textadventures:x" not in ce.Library(core.DATA_DIR / "cyoc").ids())
+t.open_story("cyoc:9228"); pump(.3)
 # remove
 answers["confirm"] = False; check("remove asks first", t.remove_story() is False and "cyoc:9228" in t.lib.ids())
 answers["confirm"] = True; n = len(t.lib.ids()); check("remove deletes the story, its chapters and progress", t.remove_story() and len(t.lib.ids()) == n - 1 and "cyoc:9228" not in t.lib.ids())

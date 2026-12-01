@@ -5,7 +5,7 @@ bad=[]
 def check(n,c):
     print("ok  " if c else "BAD ", n)
     if not c: bad.append(n)
-rd=lambda n: open("./mcfix/"+n).read()
+rd=lambda n: open("/home/claude/t/mcfix/"+n).read()
 r=e.analyze(rd("c1.txt"))
 check("oom detected on top", r.top and r.top.key=="oom")
 check("facts read", r.facts.get("Minecraft")=="1.20.1" and "Fabric" in r.facts.get("Mod loader",""))

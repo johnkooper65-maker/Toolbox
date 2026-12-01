@@ -1,7 +1,7 @@
 import os, sys, tempfile, threading, http.server, socketserver, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
 os.environ["NO_PROXY"] = "127.0.0.1,localhost"; os.environ["no_proxy"] = "127.0.0.1,localhost"
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog
@@ -45,7 +45,7 @@ tool.add_paths(sorted(pics.iterdir())); pump(.4)
 assert len(tool.items) == 3, len(tool.items)                      # notes.txt ignored
 assert tool.tree.item(tool.items[0]["id"], "values")[:2] == ("one.png", "40 x 30")
 tool.add_paths([pics / "one.png"]); assert len(tool.items) == 3    # no duplicates
-os.system("import -window root ./v14_upscaler_start.png")
+os.system("import -window root /home/claude/t/v14_upscaler_start.png")
 # --- AI mode with no engine: asks, downloads, then runs by itself
 tool.scale_var.set("2x bigger"); tool.fmt_var.set("PNG")
 tool.start(); wait(lambda: not tool.busy and all(i["status"] == "Done" for i in tool.items))
@@ -59,7 +59,7 @@ cfg = load_config()["upscaler"]; assert cfg["scale"] == 2 and cfg["mode"] == "ai
 tool.tree.selection_set(tool.items[0]["id"]); pump(.8)
 assert tool._photos.get(tool.before_img) and tool._photos.get(tool.after_img), "previews missing"
 assert tool.after_cap.cget("text") == "80 x 60" and tool.before_cap.cget("text") == "40 x 30"
-os.system("import -window root ./v14_upscaler_done.png")
+os.system("import -window root /home/claude/t/v14_upscaler_done.png")
 # --- run again: new files get (2) names, JPG output + quality, a second folder
 tool.fmt_var.set("JPG"); tool.quality_var.set(70); tool.update_state()
 out_dir = Path(tempfile.mkdtemp()); tool.save_var.set("folder"); tool.dest_var.set(str(out_dir)); tool.update_state()
@@ -94,8 +94,8 @@ tool.download_engine(); wait(lambda: not tool.busy); assert errors and "download
 # --- leaving the tool mid-job cancels it
 app.show_menu(); pump(.3)
 # --- theme change while the tool is open
-app.open_entry(entry); pump(.4); app.set_look(mode="light"); pump(.3); os.system("import -window root ./v14_upscaler_light.png")
+app.open_entry(entry); pump(.4); app.set_look(mode="light"); pump(.3); os.system("import -window root /home/claude/t/v14_upscaler_light.png")
 app.set_sizes(text=1.4); pump(.4)
 # icon exists
-app.show_menu(); pump(.5); os.system("import -window root ./v14_menu.png")
+app.show_menu(); pump(.5); os.system("import -window root /home/claude/t/v14_menu.png")
 print("UPSCALE UI OK")

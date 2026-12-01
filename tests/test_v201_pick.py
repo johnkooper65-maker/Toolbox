@@ -147,7 +147,7 @@ check("a game that isn't in the profile's list = not played yet, no achievements
 check("the big picture is there", P.art.cget("image") != "" and len(P._photos) == 1)
 check("buttons enabled again", P.open_btn.cget("state") == "normal" and P.again_btn.cget("state") == "normal" and P.pick_btn.cget("state") == "normal")
 check("status tells how many games it picked from", "from 30 games on your wishlist" in P.status.cget("text"), P.status.cget("text"))
-os.system("import -window root ./steam_pick_1.png")
+os.system("import -window root /home/claude/t/steam_pick_1.png")
 calls = dict(fake.calls)
 first = res["winner"]
 P.start()
@@ -170,7 +170,7 @@ check("hours played shown", P.stat["hours"].cget("text") == "42.5 h", P.stat["ho
 check("last played shown with 'ago'", "3 days ago" in P.stat["last"].cget("text"), P.stat["last"].cget("text"))
 check("achievements shown as 14 of 40 (35%)", P.stat["ach"].cget("text") == "14 of 40  (35%)", P.stat["ach"].cget("text"))
 check("progress bar filled to 35%", abs(float(P.ach_bar["value"]) - 35) < 1 and P.ach_bar.winfo_manager() == "pack", P.ach_bar["value"])
-os.system("import -window root ./steam_pick_2.png")
+os.system("import -window root /home/claude/t/steam_pick_2.png")
 fake.ach[500] = (0, 0); P.start(); until(lambda: P.busy is False and not P.reel.spinning, 15); pump(.6)
 # only one game -> the avoid rule still allows it
 check("game without achievements says so, no bar", P.stat["ach"].cget("text") == "This game has no achievements" and P.ach_bar.winfo_manager() == "", P.stat["ach"].cget("text"))
@@ -246,7 +246,7 @@ check("the price isn't shown for a game you own", "€" not in P.sub_label.cget(
 fake.played = {2000: {"hours": 42.0, "last": now - 2 * 86400, "name": "Only Game"}}; fake.ach[2000] = (7, 28)
 P.reload(); until(lambda: P.busy is False and not P.reel.spinning and P.result and P.result["winner"] == 2000, 15); pump(.8)
 check("hours / last played / achievements of a library game", P.stat["hours"].cget("text") == "42 h" and "2 days ago" in P.stat["last"].cget("text") and P.stat["ach"].cget("text") == "7 of 28  (25%)", (P.stat["hours"].cget("text"), P.stat["last"].cget("text"), P.stat["ach"].cget("text")))
-os.system("import -window root ./steam_pick_library.png")
+os.system("import -window root /home/claude/t/steam_pick_library.png")
 fake.played = {2001: {"hours": 0.0, "last": 0, "name": "Never Played"}}; fake.ach[2001] = (0, 12)
 P.reload(); until(lambda: P.busy is False and not P.reel.spinning and P.result and P.result["winner"] == 2001, 15); pump(.8)
 check("a library game with 0 hours: 'Not played yet' and 0 of 12", P.stat["hours"].cget("text") == "Not played yet" and P.stat["ach"].cget("text") == "0 of 12  (0%)", (P.stat["hours"].cget("text"), P.stat["ach"].cget("text")))

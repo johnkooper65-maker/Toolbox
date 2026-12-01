@@ -99,6 +99,7 @@ def to_text(result):
 
 DISCORD_LIMIT, DISCORD_NITRO_LIMIT = 2000, 4000     # characters in one message (longer text becomes message.txt)
 FENCE = "```"
+DISCORD_SLACK = 60                                  # Discord must never turn the paste into message.txt, so stay clearly under its limit
 
 
 def discord_text(result):
@@ -112,11 +113,11 @@ def discord_width(image_size, limit=DISCORD_LIMIT, aspect=CHAR_ASPECT):
     w, h = image_size
     if w < 1 or h < 1:
         raise AsciiError("The picture is empty.")
-    budget = limit - len(FENCE) * 2 - 1                  # the fences and the new lines around the art
+    budget = limit - len(FENCE) * 2 - 1 - DISCORD_SLACK  # the fences and the new lines around the art, and some room to spare
 
     def size(width):                                      # characters a picture this wide takes (never more)
         rows = max(1, int(round(h / w * width * aspect)))
-        return (width + 1) * rows
+        return (width + 2) * rows                         # a line break counts as two: Windows pastes it as CR+LF
 
     if size(MIN_WIDTH) > budget:
         raise AsciiError("That picture is too tall and thin to fit in one Discord message.")

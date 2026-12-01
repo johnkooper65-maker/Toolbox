@@ -34,7 +34,7 @@ check("version 20.2.1", about.VERSION == "31.0")
 box = app.clock_box; c = app.clock_label
 check("hint text is shown under the clock", box.hint.winfo_manager() == "pack" and box.hint.cget("text") == "click me for a stopwatch" and box.hint.winfo_y() > c.winfo_y(), (box.hint.winfo_y(), c.winfo_y()))
 f = box.hint.cget("font"); check("hint is tiny", "7" in str(f) or "{Segoe UI} 7" in str(f), f)
-os.system("import -window root ./v190_header.png")
+os.system("import -window root /home/claude/t/v190_header.png")
 c.event_generate("<ButtonPress-1>"); c.event_generate("<ButtonRelease-1>"); pump(.4)
 sw = app._stopwatch
 check("ONE click on the clock opens the stopwatch", sw.alive() and not sw.watch.running and sw.face.cget("text") == "00:00.00")
@@ -79,7 +79,7 @@ check("glitter stars twinkle on @ewugh", seen > 0, seen)
 check("no glitter on the other names", not owen.find_withtag("star") and not waves[0].find_withtag("star"))
 pal = app.pal
 check("wave text follows the theme colour", all(bff.itemcget(i, "fill") == pal["fg"] for i in bff._ids if i), bff.itemcget([i for i in bff._ids if i][0], "fill"))
-os.system("import -window root ./v190_testers.png")
+os.system("import -window root /home/claude/t/v190_testers.png")
 dlg.destroy(); pump(.2)
 check("no errors after the window is closed", True)
 
@@ -87,7 +87,7 @@ check("no errors after the window is closed", True)
 entry = [t for t in TOOLS if t["name"] == "Audio splitter"][0]
 check("tile is in the menu", entry["icon"] == "audio" and entry["name"] in [app.title_for(e) for e in app.visible_pool()])
 img = menu.render_icon_image(entry, size=256); check("icon renders", img.size[0] > 20)
-img.save("./v190_icon.png")
+img.save("/home/claude/t/v190_icon.png")
 class Handle:
     def __init__(self): self.closed = False; self.written = []
     def write(self, b): self.written.append(b)
@@ -126,7 +126,7 @@ check("level bar moves", t.level["value"] > 10, t.level["value"])
 t.vol.set(50); pump(.1); fb.cb(loud); pump(.3)
 check("volume slider works while running", __import__("numpy").frombuffer(fb.out.written[-1], "int16")[0] == 4000)
 check("choices are saved", load_config()["audiosplit"] == {"source": "Speakers (Realtek)", "dest": "TV (HDMI)", "volume": 80, "buffer": "Balanced"}, load_config().get("audiosplit"))
-os.system("import -window root ./v190_audio.png")
+os.system("import -window root /home/claude/t/v190_audio.png")
 pump(2.4)
 check("status says nothing is playing when it is quiet", "nothing is playing" in t.status.cget("text"), t.status.cget("text"))
 t.toggle(); pump(.2)

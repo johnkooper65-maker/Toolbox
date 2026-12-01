@@ -1175,3 +1175,87 @@ v25.1: DISPLAY REVERT, IN-APP ADMIN, .TBXLOCK OPENER, SILLY POLISH, VIRTUAL CAME
       QUICK SWAP (launcher): _history keeps the tools used before the open one; swap_targets() gives the first three that are
       allowed, install_swap_button packs one icon button each (newest at the edge).
       requirements.txt: + pyvirtualcam (build.bat / make_installer.bat collect it).
+
+v32.0: MOD MANAGER, BROWSER EXTENSION, ALL RPG MAKER VERSIONS, THEME + VOICE FIXES.
+      modmgr_engine.py (network, GameBanana, Thunderstore, Steam + ecosystem detection, Deadlock / CrossWorlds / r2modman installers, modpacks:
+      JSON "toolbox_modpack" + "TBMP1:" codes = zlib + urlsafe base64, validated so only GameBanana ids / Thunderstore names can be named, r2modman
+      profile codes via thunderstore.io legacyprofile, LoversLab search for 18+ with ll_relevant (every distinctive word of the game's name must be in the file), filter_items/categories_of, r2_prepare_launch/steam_launch_url), ll_engine.py (LoversLab sign in on the Invision login form, cookie file without the password, files/download, host-restricted), tools/modmanager.py (three game tabs, LoversLab sign-in window + download/install, Sort/Show/Category bar, the r2modman tab's own-profile mode, each with Installed [first] + Browse mods [card grid; ThumbLoader fetches and caches the pictures in modmanager/thumbs]). Deadlock adds
+      pakNN_dir.vpk + the gameinfo.gi line (backup .toolbox-backup); CrossWorlds into Content/Paks/~mods (paths unverified on a real install).
+      extbridge.py (local 127.0.0.1:47615-47619 server, pairing code valid 5 min, token in header / ?t= / JSON body so every request is a simple one with no CORS preflight, extension-only: Origin chrome-extension/moz-extension, or no Origin with Sec-Fetch-Site none (Chrome) / same-origin (Firefox); Host must be loopback; /ll/cookies hands a browser's LoversLab cookies to ll_engine.LLSession.import_cookies while 18+ is on, request log for the tool's connection log, exclusive port on Windows), extfiles.py (manifest 1.1.0: host permissions without ports because Firefox ignores ports, cookies permission, background.js = service worker in Chrome / event page in Firefox that sends the LoversLab login when Toolbox waits and a LoversLab page has loaded; popup sends plain-text requests with timeouts and clear errors; the extension's
+      files + browser table), tools/browserext.py. rubymarshal.py + lcf.py + rpgm.py: XP/VX/VXA Marshal saves and 2000/2003 .lsd; gameengines.py /
+      rpgm_library.py detect them. secret_pickaxe.py: DONE_KEY, quiet abort, THANKS. audio_engine.PawBackend.inputs/default_input,
+      soundboard_engine.Mixer.mic_silent_seconds, tools/soundboard.refresh_devices closes the streams first. about.py: VERSION 32.0.
+
+v32.1: MOD MANAGER: IMPORT, AUTO-INSTALL OF LOVERSLAB FILES, FINDING EXISTING MODS.
+      modmgr_engine.py: extract() takes an archive, a folder or a loose file (is_archive, nested archives unpacked twice, password -> ModError);
+      import_mod(mgr, paths, name) / import_name() install any mix of files for every manager through mgr.install(). R2Profile.install() puts
+      non-Thunderstore mods in a profile by loader: loose_kind() = bepinex / lovely / other; place_loose_bepinex (place_package rules after
+      unwrapping one wrapper folder), lovely_groups + place_lovely -> <profile>/mods/<mod>/ with .lovelyignore as the off switch (entry "dirs"),
+      place_layout + LOADER_LAYOUT for MelonLoader / Northstar / GDWeave / ReturnOfModding / shimloader (best effort, not tested on real games),
+      DEFAULT_LAYOUT mods/<name>/. set_enabled refuses mods with no .dll/.mm. Deadlock.adopt_existing / CrossWorlds.adopt_existing add the
+      mods found in addons / ~mods to the store (id "found-<name>"). tools/modmanager.py: Import row on ModTab.build_installed
+      (import_mod_files / import_mod_folder / begin_import_mods), ModTab.detect_existing hook run by refresh_installed, R2ModmanTab.ready_import,
+      place_ll installs into the profile. about.py: VERSION 32.1.
+      Info window + updates (v32.1): tools/modmanager.ModInfoWindow (one per mod id, pictures through the tab's ThumbLoader with keys
+      ("info", id(window), ("t"|"b", i)) routed by ModTab._thumb_poll; "b" = fit mode), modmgr_engine.info_extra (creator, text, images, thumb, counts
+      and remote_updated kept in the list entry at install), fetch_mod_info (GameBanana ProfilePage / Thunderstore package, worker thread),
+      compare_versions + check_update (state update/ok/unknown/error/skip; GameBanana without a version compares _tsDateUpdated with
+      remote_updated or the install time; LoversLab reads the file page's version through the session's _text), ModTab.check_updates / update_selected /
+      update_all / begin_update / do_update (GameBanana and LoversLab reinstall through do_install / do_install_ll, Thunderstore through
+      R2ModmanTab.do_update; keeps the on/off state and the old thumb/author/text), toggle_mod / remove_mod shared with the window.
+      Jobs from the tray / extension (v32.1): jobs.report(progress, message) (sets the running job's progress; harmless outside a job), Job.quiet /
+      JobQueue.submit(..., quiet=True) = no queue notification (the caller announces it itself), pagedl.download(..., progress=cb) (yt-dlp hook ->
+      "Downloading N%" then "Processing..."), pagedl.run_as_job(page, kind, on_done, tool=...) = a job "Download MP4: <title>" (tool "Tray download" /
+      "Browser extension", private for the ADULT sites, result_path = the folder) used by launcher.start_page_download and run_ext_downloads.
+      viewer.py (v32.1): log() / log_exception() / install_crash_log() -> <DATA_DIR>/viewer.log (faulthandler, sys/threading excepthook, Tk callback
+      errors); Viewer.tick survives an exception (50 in a row stops playing, keeps the window); VideoStream keeps ffmpeg's stderr (err) and a frame
+      count, takes tolerant=True (-err_detect ignore_err -fflags +discardcorrupt); Viewer.video_stopped_early() retries once from the stop point,
+      then pauses with the "stopmsg" text.
+      Lovely + launch (v32.1): modmgr_engine.SUPPORTED_LOADERS / loader_supported(), place_lovely_package (loader package = the zip with winmm.dll/
+      version.dll/dwmapi.dll -> profile root, any other package -> <profile>/mods/<Owner-Name>/ with one wrapper folder removed, entry dirs + kind
+      "lovely" (+ loader_pkg)), R2Profile.adopt_existing(extra_dirs) (Lovely: <profile>/mods/* and a COPY of %AppData%/<Game>/Mods/*, skips Lovely's
+      own "lovely" folder; BepInEx: BepInEx/plugins entries nobody owns; ids "found-<name>", names removed on purpose go to Store.extra["ignored"]),
+      lovely_prepare_launch (copies the loader next to the game, moves an old version.dll away, returns [] - Lovely 0.10 has NO --mod-dir option;
+      LovelyMissing when there is no loader), lovely_mods_target(names) (%AppData%/<Game>/Mods, made if missing), R2Profile.lovely_sync(target)
+      (copies <profile>/mods/* there, only changed files; manifest .toolbox-managed.json in the target names what the sync put there so only
+      that is ever removed; a same-named folder that differs is left and reported as a conflict; adopt_existing skips synced folders),
+      pick_files / merge_extract(paths, dest, separate) / scaled_progress (several downloads of ONE mod), lovely_default_dirs, steam_exe / start_steam_game (steam.exe -applaunch <id> <quoted options>, steam:// link as
+      fallback) / game_pids (psutil: programs whose exe is inside the game folder) / kill_pids (terminate, then kill, with children).
+      tools/modmanager.ModTab: build_run_buttons, begin_launch, poll_game/polled (waiting -> running -> idle, RUN_WAIT 150 s), cancel_launch (CANCEL_GRACE
+      25 s), kill_game, finish_run, launch_log (modmanager/launch.log); R2ModmanTab.launch_modded (BepInEx or Lovely), get_lovely_then_start,
+      detect_existing (adopt_existing). Store keeps extra keys in toolbox_mods.json.
+      Nested archives (v32.1): modmgr_engine.extract() now unpacks the archives inside an archive whenever everything else in it is_doc_file()
+      (DOC_EXTS: txt/md/pdf/url/html/pictures..., DOC_NAMES without an ending); two archives in one folder each go in a folder named after them; an archive
+      among real files stays. lovely_groups() leaves documents out and looks through wrapper folders (_looks_like_lovely_mod: lua/toml/non-manifest
+      json or a LOVELY_ROOT_DIRS folder directly inside).
+
+V32.1 (later): modmanager ModTab has file_list (multi-select Listbox, shown by set_multi(True) when a mod has >1 files, else the file_box Combobox), 
+chosen_files() -> list of indexes or one index, install() runs one(...) per file when 'each as own mod' is ticked; do_install_ll / GameBananaTab.do_install download 
+pick_files(...) and merge them with merge_downloads (folder/merged); the store entry keeps files_chosen (names) for update_choice(). archive_engine.bundled_unrar() 
+finds vendor/UnRAR.exe (put in the build by --add-data vendor;vendor) and find_tool('unrar') prefers it. viewer.AudioStream: _SOUND_LOCK serialises PortAudio 
+start/stop (an access violation in pyaudiowpatch when two streams opened together), each stream releases the PawBackend it made, and viewer.sound.guard in the 
+data folder (set before opening the sound, cleared after 0.5 s of sound or a clean close) makes the next run play silently after a native crash.
+V32.1 (queue and speed): ll_engine._row_text/_row_file/_links read each download link's file name and size from the li/tr/div row around it
+(FILE_EXT, SIZE_RE); files() adds 'size'; download(url, dest_dir, progress, reuse=True) reuses a finished file of the same name and size, writes to .part,
+reads 1 MB chunks, throttles progress and rejects a body shorter than Content-Length (http.client does not raise on that). modmgr_engine: run_parallel
+(3 workers), parallel_progress, _put/_move_tree, extract(..., consume=True) moves instead of copies (consume only for Toolbox's own temp/cache files, never
+a user's file), _plausible_archive (extension check before opening), place_lovely(..., move), install(..., consume) on every manager, Store has an RLock.
+modmanager.ModTab: install queue = q_jobs / q_active / q_current / q_results / q_mgrs; busy (property) = _busy or q_active; _busy is only the browsing/loading
+task, so browsing works during the queue. install() adds a job (worker = one(...) per file/mod), q_next starts the next job on tool.background, q_done
+records the result and starts the next or shows the summary; clear_queue drops waiting jobs; refuse_busy / begin_launch / launch_modded / import / update
+refuse while q_active. One manager object per profile (q_mgrs) is shared by the queued jobs because a second one would overwrite the store json.
+post_ui(kind, value) routes worker messages to the tab that started the job as (kind, value, tab) 3-tuples. Workers never touch Tk.
+V32.1 (source filter): ModTab.source_changed() (bound to the source Combobox) calls go(1) when source_key() differs from _src_loaded (the source the page on show
+was fetched for; waits while _busy; adult_ui() triggers it when 18+ is switched off while LoversLab was picked). go() reads source_key() on the UI thread and passes it
+to fetch_mixed(page, query, sort, adult, game, source) and got_page(..., source): 'site' = fetch_page only; 'loverslab' = ll_all(game, query, fresh) (page 1 of ll_browse,
+then batches of 3 pages while every page still gave new ll_relevant files, max LL_CRAWL_PAGES = 12; cached 5 min in _ll_cache, page 1 always reads afresh)
+cut into me.PER_PAGE pages; '' = the old mix. A LoversLab error in LoversLab-only mode is shown. apply_filters() still filters the loaded page (category, name sorts).
+V32.1 (mod settings): modmgr_engine: CONFIG_EXTS / is_config_file(), read_config_text / write_config_text (utf-8 with or without BOM, utf-16, latin-1 fallback; line ends kept;
+written through .toolbox-tmp-<name> + os.replace; max CONFIG_MAX = 1 MB, binary refused). CrossWorlds: install() also copies the archive's settings files (flat, next to the paks) and records
+them as entry['configs'] (a name that is already in ~mods and is not this mod's is skipped with entry['note']; on an update the person's file stays and the new default goes to
+config_originals/<key>/<mod id>/ for 'Restore original'); remove(keep_config=True) is used by install, a real remove also deletes configs + originals; config_files(mod_id)
+(entry['configs'] + for a folder mod everything settings-like in its folder, for loose files the ones named like a .pak: _config_of), config_path (only listed files: no path
+tricks), read_config / write_config (keeps the first original) / config_original. modmanager: ConfigWindow (one per mod in ModTab.cfg_wins; keeps the manager it was opened with;
+file Combobox when >1 files; Save / Undo changes / Restore original / Open folder; asks on unsaved changes; problem_of() checks .json / .xml). The Installed tree has a 'cfg'
+column (INST_COLS_CFG shows it after 'name', only when the manager has config_files; values keep state last and update at [2]); gear_row / inst_click / inst_motion; m['_cfg'] is set
+in refresh_installed; 'Settings' button on the list and in ModInfoWindow.

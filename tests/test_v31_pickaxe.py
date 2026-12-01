@@ -116,11 +116,13 @@ check("keys are swallowed while it is locked", not keys, keys)
 # the time runs out: all undone
 sp.LOCK_S = 0.3; S.deadline = time.monotonic() + 0.3
 check("without a hit in time everything is undone", pump(3, lambda: S.mode == "idle"), S.mode)
-check("... the pointer is normal, the button gone, the lock released", str(c.cget("cursor")) == "" and not S.btn and not c.find_withtag(sp.TAG) and not S.locked and root.grab_current() is None and str(g.search_entry.cget("state")) == "normal" and S.state() == "off")
+check("... the pointer is normal, the button gone, the lock released", str(c.cget("cursor")) == "" and not S.btn and not c.find_withtag(sp.TAG) and not S.locked and root.grab_current() is None and str(g.search_entry.cget("state")) == "normal" and S.state() == "button" and S.quiet and not S.btn)
+check("a timeout is not spent: the next launch has the button again, behind the bar", (lambda n: (n.state() == "button" and not n.quiet and n.btn_box is not None and g._sb_hit(*[(n.btn_box[0]+n.btn_box[2])/2, (n.btn_box[1]+n.btn_box[3])/2])))(sp.PickaxeSecret(g)))
+c.delete("pkbtn")
 sp.LOCK_S = 30.0
 c.event_generate("<Control-k>"); pump(.1)
 check("keys work again", keys)
-system.set_setting(sp.KEY, "button"); S.sync(); pump(.2)
+system.set_setting(sp.KEY, "button"); S.quiet = False; S.sync(); pump(.2)
 check("the button can come back (RESET)", bool(S.btn))
 press_button(); pump(.2)
 check("the pickaxe can be dropped again", pump(5, lambda: S.mode == "resting"))
@@ -150,6 +152,9 @@ check("the code rain is a small number of items", len(c.find_withtag(sp.TAG)) < 
 check("the name is written below the desk", any(c.type(i) == "text" and c.itemcget(i, "text") == "Predator" for i in c.find_withtag(sp.TAG)))
 g._on_click(ev); g._drag_start(ev)
 check("clicks are ignored during the scene", opened.__len__() == 0)
+import subprocess
+subprocess.run(["import", "-window", "root", "/tmp/scene.png"])
+check("the thank-you sits under the name inside the window", any(c.type(i) == "text" and c.itemcget(i, "text") == sp.THANKS and c.bbox(i)[3] <= c.winfo_height() for i in c.find_withtag(sp.TAG)))
 nonscene = [i for i in c.find_all() if sp.TAG not in c.gettags(i) and c.itemcget(i, "state") != "hidden"]
 check("only the scene is drawn: the menu underneath is hidden", not nonscene, len(nonscene))
 g.redraw(); pump(.3)
@@ -163,7 +168,7 @@ check("a scene frame is cheap", statistics.median(dts) < 0.02, statistics.median
 pump(.2)
 shot = c.winfo_rootx(), c.winfo_rooty()
 check("the hanging sign drops after the scene", pump(4, lambda: S.mode == "sign"), S.mode)
-check("the red button is spent for the future", system.get_setting(sp.KEY, "") == "off" and not S.btn)
+check("the red button is spent for the future", system.get_setting(sp.KEY, "") == "off" and system.get_setting(sp.DONE_KEY, "") == "1" and not S.btn)
 pump(2.2, lambda: S.sign.get("phase") == "swing")
 check("the sign swings", S.sign.get("phase") == "swing")
 pump(.3)
@@ -192,6 +197,14 @@ def type_code(code):
     root.after(250, go)
 type_code("RESET"); r = ks.ask_password(root, app.apply_theme); pump(.6)
 check("RESET brings the red button back", r is False and S.state() == "button" and bool(S.btn))
+# old clients saved "off" after a timeout too: without the done mark the button comes back; with it, it stays away
+system.set_setting(sp.KEY, "off"); system.set_setting(sp.DONE_KEY, "")
+n = sp.PickaxeSecret(g); c.delete("pkbtn")
+check("an old 'off' without the done mark gives the button back", n.state() == "button")
+system.set_setting(sp.KEY, "off"); system.set_setting(sp.DONE_KEY, "1")
+n = sp.PickaxeSecret(g); c.delete("pkbtn")
+check("an encounter that was seen stays spent", n.state() == "off" and not n.btn)
+system.set_setting(sp.KEY, "button"); system.set_setting(sp.DONE_KEY, ""); S.sync()
 # closing in the middle of the fall does not leave errors
 pump(.2); press_button(); pump(.2)
 root.destroy()

@@ -17,7 +17,7 @@ def pump(sec=.4):
     end = time.time() + sec
     while time.time() < end: root.update(); time.sleep(.02)
 def shot(name):
-    pump(.3); subprocess.run(["import", "-window", "root", f"./{name}.png"])
+    pump(.3); subprocess.run(["import", "-window", "root", f"/home/claude/t/{name}.png"])
 def wheel(widget, delta):
     ev = types.SimpleNamespace(x_root=widget.winfo_rootx() + 5, y_root=widget.winfo_rooty() + 5, delta=delta, num=0)
     # call the registered handler through Tk by emulating: find it via a synthetic event on the widget

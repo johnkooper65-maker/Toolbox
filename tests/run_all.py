@@ -41,6 +41,10 @@ def run_one(path):
 
 
 def main(argv):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")          # (the Windows console is cp1252: a symbol in the summary must not end the run)
+    except (AttributeError, OSError):
+        pass
     strict = "--strict" in argv
     words = [a for a in argv if not a.startswith("--")]
     tests = sorted(p for p in HERE.glob("test*.py") if not words or any(w in p.name for w in words))

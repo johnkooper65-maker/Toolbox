@@ -58,7 +58,7 @@ def click3(wd):
         wd.event_generate("<ButtonPress-1>", x=3, y=3); wd.event_generate("<ButtonRelease-1>", x=3, y=3)
 def shot(name):
     root.update(); time.sleep(.2); root.update()
-    subprocess.run(["import", "-window", "root", f"./{name}.png"])
+    subprocess.run(["import", "-window", "root", f"/home/claude/t/{name}.png"])
 
 assert not hasattr(app, "switch")
 assert app._gear.winfo_ismapped()

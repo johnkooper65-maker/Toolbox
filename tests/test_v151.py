@@ -62,7 +62,7 @@ assert getattr(app, "_admin", None) is None, "locked out should still be silent 
 ks._attempts.update(count=0, locked_until=0)
 drive("30032004"); app.open_admin(); pump(1.5)
 adm = app._admin; assert adm.dlg.winfo_exists() and not testers.winfo_exists(), "testers window should have closed"
-os.system("import -window root ./v151_admin.png")
+os.system("import -window root /home/claude/t/v151_admin.png")
 # Esc/Cancel just closes too
 root.after(300, lambda: find([w for w in find(root, tk.Toplevel) if w.title() == "Admin"][0], tk.Button, "Cancel")[0].invoke()) if False else None
 # ---- 2. publish only Map art; the same PC must keep it even if GitHub hands back the OLD file for a while
@@ -93,7 +93,7 @@ tool.apply_locks(tool._tab_locks); pump(.1)
 # locked tabs look greyed out
 from tkinter import ttk
 st = ttk.Style(); fg = st.lookup("TNotebook.Tab", "foreground", ["disabled"]); print("disabled tab colour:", fg); assert fg
-os.system("import -window root ./v151_tablock.png")
+os.system("import -window root /home/claude/t/v151_tablock.png")
 # ---- 4. unlock everything for real
 adm.clear_all(); adm.publish(); pump(1.5)
 ks._state["started"] = 0; ks.check_async(); pump(1.0); assert app.tab_locks(mc) == {} and nb.tab(fr, "state") == "normal"

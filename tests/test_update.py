@@ -78,7 +78,7 @@ S["code"] = 200; S["tag"] = "v99.0"
 w.check_updates(); pump(1.5); print("check now (new):", w.upd_msg.cget("text")); assert "99.0 is available" in w.upd_msg.cget("text")
 w.close(); pump(.3)
 win = app._update_win; assert win.dlg.winfo_exists()
-import subprocess; subprocess.run(["import", "-window", "root", "./update_offer.png"])
+import subprocess; subprocess.run(["import", "-window", "root", "/home/claude/t/update_offer.png"])
 # Skip this version
 win.skip(); pump(.2); assert update.state()["skip"] == "v99.0" and not win.dlg.winfo_exists()
 # startup (not manual) respects skip; manual doesn't

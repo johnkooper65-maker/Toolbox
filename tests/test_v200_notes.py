@@ -79,7 +79,7 @@ about.VERSION = "19.2"
 import toolbox_app.settings as st; st.VERSION = "19.2"
 sw.render_patch_notes(pn.fetch())
 check("'your version' marks the installed one", "19.2   2 Jan 2026   (your version)" in sw.pn_text.get("1.0", "end"))
-os.system("import -window root ./patchnotes_page.png")
+os.system("import -window root /home/claude/t/patchnotes_page.png")
 # offline: the saved copy is shown with a warning
 sw.pn_text.configure(state="normal"); sw.pn_text.delete("1.0", "end"); sw.pn_text.configure(state="disabled"); sw._pn_releases = []
 mode["v"] = "offline"

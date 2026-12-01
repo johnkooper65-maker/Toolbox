@@ -235,6 +235,7 @@ class PawBackend:
         wasapi = self.p.get_host_api_info_by_type(self.pa.paWASAPI)
         self._wasapi_index = wasapi["index"]
         self._default_out = wasapi.get("defaultOutputDevice")
+        self._default_in = wasapi.get("defaultInputDevice")
         for i in range(self.p.get_device_count()):
             info = self.p.get_device_info_by_index(i)
             if info.get("hostApi") == self._wasapi_index:
@@ -249,13 +250,27 @@ class PawBackend:
         return [self._device(i, False) for i in self._infos
                 if i.get("maxOutputChannels", 0) > 0 and not i.get("isLoopbackDevice")]
 
+    @staticmethod
+    def is_cable(name):
+        n = (name or "").lower()
+        return "cable output" in n or "cable input" in n or "hi-fi cable" in n or "vb-audio" in n
+
     def inputs(self):
-        """Real microphones / line-ins (not the loopback copies of outputs)."""
+        """Real microphones / line-ins (not the loopback copies of outputs, and not the virtual cable: listening to the
+        cable's own output while sending to its input would send nothing). The default microphone comes first."""
         out = []
         for i in self._infos:
-            if i.get("maxInputChannels", 0) > 0 and not i.get("isLoopbackDevice"):
+            if i.get("maxInputChannels", 0) > 0 and not i.get("isLoopbackDevice") and not self.is_cable(i["name"]):
                 out.append(Device(i["index"], i["name"], min(2, i["maxInputChannels"]), i["defaultSampleRate"]))
+        out.sort(key=lambda d: d.index != self._default_in)
         return out
+
+    def default_input(self):
+        ins = self.inputs()
+        for d in ins:
+            if d.index == self._default_in:
+                return d
+        return ins[0] if ins else None
 
     def default_output(self):
         for i in self._infos:

@@ -13,7 +13,7 @@ def pump(s):
     e=time.time()+s
     while time.time()<e: root.update(); time.sleep(.02)
 t=BookReaderTool(root, lambda: None); t.pack(fill="both", expand=True); pump(.3)
-t.open_book("./vfix/long.epub"); pump(3)
+t.open_book("/home/claude/t/vfix/long.epub"); pump(3)
 check("default look follows dark mode", True)
 pal=theme.build_palette("light","Default",None,""); t.apply_theme_extras(pal); pump(.3)
 check("light app -> paper look", t.theme=="paper" and be.DESK is not None)

@@ -45,7 +45,7 @@ assert tkfont.Font(root=root, font=f).actual("size") == 15, tkfont.Font(root=roo
 assert tkfont.nametofont("TkDefaultFont").actual("size") >= 14
 tile = app.grid_widget._rects[0]; print("tile at 200% menu / 150% text:", tile[2]-tile[0], tile[3]-tile[1])
 # a freshly opened tool also gets the text size
-os.system("import -window root ./v133_big.png")
+os.system("import -window root /home/claude/t/v133_big.png")
 # Ctrl+wheel moves the settings slider
 print("before", app.menu_scale)
 for _ in range(3): app.grid_widget.canvas.event_generate("<Control-Button-5>", x=100, y=100); pump(.05); print("  step ->", app.menu_scale)
@@ -56,8 +56,8 @@ assert tkfont.Font(root=root, font=app.version_label.cget("font")).actual("size"
 print("sliders OK")
 # ---- list layout also scales
 app.toggle_layout(); app.set_sizes(menu=1.5, text=1.3); pump(.4)
-r = app.grid_widget._rects[0]; print("list row h:", r[3] - r[1]); os.system("import -window root ./v133_list.png")
-app.set_layout("grid"); app.set_sizes(menu=0.6, text=0.8); pump(.4); os.system("import -window root ./v133_small.png")
+r = app.grid_widget._rects[0]; print("list row h:", r[3] - r[1]); os.system("import -window root /home/claude/t/v133_list.png")
+app.set_layout("grid"); app.set_sizes(menu=0.6, text=0.8); pump(.4); os.system("import -window root /home/claude/t/v133_small.png")
 app.set_sizes(menu=1.0, text=1.0)
 # ---- custom colour scheme
 st.pick_scheme_custom = None
@@ -71,7 +71,7 @@ assert app.scheme == "Custom" and app.scheme_color == "#d946ef"
 cfg = load_config(); assert cfg["scheme"] == "Custom" and cfg["scheme_color"] == "#d946ef"
 pal = app.pal; print("custom palette:", pal["bg"], pal["accent"]); assert pal["accent"] == "#d946ef" and pal["bg"] != "#f3f4f6"
 app.set_look(mode="dark"); print("dark custom bg:", app.pal["bg"]); pump(.2)
-os.system("import -window root ./v133_custom.png")
+os.system("import -window root /home/claude/t/v133_custom.png")
 app.set_look(mode="light", accent="#16a34a"); assert app.pal["accent"] == "#16a34a" and app.pal["bg"] == theme.build_palette("light", "Custom", None, "#d946ef")["bg"]
 # restart keeps everything
 app.set_sizes(menu=1.2, text=1.2)
@@ -93,5 +93,5 @@ def walk(w):
 texts = [(x.text if isinstance(x, about.WaveText) else x.cget("text")) for t in root.winfo_children() if isinstance(t, tk.Toplevel) for x in walk(t) if isinstance(x, about.WaveText) or (x.winfo_class() == "Label" and x.cget("text"))]
 print(texts); assert "and a special thanks to:" in texts and "Owen / @plague12445" in texts and "Current testers:" in texts
 assert texts.index("BFF / @ewugh") < texts.index("Owen / @plague12445") and texts.index("Owen / @plague12445") > texts.index("and a special thanks to:") > texts.index("Kane / @kanethekid")
-os.system("import -window root -crop 500x420+0+0 ./v133_testers.png")
+os.system("import -window root -crop 500x420+0+0 /home/claude/t/v133_testers.png")
 print("V133 UI OK")

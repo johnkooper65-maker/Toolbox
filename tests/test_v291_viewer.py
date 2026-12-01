@@ -8,7 +8,7 @@ bad=[]
 def check(n,c,x=""):
     print(("ok   " if c else "FAIL ")+n+(" "+str(x) if x and not c else ""))
     if not c: bad.append(n)
-SRC="./vfix/"
+SRC="/home/claude/t/vfix/"
 D=tempfile.mkdtemp()+"/"
 for f in ("clip.mp4","song.mp3","p1.png","p2.png","p3.png","anim.gif","a.txt"): shutil.copy(SRC+f,D+f)
 shutil.copy(SRC+"clip.mp4",D+"clip2.mp4")
@@ -174,9 +174,9 @@ with zipfile.ZipFile(D+"x.zip","w") as z: z.writestr("a/b.txt","hi")
 app.open(D+"x.zip"); pump(.8,lambda:getattr(app.view,"tree",None) is not None); check("zip opens in the explorer", type(app.view).__name__=="ArchiveView" and app.view.tree is not None)
 open(D+"blob.bin","wb").write(os.urandom(5000)); app.open(D+"blob.bin"); pump(.5); check("binary opens as hex", type(app.view).__name__=="HexView")
 spawned=[]; V.spawn_tool=lambda t,p: spawned.append((t,p))
-shutil.copy("./dfix/t.doc",D+"r.doc"); app.open(D+"r.doc"); pump(.3)
+shutil.copy("/home/claude/t/dfix/t.doc",D+"r.doc"); app.open(D+"r.doc"); pump(.3)
 check(".doc is handed to the PDF editor", spawned and spawned[-1]==("PDF Editor",D+"r.doc"), spawned)
-shutil.copy("./vfix/pic.epub",D+"b.epub"); app.open(D+"b.epub"); pump(.3)
+shutil.copy("/home/claude/t/vfix/pic.epub",D+"b.epub"); app.open(D+"b.epub"); pump(.3)
 check(".epub is handed to the Book reader", spawned[-1]==("Book reader",D+"b.epub"), spawned)
 app.close()
 print("ALL OK" if not bad else "FAILED %s"%bad); sys.exit(1 if bad else 0)

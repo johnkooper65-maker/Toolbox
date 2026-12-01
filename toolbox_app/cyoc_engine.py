@@ -2,9 +2,7 @@
 (only the chapters that are visited, never the whole story), read in a window of Toolbox, and what was read, starred and
 bookmarked is remembered.
 
-Supported sites: cyoc.net chapters, writing.com interactive stories (a chapter is a page of the story's map) and
-textadventures.co.uk games (those are programs that run in a web page, so they are played in an embedded web view
-instead of being read; see webembed.py).
+Supported site: cyoc.net chapters (the Writing.com archive has its own reader code in tools/writing_archive.py).
 
 Nothing here touches a window or the network by itself: `fetch(url) -> text` is passed in, so the tests drive all of it
 with stored pages."""
@@ -39,7 +37,6 @@ class StoryError(Exception):
 # ================================================================ the sites
 class Site:
     key = name = ""
-    kind = "chapters"                       # "chapters": read here; "web": played in a web view
     hosts = ()
 
     def matches(self, url):
@@ -66,39 +63,7 @@ class CyocSite(Site):
         return f"https://www.cyoc.net/interactives/chapter_{cid}.html" if cid else urldefrag(url)[0]
 
 
-class WritingSite(Site):
-    key, name, hosts = "writing", "Writing.com", ("writing.com",)
-    _rx = re.compile(r"/main/interact/item_id/(\d+)(?:-[^/]*)?(?:/map/([\d-]+))?/?$", re.I)
-
-    def chapter_id(self, url):
-        if not self.matches(url):
-            return None
-        m = self._rx.search(urlparse(url).path)
-        if not m:
-            return None
-        return m.group(1) + ("-" + m.group(2) if m.group(2) else "")
-
-    def canonical(self, url):
-        u = urlparse(urldefrag(url)[0])
-        return f"https://www.writing.com{u.path.rstrip('/')}"
-
-
-class TextAdventuresSite(Site):
-    key, name, hosts, kind = "textadventures", "TextAdventures", ("textadventures.co.uk",), "web"
-    _rx = re.compile(r"^/games/(?:view|play|cover)/([\w-]+)(?:/([\w-]+))?", re.I)
-
-    def chapter_id(self, url):
-        m = self._rx.match(urlparse(url or "").path) if self.matches(url) else None
-        return m.group(1) if m else None
-
-    def canonical(self, url):
-        m = self._rx.match(urlparse(url or "").path)
-        if not m:
-            return urldefrag(url)[0]
-        return "https://textadventures.co.uk/games/play/" + m.group(1) + (("/" + m.group(2)) if m.group(2) else "")
-
-
-SITES = (CyocSite(), WritingSite(), TextAdventuresSite())
+SITES = (CyocSite(),)
 
 
 def site_of(url):
@@ -296,10 +261,6 @@ class Story:
     def start(self):
         return self.entry["start"]
 
-    @property
-    def web(self):
-        return self.entry.get("kind") == "web"
-
     def children(self, cid):
         """Where the choices of a chapter lead, downloaded or not."""
         return [c["to"] for c in self.chapters.get(cid, {}).get("choices", []) if c["to"]]
@@ -379,7 +340,8 @@ class Library:
         self.state_path = self.folder / "progress.json"
         self.entries = _read(self.index_path, [])
         self.state = _read(self.state_path, {})
-        self.entries = [e for e in self.entries if isinstance(e, dict) and e.get("id") and e.get("start")]
+        self.entries = [e for e in self.entries if isinstance(e, dict) and e.get("id") and e.get("start")
+                        and e.get("site") != "textadventures" and e.get("kind") != "web"]   # games are no longer supported
 
     # ---- stories
     def ids(self):
@@ -392,7 +354,7 @@ class Library:
         sid = story_id(site, start_cid)
         e = self.entry(sid)
         if e is None:
-            e = {"id": sid, "site": site.key, "kind": site.kind, "start": start_cid, "url": start_url,
+            e = {"id": sid, "site": site.key, "start": start_cid, "url": start_url,
                  "title": title or f"{site.name} {start_cid}", "added": int(time.time())}
             self.entries.append(e)
         elif title and e.get("title", "").startswith(site.name):
@@ -566,9 +528,6 @@ def fetch_chapter(fetch, site, cid_or_url, story, base_url=None, label=""):
 def site_url(site, cid, base_url=None):
     if site.key == "cyoc":
         return f"https://www.cyoc.net/interactives/chapter_{cid}.html"
-    if site.key == "writing":
-        item, _sep, path = cid.partition("-")
-        return f"https://www.writing.com/main/interact/item_id/{item}" + (f"/map/{path}" if path else "")
     raise StoryError("Unknown site.")
 
 

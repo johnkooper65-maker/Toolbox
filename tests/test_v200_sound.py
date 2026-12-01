@@ -397,7 +397,7 @@ tile_click(t.lib.visible()[0]["id"]); pump(.1)
 check("clicking a sound without a working output says so", "working output" in t.status.cget("text"))
 ui_fake.fail_open = None; t.out_var.set("Speakers"); t.apply_audio(); pump(.3)
 check("fixed again", t.mixer is not None and t.mixer.running)
-os.system("import -window root ./soundboard.png")
+os.system("import -window root /home/claude/t/soundboard.png")
 
 # leaving
 mx = t.mixer; hnd = ui_fake.handles["Speakers"]

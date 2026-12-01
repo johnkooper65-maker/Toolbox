@@ -31,7 +31,7 @@ HELPERS = ("unins", "uninst", "uninstall", "crashhandler", "crashreport", "unity
            "vcredist", "dxsetup", "dxwebsetup", "dotnet", "ndp", "oalinst", "update", "updater", "launcher_helper",
            "notification_helper", "createprocessmonitor", "crs-handler", "ue4prereq", "ueprereq", "python",
            "pythonw", "steamcmd", "easyanticheat", "eac")
-RPGM_SAVE_SUFFIXES = (".rpgsave", ".rmmzsave")
+RPGM_SAVE_SUFFIXES = (".rpgsave", ".rmmzsave", ".rxdata", ".rvdata", ".rvdata2", ".lsd")   # the last four: XP, VX, VX Ace, 2000/2003
 RPGM_NOT_A_SAVE = {"global", "config"}
 RPGM_SAVE_FOLDERS = ("www/save", "save", "Save", "www/Save", "saves", "www/saves")
 RENPY_SAVE_SUFFIX = ".save"
@@ -131,7 +131,12 @@ def _is_godot(folder, exe=None):
 
 def _is_rpgm(folder, exe=None):
     f = Path(folder)
-    if _has(f, "Game.rgss3a", "Game.rgss2a", "Game.rgssad", "www", "Game.ini"):
+    if _has(f, "Game.rgss3a", "Game.rgss2a", "Game.rgssad", "www", "Game.ini", "RPG_RT.exe", "RPG_RT.ldb", "RPG_RT.lmt",
+            "RPG_RT.ini"):
+        return True
+    if _files_of(f, (".rgssad", ".rgss2a", ".rgss3a")):           # an archive with another name than Game
+        return True
+    if _files_of(f, (".ldb",)) and _files_of(f, (".lmt",)):         # RPG Maker 2000/2003 whose program was renamed
         return True
     return (_has(f, "js") and _has(f, "data")) or (_has(f, "package.json") and _has(f, "data", "js"))
 
@@ -175,9 +180,10 @@ def pick_program(folder, engine):
     if not exes:
         return None
     if engine == RPGM:
-        pick = next((p for p in exes if p.stem.lower() == "game"), None)
-        if pick:
-            return pick
+        for stem in ("game", "rpg_rt"):                      # XP / VX / VX Ace start Game.exe, 2000 / 2003 start RPG_RT.exe
+            pick = next((p for p in exes if p.stem.lower() == stem), None)
+            if pick:
+                return pick
     if engine == UNITY:
         pick = next((p for p in exes if (folder / (p.stem + "_Data")).is_dir()), None)
         if pick:
@@ -267,7 +273,11 @@ def _existing(base, rels):
 
 
 def rpgm_save_dirs(exe):
-    return _existing(Path(exe).parent, RPGM_SAVE_FOLDERS)
+    dirs = _existing(Path(exe).parent, RPGM_SAVE_FOLDERS)
+    root = Path(exe).parent                             # XP, VX, VX Ace, 2000 and 2003 keep their saves next to the game
+    if root.is_dir() and root not in dirs:
+        dirs.append(root)
+    return dirs
 
 
 def _renpy_save_directory_name(root):
@@ -334,7 +344,10 @@ def _is_wolf_save(p):
 
 
 def _is_rpgm_save(p):
-    return p.suffix.lower() in RPGM_SAVE_SUFFIXES and p.stem.lower() not in RPGM_NOT_A_SAVE
+    ext = p.suffix.lower()
+    if ext in (".rxdata", ".rvdata", ".rvdata2"):      # the game's own data files have these endings too: saves are 'Save1...'
+        return p.stem.lower().startswith("save")
+    return ext in RPGM_SAVE_SUFFIXES and p.stem.lower() not in RPGM_NOT_A_SAVE
 
 
 def save_dirs(exe, engine=None, extra=()):

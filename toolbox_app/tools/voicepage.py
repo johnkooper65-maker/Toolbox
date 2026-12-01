@@ -598,6 +598,18 @@ class VoicePage(tk.Frame):
             self.cable_msg.config(text=text, fg=fg)
 
     # ------------------------------------------------------------------ the level meter
+    def mic_warning(self, silent_seconds):
+        """The microphone is open but only silence comes in: say so (it is the most common reason Discord hears nothing)."""
+        bad = silent_seconds > 5
+        if bad:
+            self.live.config(text="Toolbox hears nothing from the microphone. Check that the right one is picked under \"Mix in my "
+                                  "microphone\", that it isn't muted, and that Windows lets apps use it (Settings > Privacy > Microphone).",
+                             fg=BAD)
+        if bad != getattr(self, "_mic_bad", False):
+            self._mic_bad = bad
+            if not bad:
+                self.refresh_live()
+
     def tick(self, mixer_chain_active):
         c = self.meter
         pal = getattr(self.tool, "pal", None)

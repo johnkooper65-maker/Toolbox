@@ -56,11 +56,11 @@ c._now = lambda: time.struct_time((2026, 1, 1, 11, 11, 11, 3, 1, 0)); c._shown =
 c._now = lambda: time.struct_time((2026, 1, 1, 20, 8, 5, 3, 1, 0)); c._shown = None; c._update_text(); pump(.1); wb = c.winfo_reqwidth()
 check("the clock doesn't change width while the digits change", w1 == wa == wb, (w1, wa, wb))
 check("the click area is only slightly wider than the clock text", c.winfo_reqwidth() < 160)
-os.system("import -window root -crop 1000x110+0+0 ./v192_header.png")
+os.system("import -window root -crop 1000x110+0+0 /home/claude/t/v192_header.png")
 click(box.hint); pump(.3); app._stopwatch.close(); pump(.1)       # second open -> hint gone
 pump(.2); w2 = box.winfo_width()
 check("once the hint is gone the click area is just the clock", not box.hint.winfo_manager() and w2 < bw and w2 <= c.winfo_reqwidth() + 4, (w2, bw))
-os.system("import -window root -crop 1000x110+0+0 ./v192_header2.png")
+os.system("import -window root -crop 1000x110+0+0 /home/claude/t/v192_header2.png")
 
 # ------------------------------------------------------------ SoundCloud
 e = [t for t in TOOLS if t["name"] == "YT to MP3/4"][0]

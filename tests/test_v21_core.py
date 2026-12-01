@@ -11,7 +11,7 @@ from toolbox_app import rpgm, rainbow, clock, about
 check("version 21.1", about.VERSION == "31.0")
 
 # ---- LZString against the real JS library
-ref = Path("./lzref/samples.json")
+ref = Path("/home/claude/t/lzref/samples.json")
 for e in json.loads(ref.read_text()):
     s, c = e["s"], e["c"]
     check("lz compress matches JS: " + repr(s[:12]), rpgm.lz_compress_to_base64(s) == c)
@@ -52,7 +52,7 @@ blob = base64.b64decode(mz.read_text())
 check("MZ is zlib", json.loads(zlib.decompress(blob))["party"]["_gold"] == 1234)
 
 # JS can read what we wrote for MV
-js = f"""const LZ=require('./lzref/node_modules/lz-string');
+js = f"""const LZ=require('/home/claude/t/lzref/node_modules/lz-string');
 const t=require('fs').readFileSync({json.dumps(str(mv))},'utf8');
 const o=JSON.parse(LZ.decompressFromBase64(t)); console.log(o.party._items["9"], o.actors._data["@a"][1]._name);"""
 out = subprocess.run(["/opt/node22/bin/node", "-e", js], capture_output=True, text=True)

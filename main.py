@@ -28,11 +28,6 @@ if "--workflow" in sys.argv:
     if workflow_cli.workflow_arg(sys.argv):
         sys.exit(workflow_cli.main(sys.argv))
 
-if "--webview" in sys.argv:
-    # a page shown in its own window, which the story reader then moves into its frame (see toolbox_app/webembed.py)
-    from toolbox_app import webembed
-    sys.exit(webembed.run_view(sys.argv))
-
 if "--tool" in sys.argv:
     # right-click > Toolbox > <tool> on many files: Explorer starts one Toolbox per file, the first one gathers the rest
     from toolbox_app import toolfiles

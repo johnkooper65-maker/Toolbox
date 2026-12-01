@@ -34,7 +34,7 @@ assert tab.load_picture(str(pic)); until(lambda: tab.art is not None)
 print("layout suggested:", tab.w_var.get(), "x", tab.h_var.get(), "|", tab.info.cget("text").replace("\n", " | "))
 assert (tab.w_var.get(), tab.h_var.get()) == ("2", "1") and tab.art.width == 256 and tab.art.height == 128
 assert str(tab.save_btn.cget("state")) == "normal"
-os.system("import -window root ./v133_mapart_flat.png")
+os.system("import -window root /home/claude/t/v133_mapart_flat.png")
 # staircase + options
 tab.stair_var.set(True); tab.changed(); gen_before = tab.art
 until(lambda: tab.art is not gen_before); assert tab.art.staircase and tab.art.max_height() <= 128
@@ -47,7 +47,7 @@ assert len(tab.ids) == 60
 tab.ids = [1, 3, 29]; tab.preset_var.set("Custom"); tab.changed(now=True); b = tab.art; until(lambda: tab.art is not b)
 assert {tab.art.palette[i][0] for i in set(tab.art.indices)} <= {1, 3, 29}; print("custom colours OK")
 tab.ids = list(__import__("toolbox_app.mapart", fromlist=["x"]).PRESETS["Survival-friendly (no rare / Nether blocks)"]); tab.stair_var.set(True); tab.changed(now=True); b = tab.art; until(lambda: tab.art is not b)
-os.system("import -window root ./v133_mapart_stair.png")
+os.system("import -window root /home/claude/t/v133_mapart_stair.png")
 # a stale answer is dropped: bump sizes quickly
 tab.w_var.set("3"); tab.w_var.set("2"); tab.changed(now=True); until(lambda: tab.art.width == 256 and "Converting" not in tab.status.cget("text"))
 # save build (mock the file dialog)
@@ -64,7 +64,7 @@ assert (d / "out2_map_2x1.schem").exists() and "Saved 2 files" in tab.status.cge
 filedialog.asksaveasfilename = lambda **k: str(d / "p.png"); tab.save_png(); assert Image.open(d / "p.png").size == (256, 128)
 tab.show_materials(); pump(.4)
 wins = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w.title() == "Materials"]; assert wins
-os.system("import -window root ./v133_materials.png"); wins[0].destroy()
+os.system("import -window root /home/claude/t/v133_materials.png"); wins[0].destroy()
 # bad file
 assert not tab.load_picture(str(d / "nope.png")) and "Couldn't open" in tab.status.cget("text")
 # colour dialog opens and returns a choice
@@ -85,6 +85,6 @@ def open_real():
     tk.Toplevel.wait_window = lambda self, *a: dlg_holder.setdefault("w", self)
     try: orig(root, {1, 2}, app.apply_theme)
     finally: tk.Toplevel.wait_window = orig_wait
-open_real(); pump(.4); os.system("import -window root ./v133_colours.png"); dlg_holder["w"].destroy()
+open_real(); pump(.4); os.system("import -window root /home/claude/t/v133_colours.png"); dlg_holder["w"].destroy()
 # leaving the tool is clean
 tool.go_back(); pump(.3); print("MAPART UI OK")

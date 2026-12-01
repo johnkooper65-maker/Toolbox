@@ -59,9 +59,6 @@ if errorlevel 1 (
   %PY% installer\build_helper.py mark "%ST%\icon.stamp" toolbox_app\appicon.py installer\make_icon.py
 )
 
-rem --- the embedded web view (textadventures games in the story reader) is optional: used only when pywebview is installed
-set "WEBVIEW="
-%PY% -c "import webview" 2>nul && set "WEBVIEW=--collect-all webview --collect-all clr_loader --collect-all pythonnet --hidden-import webview.platforms.edgechromium --hidden-import webview.platforms.winforms"
 
 set "APPIN=main.py toolbox_app requirements.txt installer\build_helper.py"
 if defined CLEAN del "%ST%\app.stamp" 2>nul
@@ -72,7 +69,7 @@ if not errorlevel 1 (
 )
 del "%ST%\app.stamp" 2>nul
 echo [1/4] Building the program (this takes a few minutes)...
-%PY% -m PyInstaller --noconfirm %CLEAN% --onedir --windowed --name Toolbox --icon "%ICO%" --add-data "%ICO%;." --specpath "%ST%" --workpath "%ST%\work_app" --distpath "%CD%\dist" --collect-all yt_dlp --collect-all yt_dlp_ejs --add-binary "%DENO%;." --collect-all imageio_ffmpeg --collect-all pymupdf --collect-all pdf2docx --collect-all py7zr --collect-all rarfile --collect-all Cryptodome --collect-all pyppmd --collect-all pybcj --collect-all inflate64 --collect-all multivolumefile --collect-all brotli --collect-all texttable --collect-all backports.zstd --collect-all mammoth --collect-all docx --collect-all openpyxl --collect-all markdown --collect-all pillow_heif --collect-all mcstatus --collect-submodules dns --collect-submodules pynput --collect-submodules pystray --collect-submodules cryptography --collect-submodules paramiko --collect-all nacl --collect-all bcrypt --collect-all oxipng --collect-all mozjpeg_lossless_optimization --collect-all curl_cffi --collect-submodules cffi --hidden-import _cffi_backend --hidden-import speedtest --hidden-import hid --hidden-import psutil --collect-all zxingcpp --collect-all tkinterdnd2 --collect-all pyvirtualcam --collect-submodules win32com --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32clipboard --hidden-import winerror --hidden-import win32com.shell.shell %WEBVIEW% main.py
+%PY% -m PyInstaller --noconfirm %CLEAN% --onedir --windowed --name Toolbox --icon "%ICO%" --add-data "%ICO%;." --specpath "%ST%" --workpath "%ST%\work_app" --distpath "%CD%\dist" --collect-all yt_dlp --collect-all yt_dlp_ejs --add-binary "%DENO%;." --add-data "%CD%\vendor;vendor" --collect-all imageio_ffmpeg --collect-all pymupdf --collect-all pdf2docx --collect-all py7zr --collect-all rarfile --collect-all Cryptodome --collect-all pyppmd --collect-all pybcj --collect-all inflate64 --collect-all multivolumefile --collect-all brotli --collect-all texttable --collect-all backports.zstd --collect-all mammoth --collect-all docx --collect-all openpyxl --collect-all markdown --collect-all pillow_heif --collect-all pyaudiowpatch --collect-all mcstatus --collect-submodules dns --collect-submodules pynput --collect-submodules pystray --collect-submodules cryptography --collect-submodules paramiko --collect-all nacl --collect-all bcrypt --collect-all oxipng --collect-all mozjpeg_lossless_optimization --collect-all curl_cffi --collect-submodules cffi --hidden-import _cffi_backend --hidden-import speedtest --hidden-import hid --hidden-import psutil --collect-all zxingcpp --collect-all tkinterdnd2 --collect-all pyvirtualcam --collect-submodules win32com --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32clipboard --hidden-import winerror --hidden-import win32com.shell.shell main.py
 if errorlevel 1 goto buildfail
 %PY% installer\build_helper.py mark "%ST%\app.stamp" %APPIN%
 

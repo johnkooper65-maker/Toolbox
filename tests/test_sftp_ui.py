@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -41,7 +41,7 @@ class Ev: pass
 def dbl(pane, iid):
     pane.tree.update(); bbox = pane.tree.bbox(iid); ev = Ev(); ev.x, ev.y = bbox[0] + 5, bbox[1] + 5; pane.on_double(ev)
 dbl(tool.remote, "0"); wait(lambda: tool.remote.path == "/docs"); assert [e.name for e in tool.remote.entries] == ["a.txt"]
-os.system("import -window root ./v15_sftp.png")
+os.system("import -window root /home/claude/t/v15_sftp.png")
 dbl(tool.remote, "..") if False else tool.remote.go_up(); wait(lambda: tool.remote.path == "/")
 # --- download a file by selecting + button
 dl = Path(tempfile.mkdtemp()); tool.local.go(str(dl)); pump(.2); assert tool.local.path == str(dl)
@@ -96,8 +96,8 @@ data = se.load_known(); data[f"[127.0.0.1]:{srv2.port}"] = next(iter(data.values
 tool.port_var.set(str(srv2.port)); tool.pw_var.set("pw"); asked.clear(); tool.connect(); wait(lambda: not tool.connecting)
 assert asked and "different identity" in asked[-1][1] and f"[127.0.0.1]:{srv2.port}" not in se.load_known()
 # --- theme switch + leaving mid-connection
-app.set_look(mode="light"); pump(.3); os.system("import -window root ./v15_sftp_light.png")
+app.set_look(mode="light"); pump(.3); os.system("import -window root /home/claude/t/v15_sftp_light.png")
 app.show_menu(); pump(.4)
 app.open_entry(entry); pump(.4); assert tool is not app.tool and app.tool.site_var.get() == f"joey@127.0.0.1:{P}"
-app.show_menu(); pump(.5); os.system("import -window root ./v15_menu.png")
+app.show_menu(); pump(.5); os.system("import -window root /home/claude/t/v15_menu.png")
 print("SFTP UI OK")

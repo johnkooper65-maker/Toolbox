@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, simpledialog, filedialog
@@ -56,11 +56,11 @@ app.open_entry(entry); pump(.6); tool = app.tool
 check("tool opened", type(tool).__name__ == "PdfEditorTool")
 check("buttons disabled at start", str(tool.saveas_btn.cget("state")) == "disabled" and str(tool.undo_btn.cget("state")) == "disabled")
 check("placeholder", len(tool.canvas.find_withtag("ph")) > 0)
-pump(.3); os.system("import -window root ./v16_empty.png")
+pump(.3); os.system("import -window root /home/claude/t/v16_empty.png")
 
 
 import shutil
-shutil.copy("./dfix/t.doc", T / "report.doc"); shutil.copy("./dfix/t.docx", T / "memo.docx")
+shutil.copy("/home/claude/t/dfix/t.doc", T / "report.doc"); shutil.copy("/home/claude/t/dfix/t.docx", T / "memo.docx")
 seen = {}
 def sv(*a, **k):
     seen.update(k); return state["save"]

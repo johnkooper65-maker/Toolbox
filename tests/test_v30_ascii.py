@@ -36,3 +36,14 @@ t.copy_text(); clip2 = root.clipboard_get(); assert 2000 < len(clip2) <= 4000, l
 t.discord_var.set(False); t._changed(); t.copy_text()
 assert not root.clipboard_get().startswith("```")
 print("ok"); root.destroy()
+# Nitro alone (without ticking "Fit one Discord message" first) turns the fitting on
+root = tk.Tk(); root.geometry("1000x800")
+t = A.AsciiArtTool(root, lambda: None); t.pack(fill="both", expand=True); root.update()
+t.set_image(Image.effect_noise((800, 600), 90).convert("RGB"), "x")
+assert not t.discord_var.get()
+t.nitro_var.set(True); t.nitro_var.get(); t._nitro_changed()
+for _ in range(100): root.update(); time.sleep(0.01)
+assert t.discord_var.get() and str(t.width_scale.cget("state")) == "disabled"
+t.copy_text(); c = root.clipboard_get(); assert 2000 < len(c) <= 4000, len(c)
+assert "4,000" in t.discord_note.cget("text"), t.discord_note.cget("text")
+print("nitro alone ok"); root.destroy()

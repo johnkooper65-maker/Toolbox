@@ -37,8 +37,10 @@ class RpgmLauncherTab(tk.Frame):
         self.sort_mode = cfg.get("sort") if cfg.get("sort") in modes else "alpha"
         self.engine_filter = cfg.get("engine") if cfg.get("engine") in ge.ORDER else None     # None = every engine
         self.on_games_changed = None                 # the save editor's game list follows this
+        self._refreshing = False
         self._build()
         self.refresh_games()
+        self.after(400, lambda: self.winfo_exists() and self.refresh_folders(quiet=True))     # looked at every time the tool opens
 
     # ---------- layout ----------
     def _build(self):
@@ -47,6 +49,8 @@ class RpgmLauncherTab(tk.Frame):
         tk.Button(top, text="+ Add game (.exe)", font=("Segoe UI", 10, "bold"), padx=10, command=self.add_game).pack(side="left")
         tk.Button(top, text="+ Add folder of games", font=("Segoe UI", 10), padx=8, command=self.add_folder).pack(
             side="left", padx=(6, 0))
+        self.refresh_btn = tk.Button(top, text="\u21bb Refresh folders", font=("Segoe UI", 10), padx=8, command=self.refresh_folders)
+        self.refresh_btn.pack(side="left", padx=(6, 0))
         self.count_label = tk.Label(top, text="", font=("Segoe UI", 9), fg="#666666")
         self.count_label.pack(side="left", padx=12)
         find = tk.Frame(self)
@@ -211,6 +215,30 @@ class RpgmLauncherTab(tk.Frame):
         self.count_label.configure(text=f"{total} game{'s' if total != 1 else ''}" if total else "")
         if self.on_games_changed:
             self.on_games_changed()
+
+    def refresh_folders(self, quiet=False):
+        """Looks in every added folder again: new games appear, games whose file is gone disappear. Runs while the
+        window stays usable; `quiet` (the automatic one when the tool opens) says nothing unless something changed."""
+        if self._refreshing or not self.library.folders():
+            return False
+        self._refreshing = True
+        self.refresh_btn.configure(text="\u21bb Refreshing...", state="disabled")
+
+        def done(plan, err):
+            self._refreshing = False
+            if not self.winfo_exists():
+                return
+            self.refresh_btn.configure(text="\u21bb Refresh folders", state="normal")
+            if err is not None or plan is None:
+                return
+            added, removed = self.library.apply_folder_scan(plan)
+            if added or removed:
+                self.refresh_games()
+            if not quiet:
+                messagebox.showinfo("Game launcher", f"{added} new game{'s' if added != 1 else ''} found, "
+                                                     f"{removed} removed (their files are gone).", parent=self)
+        self.owner.background(self.library.folder_scan_plan, done)
+        return True
 
     # ---------- adding ----------
     def add_game(self, path=None):

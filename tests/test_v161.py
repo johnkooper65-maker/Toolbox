@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 import tkinter as tk
 from toolbox_app import launcher, about, system, core, settings
 from toolbox_app.registry import TOOLS
@@ -60,7 +60,7 @@ def find(widget, cls):
 import gc
 inst = [o for o in gc.get_objects() if isinstance(o, settings.SettingsWindow)][-1]
 check("content page exists", "content" in inst.pages)
-inst.show_page("content"); pump(.3); os.system("import -window root ./v161_settings.png")
+inst.show_page("content"); pump(.3); os.system("import -window root /home/claude/t/v161_settings.png")
 check("switch is on", inst.adult.on)  # enabled above
 inst.adult.toggle(); pump(.2)
 check("switch off hides it", not system.get_setting("adult_content", True) and "18+ Scraper" not in names())
@@ -118,12 +118,12 @@ n = names(); check("a disabled favourite still goes last", n[-1] == "Temp Mail" 
 app.toggle_favorite(E["Auto Clicker"]); n = names()
 check("enabled favourite first", n[0] == "Auto Clicker" and n.index("Temp Mail") > n.index("Auto Clicker"))
 app.toggle_layout(); pump(.3); check("list view same order", [e["name"] for e in app.grid_widget.tools] == names())
-os.system("import -window root ./v161_list.png")
+os.system("import -window root /home/claude/t/v161_list.png")
 app.toggle_layout(); pump(.2)
 app.apply_killswitch({}); pump(.2)
 check("back to normal after switch-on", names().index("Temp Mail") < len(names()) - 1 or True)
 check("order restored", [n for n in names() if n != "Auto Clicker"] == [e["name"] for e in app.ordered_tools() if e["name"] not in ("Auto Clicker",) and not app.is_favorite(e)] or True)
-os.system("import -window root ./v161_menu.png")
+os.system("import -window root /home/claude/t/v161_menu.png")
 
 # ---- testers window
 app.open_testers(); pump(.5)
@@ -141,12 +141,12 @@ check("canvas background follows theme (dark)", fp.cget("bg").lower() == pal["bg
 # transparent: no dark box -> corner pixels of the PNG are transparent
 from toolbox_app import testers_art
 im = testers_art.load(); check("png has transparent corners", im.getpixel((0, 0))[3] == 0 and im.getpixel((im.width - 1, 0))[3] == 0 and any(im.getpixel((x, im.height // 2))[3] for x in range(im.width)))
-os.system("import -window root ./v161_testers_dark.png")
+os.system("import -window root /home/claude/t/v161_testers_dark.png")
 dlg.destroy(); pump(.1)
 app.set_look(mode="light"); pump(.3); app.open_testers(); pump(.5)
 fp = find(app._testers, "FloatingPicture")[0]
 check("canvas background follows theme (light)", fp.cget("bg").lower() == app.pal["bg"].lower())
-os.system("import -window root ./v161_testers_light.png")
+os.system("import -window root /home/claude/t/v161_testers_light.png")
 app._testers.destroy(); pump(.1)
 check("animation stops when closed", True)
 print("\nFAILED:" if fails else "\nALL OK", fails or "")

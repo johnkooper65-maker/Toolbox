@@ -1,6 +1,6 @@
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog
@@ -78,7 +78,7 @@ assert "Done:" in ct.status.cget("text") and "saved" in ct.status.cget("text"), 
 rows = [ct.tree.item(i["id"], "values") for i in ct.items]; print(rows)
 assert all("smaller" in r[3] for r in rows) and float(ct.progress["value"]) == 100
 assert load_config()["compress"]["where"] == "suffix"
-os.system("import -window root ./v15_compress.png")
+os.system("import -window root /home/claude/t/v15_compress.png")
 # folder output + replace
 out = Path(tempfile.mkdtemp()); ct.where_var.set("folder"); ct.dest_var.set(str(out)); ct.update_state()
 assert str(ct.dest_entry.cget("state")) == "normal"
@@ -91,7 +91,7 @@ assert ct.where_var.get() == "suffix" and str(ct.where_radios[1][1].cget("state"
 ct.clear_files(); ct.add_paths([pdir / "readme.txt", pdir / "one.png"]); assert len(ct.items) == 2
 ct.start(); wait(lambda: not ct.busy)
 zips = list(pdir.glob("*.zip")); assert len(zips) == 1, list(pdir.iterdir()); assert "checked against the originals" in ct.status.cget("text")
-os.system("import -window root ./v15_compress_zip.png")
+os.system("import -window root /home/claude/t/v15_compress_zip.png")
 # cancel
 big = Path(tempfile.mkdtemp()); [ (big / f"f{i}.bin").write_bytes(os.urandom(2_000_000)) for i in range(6) ]
 ct.clear_files(); ct.add_paths([big]); ct.arc_var.set(ct.arc_box.cget("values")[1])
@@ -100,6 +100,6 @@ assert not list(big.glob("*.tar.xz*")) or ct.status.cget("text") in ("Cancelled.
 # no files -> friendly note, no crash
 ct.clear_files(); ct.start()
 # theme + back
-app.set_look(mode="light"); pump(.3); os.system("import -window root ./v15_compress_light.png")
+app.set_look(mode="light"); pump(.3); os.system("import -window root /home/claude/t/v15_compress_light.png")
 app.show_menu(); pump(.3)
 print("V15 UI OK")

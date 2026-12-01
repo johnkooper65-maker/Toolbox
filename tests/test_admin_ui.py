@@ -65,7 +65,7 @@ adm.token_var.set("TOK"); adm.publish(); settle(); print("status:", adm.status.c
 print("server file:", json.loads(STORE["content"])["disabled"])
 assert json.loads(STORE["content"])["disabled"] == {ids[0]: "Back soon", ids[1]: ""}
 assert app.is_disabled(TOOLS[0]) and app.is_disabled(TOOLS[1])
-os.system("import -window root -crop 820x640+0+0 ./admin_menu.png")
+os.system("import -window root -crop 820x640+0+0 /home/claude/t/admin_menu.png")
 # 3. switch everything back on
 adm.clear_all(); adm.publish(); settle(); assert json.loads(STORE["content"])["disabled"] == {} and not app.killed
 adm.reload(); pump(.8); print("status:", adm.status.cget("text"))

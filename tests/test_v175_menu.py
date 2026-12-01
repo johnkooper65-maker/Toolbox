@@ -1,7 +1,7 @@
 import os, sys, tempfile, time, json, wave, io, types
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
 os.environ["TOOLBOX_NO_KEYS_WINDOW"] = "1"
-sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, ".")
+sys.path.insert(0, "/home/claude/stage/toolbox"); sys.path.insert(0, "/home/claude/t")
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog
@@ -53,7 +53,7 @@ tw.copy_code(); check("copy puts the code on the clipboard", "HelloTool" in tw.d
 tw.save_code(); check("save writes the file", "class HelloTool" in Path(state["save"]).read_text())
 for _ in range(4): tw.go(1)
 check("last page: Next disabled", tw.next_btn.cget("state") == "disabled" and tw.index == len(tutorial.PAGES) - 1)
-os.system("import -window root ./v175_tutorial.png")
+os.system("import -window root /home/claude/t/v175_tutorial.png")
 [tw.go(-1) for _ in range(6)]; check("back to the first page", tw.index == 0 and not tw.code_frame.winfo_ismapped())
 tw.dlg.destroy(); pump(.1)
 # the examples really work
@@ -84,7 +84,7 @@ credit = [l for l in labels if l.cget("text") == "Teto art credit: BobArt"]
 check("testers: Teto art credit text", len(credit) == 1)
 close_btn = [b for b in app._testers.winfo_children()[0].winfo_children() if isinstance(b, tk.Button)][0]
 check("credit sits at the bottom right", credit and credit[0].winfo_rooty() > close_btn.winfo_rooty() and credit[0].cget("anchor") == "e")
-os.system("import -window root ./v175_testers.png")
+os.system("import -window root /home/claude/t/v175_testers.png")
 app._testers.destroy(); pump(.1)
 
 # ------------------------------------------------ search
@@ -220,7 +220,7 @@ pump(.6)
 b2 = g.canvas.bbox(g._items[oi][1]); cardf = g.canvas.coords(g._items[oi][0])
 check("custom picture stays centred in its tile after the glide", abs((b2[0] + b2[2]) / 2 - (cardf[0] + 66)) < 3 and b2[1] > cardf[1], (b2, cardf))
 app.toggle_favorite(other); pump(.7)
-os.system("import -window root ./v175_menu.png")
+os.system("import -window root /home/claude/t/v175_menu.png")
 
 # ------------------------------------------------ context menu
 app.context_menu(by_name["Paint"], 10, 10); m = popups[-1]
@@ -293,7 +293,7 @@ check("menu marks it as running", app.is_open(paint))
 app.refresh_grid(); pump(.3)
 ovals = [i for i in app.grid_widget.canvas.find_all() if app.grid_widget.canvas.type(i) == "oval"]
 check("a green dot on its tile", any(app.grid_widget.canvas.itemcget(i, "fill") == "#34c759" for i in ovals))
-pump(.2); os.system("import -window root ./v175_dot.png")
+pump(.2); os.system("import -window root /home/claude/t/v175_dot.png")
 # its keys must not act on the menu while hidden
 root.event_generate("<Control-z>"); pump(.1)
 check("hidden tool ignores shortcuts", t2.doc.can_undo())
@@ -340,7 +340,7 @@ st.intro_anim.toggle(); st.intro_sound.toggle(); pump(.1)
 check("they are saved", system.get_setting("intro", True) is False and system.get_setting("intro_sound", True) is False)
 check("play_intro does nothing when switched off", app.play_intro() is None)
 st.intro_anim.toggle(); st.intro_sound.toggle(); pump(.1)
-os.system("import -window root ./v175_settings.png")
+os.system("import -window root /home/claude/t/v175_settings.png")
 st.close(); pump(.2)
 
 # ------------------------------------------------ tray menu content
@@ -387,8 +387,8 @@ played = []; intro.play_async = lambda *a, **k: played.append(1)
 o = app.play_intro(); pump(.3)
 check("play_intro starts the overlay and the jingle", o is not None and played == [1] and o.frame.winfo_exists())
 check("overlay covers the whole window", o.frame.winfo_width() == root.winfo_width() and o.frame.winfo_height() == root.winfo_height())
-pump(.5); os.system("import -window root ./v175_intro_a.png")
-pump(.5); os.system("import -window root ./v175_intro_b.png")
+pump(.5); os.system("import -window root /home/claude/t/v175_intro_a.png")
+pump(.5); os.system("import -window root /home/claude/t/v175_intro_b.png")
 t0 = time.time()
 while not o.done and time.time() - t0 < 4: pump(.05)
 check("intro ends by itself within ~2.2 s and removes itself", o.done and not o.frame.winfo_exists(), time.time() - t0)

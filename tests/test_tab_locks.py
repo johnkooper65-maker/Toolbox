@@ -67,7 +67,7 @@ assert tool.selected_tab_id() == "server"
 for i in range(0, nb.winfo_width(), 4):
     if nb.identify(i, 10) == "label" and nb.index(f"@{i},10") == nb.index(tool._tab_frames["skin"]): nb.event_generate("<Button-1>", x=i, y=10); break
 pump(.2); assert tool.selected_tab_id() == "skin"
-os.system("import -window root ./v15_tablock.png")
+os.system("import -window root /home/claude/t/v15_tablock.png")
 # --- live: while viewing Map art it gets switched off -> notice, and the tab becomes disabled (and the selection moves away)
 nb.select(tool._tab_frames["mapart"]) if False else None
 app.apply_killswitch({}); pump(.2)
@@ -111,7 +111,7 @@ while 'Publishing' in adm.status.cget('text') and time.time() - _t0 < 20: pump(.
 pump(.3); print("STATUS:", adm.status.cget("text"))
 assert json.loads(STORE["content"])["disabled"] == {f"{eid(mc)}::mapart": "Just map art"}, STORE["content"]
 assert app.tab_locks(mc) == {"mapart": "Just map art"} and not app.is_disabled(mc)
-os.system("import -window root ./v15_admin_tabs.png")
+os.system("import -window root /home/claude/t/v15_admin_tabs.png")
 adm.clear_all(); adm.publish(); _t0 = time.time()
 while 'Publishing' in adm.status.cget('text') and time.time() - _t0 < 20: pump(.05)
 pump(.3); assert json.loads(STORE["content"])["disabled"] == {}

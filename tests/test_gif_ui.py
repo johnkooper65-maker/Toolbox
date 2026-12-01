@@ -40,7 +40,7 @@ check("start-right-after-selecting is on by default, and the button says so", to
 tool.v_auto.set(False); pump(.1)
 check("switched off: plain button text", tool.area_btn.cget("text") == "Select area...")
 tool.start_recording(); check("recording without an area explains what to do", log and log[-1][0] == "info" and "Select area" in log[-1][1][1])
-os.system("import -window root ./v18_gif_empty.png")
+os.system("import -window root /home/claude/t/v18_gif_empty.png")
 
 # ------------------------------------------------ choosing the area (the dimmed overlay)
 # something recognisable on screen to record
@@ -52,7 +52,7 @@ cv = [c for c in picker.winfo_children() if isinstance(c, tk.Canvas)][0]
 def drag(x1, y1, x2, y2):
     cv.event_generate("<ButtonPress-1>", x=x1, y=y1); cv.event_generate("<B1-Motion>", x=(x1 + x2) // 2, y=(y1 + y2) // 2)
     cv.event_generate("<B1-Motion>", x=x2, y=y2); root.update(); cv.event_generate("<ButtonRelease-1>", x=x2, y=y2); root.update()
-os.system("import -window root ./v18_picker.png")
+os.system("import -window root /home/claude/t/v18_picker.png")
 drag(300, 300, 310, 310); pump(.2)
 check("a tiny box is refused politely", tool.region is None and log[-1][0] == "info" and "too small" in log[-1][1][1] and tool.phase == "idle" and not any(w.winfo_exists() for w in [picker]))
 tool.select_area(); wait(lambda: any(w.overrideredirect() and w.winfo_width() > 1000 for w in tops()), 3)
@@ -93,7 +93,7 @@ check("the frame is drawn outside the recorded area", not any(inside(g) for g in
 bg = geom(ov.bar)
 check("the bar sits outside the area too (there is room)", not inside(bg), bg)
 pump(.3); check("countdown text", "starts in" in ov.dot.cget("text"), ov.dot.cget("text"))
-os.system("import -window root ./v18_countdown.png")
+os.system("import -window root /home/claude/t/v18_countdown.png")
 ov.stop_btn.invoke(); pump(.4)
 check("Stop during the countdown cancels", tool.phase == "idle" and tool.overlay is None and not tool.frames and "cancelled" in tool.status.cget("text"))
 check("the overlay windows are gone", len(tops()) <= base, len(tops()) - base)
@@ -101,7 +101,7 @@ check("the overlay windows are gone", len(tops()) <= base, len(tops()) - base)
 tool.start_recording(); wait(lambda: tool.overlay is not None, 3); marker.lift()
 check("recording starts after the delay", wait(lambda: tool.phase == "recording", 4))
 pump(.4); check("REC text counts", "REC" in tool.overlay.dot.cget("text"), tool.overlay.dot.cget("text"))
-os.system("import -window root ./v18_recording.png")
+os.system("import -window root /home/claude/t/v18_recording.png")
 check("it finishes by itself and fills the editor", wait(lambda: tool.phase == "idle" and tool.frames, 6))
 check("about 2 s at 10 per second", 15 <= len(tool.frames) <= 22 and 1.7 < ge.total_seconds(tool.frames) < 2.4, (len(tool.frames), ge.total_seconds(tool.frames)))
 check("pictures are the area's size", tool.frames[0].img.size == (200, 100))
@@ -117,7 +117,7 @@ tool.v_seconds.set("20"); tool.v_delay.set("0"); log.clear(); answer["yn"] = Tru
 tool.start_recording(); wait(lambda: tool.phase == "recording", 4); pump(.8); tool._esc.set()
 check("Esc during recording stops it and keeps the pictures", wait(lambda: tool.phase == "idle", 3) and 3 <= len(tool.frames) <= 14, len(tool.frames))
 check("(asked before replacing the unsaved recording)", any(k == "yn" and "not been saved" in a[1] or "has not been saved" in a[1] for k, a in log if k == "yn"))
-os.system("import -window root ./v18_editor_real.png")
+os.system("import -window root /home/claude/t/v18_editor_real.png")
 marker.destroy()
 
 # ------------------------------------------------ Windows display scaling (125%): the box is in scaled units, the screen grab in real pixels
@@ -231,7 +231,7 @@ check("saving twice never overwrites", len(list(Path(home, "Desktop").glob("*.gi
 tool.v_loop.set("Forever"); target = str(Path(home) / "elsewhere.gif"); filedialog.asksaveasfilename = lambda *a, **k: target
 tool.save_as(); check("save as", wait(lambda: Path(target).exists() and tool.phase == "idle", 6) and Image.open(target).info.get("loop") == 0)
 filedialog.asksaveasfilename = lambda *a, **k: ""; n = len(list(Path(home).glob("*.gif"))); tool.save_as(); pump(.2); check("save as cancelled does nothing", len(list(Path(home).glob("*.gif"))) == n and tool.phase == "idle")
-os.system("import -window root ./v18_editor.png")
+os.system("import -window root /home/claude/t/v18_editor.png")
 # durations in the saved file match the plan (10 pictures x 100 ms)
 check("timing kept", all(fr.info["duration"] == 100 for fr in ImageSequence.Iterator(Image.open(f))))
 
@@ -259,7 +259,7 @@ t3.go_back(); pump(.3)
 # theme
 app.open_entry(entry); pump(.3); t4 = app.tool; t4.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.3)
 app.toggle_mode() if hasattr(app, "toggle_mode") else None; pump(.4)
-os.system("import -window root ./v18_editor_dark.png")
+os.system("import -window root /home/claude/t/v18_editor_dark.png")
 t4.saved = True
 root.destroy()
 print("FAILS:", fails); print("ALL OK" if not fails else "SOME FAILED")
