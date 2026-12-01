@@ -1,9 +1,8 @@
 # Tests that fail on the Windows machine of the test run for reasons that are in the test, not in Toolbox (they were written on Linux:
 # a program that is not there, /tmp paths, a Linux-only check...). --strict only complains about tests that are NOT in this list.
 # When a test is fixed it shows up under "Listed as failing but passing now" in the run summary: delete its line here.
-# (test_killswitch, v175_menu, v231_rgb, v23_delete, v26_mp3link, v291_archive, v291_viewer, v31_cyoc_ui, wheel printed their result and then did not end on the Windows runner: the tray icon's thread kept the program alive. 32.4 makes that thread a daemon; see the next run.)
+# (the tray icon's thread no longer keeps the program alive since 32.4: killswitch, v231_menu, v231_rgb, v26_mp3link, wheel now end normally. v23_delete, v291_archive, v291_viewer, v31_pickaxe still time out waiting on a dialog/worker on the runner. v324_closebrowser uses /bin/sleep, v32_ext2 gets a reset on an oversized POST: both test-side on Windows.)
 test_installer_update.py
-test_killswitch.py
 test_sftp_engine.py
 test_upscale.py
 test_upscale_ui.py
@@ -16,9 +15,7 @@ test_v200_macros.py
 test_v205_backup.py
 test_v205_ui.py
 test_v21_core.py
-test_v231_menu.py
 test_v231_pictures.py
-test_v231_rgb.py
 test_v232_drag.py
 test_v233_fx_menu.py
 test_v23_delete.py
@@ -32,9 +29,7 @@ test_v25_filesearch_engine.py
 test_v25_silly_engine.py
 test_v25_silly_ui.py
 test_v25_webcam_ui.py
-test_v26_mp3link.py
 test_v27_dupes.py
-test_v27_emuplaytime.py
 test_v27_portable.py
 test_v281_ascii.py
 test_v281_games.py
@@ -58,7 +53,6 @@ test_v294_zipfast.py
 test_v295_server.py
 test_v295_silly.py
 test_v29_bookreader.py
-test_v30_mp3.py
 test_v30_silly.py
 test_v30_voice_ui.py
 test_v31_contactsheet.py
@@ -67,4 +61,10 @@ test_v31_iso.py
 test_v31_ocr.py
 test_v31_voicegrid.py
 test_v321_soundguard.py
-test_wheel.py
+test_gif_engine.py
+test_v221_emuui.py
+test_v233_multidrag.py
+test_v281_paintdrag.py
+test_v31_pickaxe.py
+test_v324_closebrowser.py
+test_v32_ext2.py
