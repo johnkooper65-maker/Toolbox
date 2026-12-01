@@ -26,12 +26,17 @@ def backup_base(mgr):
     return me.mm_log_path().parent / "modmanager" / "backups" / mgr.key / tag
 
 
+LINK_MIN_BYTES = 4 * 1024 * 1024             # smaller files are copied: a settings file stays in the game and is edited in place
+
+
 def _copy_in(src, dst):
-    """A hard link when the disk allows it (instant, no space used), else a copy."""
+    """A hard link for a big file when the disk allows it (instant, no space used), else a copy. Small files (settings that the
+    person edits in place) are always copied, so a later edit does not reach the kept version."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.link(src, dst)
-        return
+        if src.stat().st_size >= LINK_MIN_BYTES:
+            os.link(src, dst)
+            return
     except OSError:
         pass
     shutil.copy2(src, dst)

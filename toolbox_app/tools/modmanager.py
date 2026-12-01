@@ -1079,7 +1079,8 @@ class ModTab(tk.Frame):
         self.search_var = tk.StringVar()
         self.search_entry = tk.Entry(row, textvariable=self.search_var, width=22)
         self.search_entry.pack(side="left", padx=(6, 0))
-        self.search_var.trace_add("write", lambda *a: self.fill_installed())
+        self._search_after = None
+        self.search_var.trace_add("write", lambda *a: self.search_changed())
         self.search_entry.bind("<Escape>", lambda e: self.search_var.set(""))
         tk.Button(row, text="\u2715", width=2, command=lambda: self.search_var.set("")).pack(side="left", padx=(2, 0))
         self.count_label = tk.Label(row, text="", anchor="w")
@@ -1095,6 +1096,21 @@ class ModTab(tk.Frame):
         self.backup_var = tk.BooleanVar(value=mx.BACKUPS_ON)
         tk.Checkbutton(opts, text="Keep the old version when a mod is updated (so it can be put back)", variable=self.backup_var,
                        command=self.backup_toggled).pack(side="left")
+
+    SEARCH_DELAY_MS = 120
+
+    def search_changed(self):
+        """The list follows the search box a moment after the last key (a long list is not rebuilt for every letter)."""
+        if self._search_after is not None:
+            try:
+                self.after_cancel(self._search_after)
+            except tk.TclError:
+                pass
+        self._search_after = self.after(self.SEARCH_DELAY_MS, self.run_search)
+
+    def run_search(self):
+        self._search_after = None
+        self.fill_installed()
 
     def build_extra_installed_buttons(self, row):
         """Buttons only some games have (Thunderstore: install what a mod needs)."""
