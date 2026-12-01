@@ -61,10 +61,7 @@ test_v31_iso.py
 test_v31_ocr.py
 test_v31_voicegrid.py
 test_v321_soundguard.py
-test_gif_engine.py
-test_v221_emuui.py
 test_v233_multidrag.py
 test_v281_paintdrag.py
 test_v31_pickaxe.py
 test_v324_closebrowser.py
-test_v32_ext2.py
