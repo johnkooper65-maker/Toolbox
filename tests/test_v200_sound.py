@@ -200,7 +200,7 @@ fb = Fake(); fb.fail_open = "mic"
 try: se.Mixer(fb, fb.out_dev, mic=fb.mic).start(); r = ""
 except ae.AudioError as e: r = str(e)
 check("a microphone that can't be opened is explained and the output is closed again", "microphone" in r and fb.handles[fb.out_dev.name].closed, r)
-fb = Fake(); m = se.Mixer(fb, fb.out_dev); m.start(); fb.handles[fb.out_dev.name].fail = "device removed"; time.sleep(.2)
+fb = Fake(); m = se.Mixer(fb, fb.out_dev); m.start(); fb.handles[fb.out_dev.name].fail = "device removed"; [time.sleep(.05) for _ in range(60) if m.running]
 check("a failing output stops with a message", not m.running and "device removed" in m.error, (m.running, m.error))
 m.stop()
 

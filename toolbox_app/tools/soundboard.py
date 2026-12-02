@@ -4,6 +4,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -239,6 +240,8 @@ class SoundboardTool(BaseTool):
         self.problem = ""
         self._gen = 0                       # numbers the attempts to start the mixer: only the newest counts
         self._starting = False              # the mixer is being started in the background
+        self._apply_again = False           # another start was asked for while one was still opening the devices
+        self._revives = []                  # when the sound was started again by itself after it stopped
         self._pending_play = None           # a sound clicked while the output was still getting ready
         self._audio_busy = False
         self.voice = ve.VoiceState(self.cfg.get("voice"))
@@ -547,6 +550,9 @@ class SoundboardTool(BaseTool):
         self._apply_id = None
         if self.backend is None or not self.alive:
             return
+        if self._starting:                              # the devices are still being opened: two openings at once can fail each other
+            self._apply_again = True                    # (one is made as soon as this one is done)
+            return
         self._stop_mixer()
         out = self._device(self.outputs, self.out_var.get())
         if out is None:
@@ -578,6 +584,7 @@ class SoundboardTool(BaseTool):
                     m.stop()
                 return
             self._starting = False
+            again, self._apply_again = self._apply_again, False
             if err is not None:
                 self.audio_msg.config(text=str(err), fg="#b42318")
                 self.mixer = None
@@ -591,6 +598,8 @@ class SoundboardTool(BaseTool):
                 self.play_sound(pending)
             elif pending:
                 self.status.config(text="Pick a working output first (Settings above).", fg="#b42318")
+            if again and self.alive:
+                self.apply_audio()                  # what was asked for while the devices opened (new device, new volume...)
 
         self.background(work, done, discard=lambda m: m.stop() if m is not None else None)
 
@@ -727,17 +736,35 @@ class SoundboardTool(BaseTool):
         self.lib.set_fav(sid, not it["fav"])
         self.refresh_grid()
 
+    REVIVE_LIMIT = 4                        # a stopped sound is started again by itself this many times a minute, no more
+
+    def _revive(self, m):
+        """The mixer stopped on its own (a device hiccup, a cable driver restart...). Somebody speaking into the virtual cable must not
+        be left in silence: tell what happened and start it again, a few times at most (a device that is really gone stays stopped)."""
+        why = m.error or "The sound stopped."
+        now = time.time()
+        self._revives = [t for t in self._revives if now - t < 60]
+        self._stop_mixer()
+        if len(self._revives) < self.REVIVE_LIMIT and self.backend is not None and self.alive:
+            self._revives.append(now)
+            self.audio_msg.config(text=why + " Starting it again...", fg="#b42318")
+            self.apply_audio()
+        else:
+            self.audio_msg.config(text=why + " Pick the output again (or press \"Refresh the lists\") to start it.", fg="#b42318")
+            self._summary()
+
     def _tick(self):
         if not self.alive:
             return
         m = self.mixer
         if m is not None:
             if m.error or not m.running:
-                self.audio_msg.config(text=m.error or "The sound stopped.", fg="#b42318")
-                self._stop_mixer()
-                self._summary()
+                self._revive(m)
             else:
                 self.grid_canvas.set_playing(m.playing_ids())
+                if m.monitor_error and not getattr(m, "_monitor_told", False):
+                    m._monitor_told = True
+                    self.audio_msg.config(text=m.monitor_error + " Your voice and sounds still go to the main output.", fg="#b42318")
         else:
             self.grid_canvas.set_playing(())
         self.voice_page.tick(bool(self.voice.enabled and m is not None))

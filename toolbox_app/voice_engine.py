@@ -71,6 +71,11 @@ class Node:
     PARAMS = ()
     latency = 0                              # samples this effect delays the sound by
 
+    def __new__(cls, *args, **kwargs):
+        node = object.__new__(cls)
+        node.lock = threading.RLock()        # the sound thread and the window (a slider) never change an effect at the same moment
+        return node
+
     def __init__(self, **params):
         self.p = {}
         for spec in self.PARAMS:
@@ -80,10 +85,11 @@ class Node:
         self.reset()
 
     def set(self, **params):
-        for k, v in params.items():
-            if k in self.p:
-                self.p[k] = self._clean(k, v)
-        self.update()
+        with self.lock:
+            for k, v in params.items():
+                if k in self.p:
+                    self.p[k] = self._clean(k, v)
+            self.update()
 
     def _clean(self, key, v):
         for spec in self.PARAMS:
@@ -578,6 +584,8 @@ class VoiceChain:
         self.nodes = []
         self.in_peak = 0.0
         self.out_peak = 0.0
+        self.errors = 0                                                              # times an effect failed on a block
+        self.last_error = ""
         self.load(spec or [])
 
     # ---- the chain's makeup
@@ -639,7 +647,20 @@ class VoiceChain:
         y = x
         for n in nodes:
             if n.on:
-                y = n.process(y)
+                try:
+                    with n.lock:
+                        out = n.process(y)
+                    if len(out) != len(y) or not np.all(np.isfinite(out)):
+                        raise ValueError("the effect gave back broken sound")
+                    y = out
+                except Exception as e:  # noqa: BLE001 - one effect failing never takes the voice (or the microphone) down:
+                    self.errors += 1                 # it forgets what it heard, skips this block and tries again on the next
+                    self.last_error = f"{n.ID}: {type(e).__name__}: {e}"[:160]
+                    try:
+                        with n.lock:
+                            n.reset()
+                    except Exception:  # noqa: BLE001
+                        pass
         if any(n.on for n in nodes):
             y = soft_limit(np.nan_to_num(y, nan=0.0, posinf=1.0, neginf=-1.0))
         self.out_peak = max(float(np.max(np.abs(y))) if len(y) else 0.0, self.out_peak * 0.9)

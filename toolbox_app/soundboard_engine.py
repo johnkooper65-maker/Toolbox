@@ -331,6 +331,14 @@ def voice_path_report(rep, voice_on, cable_found=False):
     if "mic_volume" in rep:
         lines.append(f"Microphone volume (Soundboard tab): {rep['mic_volume'] * 100:.0f}%")
     lines.append("Voice changer: " + ("on" if voice_on else "off (the microphone goes through as it is)"))
+    if rep.get("voice_errors"):
+        lines.append(f"The voice effect failed {rep['voice_errors']} time(s) and let your voice through unchanged for those moments (last: {rep.get('voice_last_error', '')})")
+    if rep.get("mix_errors"):
+        lines.append(f"Mixing failed on {rep['mix_errors']} block(s); the sound carried on")
+    if rep.get("monitor_error"):
+        lines.append(rep["monitor_error"] + " (the main output was not affected)")
+    if rep.get("mic_hold"):
+        lines.append("Your microphone is held back right now because a voice recording for Character voices is running")
     problem = ""
     if rep["error"] or not rep["running"]:
         problem = rep["error"] or "The sound stopped."
@@ -396,6 +404,12 @@ class Mixer:
         self.mic_peak = 0.0                   # the loudest of them, 0..1
         self.mic_passed = 0                   # blocks of it that were mixed into the output
         self.out_blocks = 0                   # blocks written to the output
+        self.voice_errors = 0                 # times the voice effect failed on a block (the block then goes through unchanged)
+        self.voice_last_error = ""
+        self._voice_fail_run = 0              # failures in a row
+        self.mix_errors = 0                   # times mixing a block failed (the block was skipped, the sound carried on)
+        self.monitor_error = ""               # the speakers output stopped; the main output (the cable) carries on without it
+        self._hold_since = 0.0
 
     def report(self):
         """What the mixer has done so far, for the 'check the voice path' button: plain numbers, no judgement."""
@@ -404,7 +418,9 @@ class Mixer:
                 "out": self.out.name, "out_rate": self.out.rate, "out_channels": self.out.channels,
                 "mic_blocks": self.mic_blocks, "mic_peak": self.mic_peak, "mic_passed": self.mic_passed, "out_blocks": self.out_blocks,
                 "seconds": max(0.0, time.time() - self._mic_started) if self._mic_started else 0.0,
-                "voice": self.mic_processor is not None, "mic_volume": self.mic_volume}
+                "voice": self.mic_processor is not None, "mic_volume": self.mic_volume,
+                "voice_errors": self.voice_errors, "voice_last_error": self.voice_last_error, "mix_errors": self.mix_errors,
+                "monitor_error": self.monitor_error, "mic_hold": bool(self.mic_hold)}
 
     def mic_silent_seconds(self):
         """How long the microphone has delivered nothing but silence (0 when there is no microphone or it was heard lately)."""
@@ -493,6 +509,7 @@ class Mixer:
         with self._lock:
             self._cap = bytearray()
             self.mic_hold = True
+            self._hold_since = time.time()
 
     def end_capture(self):
         """Stop recording: (n, 2) int16 frames at 48 kHz (possibly none). The microphone goes back into the output."""
@@ -546,10 +563,25 @@ class Mixer:
         frames = np.frombuffer(chunk, dtype=np.int16).reshape(-1, CHANNELS).astype(np.float32)
         proc = self.mic_processor
         if proc is not None:
+            raw = frames
             try:
-                frames = proc(frames)
-            except Exception:  # noqa: BLE001 - a broken effect must never silence the microphone: pass it through
-                self.mic_processor = None
+                frames = proc(raw)
+                if getattr(frames, "shape", None) != raw.shape:
+                    raise ValueError("the voice effect returned a different amount of sound")
+                self._voice_fail_run = 0
+            except Exception as e:  # noqa: BLE001 - a broken effect must never silence the microphone: this block goes through unchanged
+                frames = raw
+                self.voice_errors += 1
+                self._voice_fail_run += 1
+                self.voice_last_error = f"{type(e).__name__}: {e}"[:160]
+                if self.voice_errors == 1:
+                    try:
+                        from toolbox_app.core import log_error
+                        log_error()
+                    except Exception:  # noqa: BLE001
+                        pass
+                if self._voice_fail_run >= 300 and self.mic_processor is proc:       # 3 seconds of nothing but failures: give up on it
+                    self.mic_processor = None
         return frames
 
     # ---- the loop
@@ -574,23 +606,39 @@ class Mixer:
     def _run(self):
         chunk_s = CHUNK / float(RATE)
         due = time.perf_counter()
+        write_fails = 0
         try:
             while not self._stop.is_set():
                 sounds = self._mix_sounds()
                 mix = sounds
                 heard = sounds
-                if self.mic is not None:
-                    mic = self._take_mic()
-                    if mic is not None:
-                        self.mic_passed += 1
-                        mix = sounds if self.mic_hold else sounds + mic * self.mic_volume
-                        if self.monitor_voice:
-                            heard = mix
+                try:
+                    if self.mic_hold and self._hold_since and time.time() - self._hold_since > self.CAPTURE_LIMIT / (RATE * CHANNELS * 2) + 10:
+                        with self._lock:                   # a recording that was never ended: the microphone must not stay muted
+                            self._cap = None
+                            self.mic_hold = False
+                    if self.mic is not None:
+                        mic = self._take_mic()
+                        if mic is not None:
+                            self.mic_passed += 1
+                            mix = sounds if self.mic_hold else sounds + mic * self.mic_volume
+                            if self.monitor_voice:
+                                heard = mix
+                except Exception:  # noqa: BLE001 - one bad block must not end the sound: the sounds go on without it
+                    self.mix_errors += 1
+                    mix = heard = sounds
                 data = self._to_bytes(mix)
                 self.peak = max(float(np.max(np.abs(mix))) / 32768.0, self.peak * 0.85) if mix.any() else self.peak * 0.85
                 out = self._out_conv.convert(data)
                 if out:
-                    self._out_h.write(out)
+                    try:
+                        self._out_h.write(out)
+                        write_fails = 0
+                    except Exception:  # noqa: BLE001 - a device that hiccups gets a few tries; one that is gone ends the sound
+                        write_fails += 1
+                        if write_fails > 20:
+                            raise
+                        self._stop.wait(0.02)
                     self.out_blocks += 1
                 if self._mon_h is not None:
                     self._mon_q.append(self._to_bytes(heard))
@@ -622,5 +670,14 @@ class Mixer:
                 if out:
                     self._mon_h.write(out)
         except Exception as e:  # noqa: BLE001
-            if not self._stop.is_set() and not self.error:
-                self.error = f"The second output stopped: {e}"
+            # The speakers / headphones went away (unplugged, switched, Bluetooth). That must not stop what goes to the cable:
+            # the second output is simply dropped and the main one carries on.
+            if not self._stop.is_set():
+                self.monitor_error = f"The second output stopped: {e}"
+                h, self._mon_h = self._mon_h, None
+                self._mon_q.clear()
+                if h is not None:
+                    try:
+                        h.close()
+                    except Exception:  # noqa: BLE001
+                        pass
