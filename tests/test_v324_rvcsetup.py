@@ -124,6 +124,7 @@ res = rs.install_engine(progress, base=base, download=fake_download, run=fake_ru
 check("install: the Python package is downloaded from NuGet and the pitch model after the engine", log["downloads"] == [rs.NUGET_PYTHON, rs.RMVPE_URL], log["downloads"])
 pips = [c for c in log["cmds"] if "install" in c]
 check("install: one pip run for the engine, no graphics-card index", len(pips) == 1 and pips[0][-1] == rs.PACKAGE and "--index-url" not in pips[0], pips)
+check("install: setuptools (with pkg_resources, which the engine imports) is installed in the same run", "setuptools<81" in pips[0] and pips[0].index("setuptools<81") < pips[0].index(rs.PACKAGE), pips[0])
 check("install: pip is the private Python's and never writes to a user site", str(rs.python_path(base)) == pips[0][0] and "--no-warn-script-location" in pips[0])
 check("install: it is finished: marker, runner, pitch model, Python", rs.is_installed(base) and rs.runner_path(base).is_file() and rs.rmvpe_path(base).is_file() and rs.python_path(base).is_file())
 fr = [f for f, _t in prog if f is not None]

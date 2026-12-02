@@ -34,6 +34,7 @@ from toolbox_app import core
 
 NUGET_PYTHON = "https://www.nuget.org/api/v2/package/python/3.11.9"
 PACKAGE = "infer_rvc_python"
+HELPERS = ["setuptools<81"]            # the engine imports pkg_resources, which the plain Python from NuGet does not include
 GPU_INDEX = "https://download.pytorch.org/whl/cu121"
 RMVPE_URL = "https://huggingface.co/r3gm/sonitranslate_voice_models/resolve/main/rmvpe.pt"
 HF = "https://huggingface.co"
@@ -418,7 +419,7 @@ def install_engine(progress, cancelled=None, gpu=False, base=None, download=down
     progress(0.55 if gpu else 0.1, "Downloading the voice engine (about 1 GB; it continues where it stopped if interrupted)...")
     counter["n"] = 0
     lo, hi = (0.55, 0.9) if gpu else (0.1, 0.9)
-    rc, tail = run(pip + [PACKAGE], on_line=pip_line_to(lo, hi, "Voice engine:"), cancelled=cancelled, env=env)
+    rc, tail = run(pip + HELPERS + [PACKAGE], on_line=pip_line_to(lo, hi, "Voice engine:"), cancelled=cancelled, env=env)
     if rc != 0:
         raise SetupError(explain_pip_failure(tail))
 
