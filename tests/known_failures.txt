@@ -12,6 +12,10 @@
 test_v27_clickrec.py  # retry: sends real mouse clicks; one round can be dropped on a busy machine
 test_v31_palette.py  # retry: the palette closes itself when the window loses focus, which a busy machine can do mid-test
 test_v325_unlock.py  # retry: types into a modal prompt after a fixed delay; a slow machine can miss it
+test_paint_ui.py  # retry: passed in the previous run with no change to it; a click/key check on a busy machine
+test_v27_emuplaytime.py  # retry: passed in the previous run with no change to it; depends on file timestamps
+test_v293_touchpad.py  # retry: passed in the previous run with no change to it; timing of simulated scroll events
+test_v31_model.py  # retry: passed in the previous run with no change to it; simulated key presses on the 3D viewer
 test_v231_menu.py  # retry: the 'no jumps while sliding' check measures timing on a busy machine
 test_installer_update.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
 test_sftp_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet

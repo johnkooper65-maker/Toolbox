@@ -90,7 +90,7 @@ def shoot_tools(outdir):
             pump(root, 0.4)
         except Exception as e:                                     # noqa: BLE001
             out[eid] = "error: %s" % e
-    print(json.dumps(out))
+    print(json.dumps(out), flush=True)                             # (flush: os._exit would drop text still waiting in a pipe)
     os._exit(0)
 
 
