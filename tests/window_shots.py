@@ -23,7 +23,8 @@ WHITE_LIMIT = 0.55                     # share of near-white pixels above which 
 
 def white_share(img):
     small = img.convert("RGB").resize((160, 100))
-    px = list(small.getdata())
+    raw = small.tobytes()
+    px = [(raw[i], raw[i + 1], raw[i + 2]) for i in range(0, len(raw), 3)]
     return sum(1 for r, g, b in px if r >= 232 and g >= 232 and b >= 232) / len(px)
 
 
@@ -145,7 +146,8 @@ def main(argv):
         for k, v in json.loads(r.stdout.strip().splitlines()[-1]).items():
             report["tool: " + k] = v
     except Exception:                                              # noqa: BLE001
-        report["tools"] = "error: " + (r.stderr.strip().splitlines() or ["no output"])[-1]
+        report["tools"] = (f"error: exit {r.returncode}; last output: " + " | ".join(r.stdout.strip().splitlines()[-2:])[-200:]
+                           + "; last error lines: " + " | ".join(r.stderr.strip().splitlines()[-3:])[-300:])
     flagged = {k: v for k, v in report.items() if isinstance(v, float) and v > WHITE_LIMIT}
     errors = {k: v for k, v in report.items() if isinstance(v, str)}
     (SHOTS / "report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")

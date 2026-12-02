@@ -77,7 +77,7 @@ de.scan(root, progress=lambda f, b, p: calls.append(f))
 check(calls and calls[-1] > 0, "progress final call")
 
 # unreadable dir
-if os.geteuid() != 0:
+if hasattr(os, "geteuid") and os.geteuid() != 0:
     bad = os.path.join(root, "locked"); os.makedirs(bad); os.chmod(bad, 0)
     s3 = de.scan(root); check(s3.unreadable == 1, "unreadable counted"); os.chmod(bad, 0o700)
 

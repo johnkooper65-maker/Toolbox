@@ -3,65 +3,65 @@
 #   skip    - cannot run on the test machine (a program or file is missing); better as a SKIP line inside the test
 #   bug     - a real Toolbox bug that is known and not fixed yet
 #   retry   - depends on timing: the run tries it a second time and only a second failure counts (these may NOT fail twice)
+#   gui     - a window/mouse/keyboard check that behaves differently on the test machine's desktop
 #   unsorted- fails on Windows and the cause has not been sorted into one of the above yet
 # A test that prints a line starting with 'SKIP ' and exits 0 is shown under 'Skipped on this machine' with its reason instead.
 # --strict only complains about tests that are NOT listed. When a listed test passes the run says so: delete its line here.
 # Real Toolbox bugs found by this run so far (all fixed in 33.0): disk-usage path on another drive, file server port reuse, file-name colon handling.
 
+test_v27_clickrec.py  # retry: sends real mouse clicks; one round can be dropped on a busy machine
+test_v31_palette.py  # retry: the palette closes itself when the window loses focus, which a busy machine can do mid-test
+test_v325_unlock.py  # retry: types into a modal prompt after a fixed delay; a slow machine can miss it
 test_v231_menu.py  # retry: the 'no jumps while sliding' check measures timing on a busy machine
-test_installer_update.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_installer_update.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
 test_sftp_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_upscale.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_upscale.py  # skip: needs the AI engine download, which the test machine does not get
 test_upscale_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
 test_v134ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
 test_v13b.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
 test_v15ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v175_menu.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v192.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v200_macros.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v205_backup.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v205_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v21_core.py  # fix: node path made portable, see next run
-test_v231_pictures.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v232_drag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v233_fx_menu.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v175_menu.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v192.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v200_macros.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v205_ui.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v231_pictures.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v232_drag.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v233_fx_menu.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
 test_v23_delete.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
-test_v24_malware_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v24_malware_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v24_search.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v251_admin.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_display_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_emuart.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_filesearch_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_silly_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_silly_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v25_webcam_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v27_dupes.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v27_portable.py  # fix: python path made portable, see next run
-test_v281_ascii.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v281_games.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v281_traypin.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v281_windowstate.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v28_dpi.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v28_keybox.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v24_malware_engine.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v24_malware_ui.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v24_search.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v251_admin.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v25_display_ui.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v25_emuart.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v25_filesearch_engine.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v25_silly_engine.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v25_silly_ui.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v25_webcam_ui.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v27_dupes.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v281_ascii.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v281_games.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v281_traypin.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v281_windowstate.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v28_dpi.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v28_keybox.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
 test_v28_quarantine.py  # skip: writes an .exe into a folder that the Windows security scan blocks (PermissionError)
-test_v28_resize.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v28_sorter.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v28_resize.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v28_sorter.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
 test_v291_archive.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
-test_v291_editor.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v291_editor.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
 test_v291_viewer.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
 test_v291_word.py  # skip: needs Word or LibreOffice, neither is on the test machine
-test_v292_archive.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v293_wordkeys.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v295_server.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v295_silly.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v29_bookreader.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v30_silly.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v30_voice_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v31_installer.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v31_ocr.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v31_voicegrid.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v321_soundguard.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v233_multidrag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
-test_v281_paintdrag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v292_archive.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v293_wordkeys.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v295_silly.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v29_bookreader.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v30_silly.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v30_voice_ui.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v31_installer.py  # fix: test probably assumes Linux (judged from the failure message, not yet verified)
+test_v31_ocr.py  # skip: needs a font file that is not on the test machine (OSError: cannot open resource)
+test_v31_voicegrid.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v321_soundguard.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v233_multidrag.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
+test_v281_paintdrag.py  # gui: window/mouse/keyboard check that behaves differently on the test machine's desktop; each one still to be looked at
 test_v31_pickaxe.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)

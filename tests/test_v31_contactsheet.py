@@ -1,6 +1,6 @@
 import os as _o, sys as _s, shutil as _sh
-if not _o.path.isdir("/tmp"):
-    print("SKIP writes its test files under /tmp"); _s.exit(0)
+if not _o.path.exists("/tmp/t_long.mp4"):
+    print("SKIP needs the long test video /tmp/t_long.mp4 made beforehand on Linux"); _s.exit(0)
 import os, sys, tempfile, time
 home = tempfile.mkdtemp(); os.environ["HOME"] = home; os.environ["USERPROFILE"] = home
 os.environ["TOOLBOX_NO_KEYS_WINDOW"] = "1"; sys.path.insert(0, "/home/claude/stage/toolbox")
