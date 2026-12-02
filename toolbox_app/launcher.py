@@ -143,6 +143,11 @@ class Launcher:
         self.warning_window = None
         self.show_menu()
         self.poll_requests()
+        try:
+            from toolbox_app.tools import silly as _silly
+            _silly.recover_quake()                   # an earthquake that was cut short last time: the icons are put back
+        except Exception:                            # noqa: BLE001
+            pass
         quiet = safemode.active()                    # Safe Mode: none of the background watchers
         if not quiet:
             root.after(1500, self.reminder_tick)
@@ -3058,7 +3063,26 @@ class Launcher:
         for eid in [k for k, t in self.kept.items() if not self._tool_alive(t)]:
             self.kept.pop(eid, None)
 
+    def leave_refused(self):
+        """True when the tool on screen can't be left right now (the earthquake is happening). The tool says why."""
+        tool = getattr(self, "tool", None)
+        check = getattr(tool, "leave_locked", None)
+        if check is None:
+            return False
+        try:
+            locked = bool(check())
+        except Exception:                                    # noqa: BLE001 - a tool that can't say can always be left
+            return False
+        if locked:
+            try:
+                tool.leave_refused()
+            except Exception:                                # noqa: BLE001
+                pass
+        return locked
+
     def show_menu(self):
+        if self.leave_refused():
+            return
         self._abandon_pick()
         self.clear()
         self.query = ""
@@ -3179,6 +3203,8 @@ class Launcher:
             return
         if entry.get("widget"):
             self.widget_open(entry)
+            return
+        if self.leave_refused():
             return
         if not self.adult_allowed(entry):
             return

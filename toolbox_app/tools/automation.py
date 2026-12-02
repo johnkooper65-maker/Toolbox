@@ -13,6 +13,7 @@ from toolbox_app import theme
 from toolbox_app.core import BaseTool
 from toolbox_app.menu import popup, themed_menu
 from toolbox_app.theme import PALETTES
+from toolbox_app.tools.workflow import WorkflowTool
 
 SAVE_DELAY_MS = 400
 TICK_MS = 400
@@ -30,7 +31,7 @@ def when_text(ts):
 
 class AutomationTool(BaseTool):
     TITLE = "Automation Hub"
-    TABS = [("rules", "Rules"), ("activity", "Activity")]
+    TABS = [("rules", "Rules"), ("activity", "Activity"), ("workflow", "Workflow")]
 
     # tests replace these
     ask_folder = staticmethod(lambda parent, initial="": filedialog.askdirectory(parent=parent, title="Choose a folder", initialdir=initial or None))
@@ -100,16 +101,38 @@ class AutomationTool(BaseTool):
 
     def apply_theme_extras(self, pal):
         self.pal = pal
+        wf = getattr(self, "workflow", None)
+        if wf is not None:
+            wf.apply_theme_extras(pal)
 
     def _build(self):
-        nb = ttk.Notebook(self.body)
+        self.scroller.pack_forget()                   # the tabs fit by themselves (the Workflow editor has its own scrolling)
+        nb = self.nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=2, pady=2)
         self.tab_rules, self.tab_activity = tk.Frame(nb), tk.Frame(nb)
+        self.workflow = WorkflowTool(nb, self.on_back)
+        self.workflow.top_bar.pack_forget()
+        self.workflow.run_when = self.workflow_run_when           # (it is already in the Hub: no need to open the Hub again)
         nb.add(self.tab_rules, text="  Rules  ")
         nb.add(self.tab_activity, text="  Activity  ")
-        self.register_tabs(nb, [("rules", self.tab_rules), ("activity", self.tab_activity)])
+        nb.add(self.workflow, text="  Workflow  ")
+        self.register_tabs(nb, [("rules", self.tab_rules), ("activity", self.tab_activity), ("workflow", self.workflow)])
         self._build_rules(self.tab_rules)
         self._build_activity(self.tab_activity)
+
+    def select_tab(self, tab_id):
+        frame = self._tab_frames.get(tab_id)
+        if frame is not None and self.only_tab in (None, tab_id):
+            try:
+                self.nb.select(frame)
+            except tk.TclError:
+                pass
+
+    def workflow_run_when(self):
+        """The Workflow tab's "Run when..." button: a new rule that runs this workflow, on the Rules tab."""
+        wf = self.workflow.wf
+        self.select_tab("rules")
+        self.add_rule_with("run_workflow", {"name": wf["name"]}, "Run " + wf["name"])
 
     def _build_rules(self, tab):
         bar = tk.Frame(tab)
@@ -645,8 +668,18 @@ class AutomationTool(BaseTool):
         self._activity_picked()
 
     # ------------------------------------------------------------------ closing
+    def is_working(self):
+        return self.workflow.is_working() or super().is_working()
+
+    def stop_work(self):
+        self.workflow.stop_work()
+        super().stop_work()
+
     def go_back(self):
         self.flush_save()
+        self.workflow.flush_save()
+        if not self.keep_alive:
+            self.workflow.stop_work()
         super().go_back()
 
     def destroy(self):

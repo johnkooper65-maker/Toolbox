@@ -27,11 +27,12 @@ pump(.5)
 def entry(name): return [t for t in TOOLS if t["name"] == name][0]
 
 # Workflow
-app.open_entry(entry("Workflow")); pump(.8)
-wf = app.tool
+app.open_entry(entry("Automation Hub")); pump(.8); app.tool.select_tab("workflow"); pump(.4)
+wf = app.tool.workflow
 name = wf.wf["name"]
 wf.when_btn.invoke(); pump(.8)
 hub = app.tool
+check("workflow: the Hub switched to the Rules tab", hub.nb.nametowidget(hub.nb.select()) is hub.tab_rules)
 check("workflow: hub opened with a run-workflow step", isinstance(hub, at.AutomationTool) and hub.cur and hub.cur["actions"][0]["type"] == "run_workflow"
       and hub.cur["actions"][0]["params"]["name"] == name and hub.cur["name"] == "Run " + name, getattr(hub, "cur", None))
 check("rule saved, switched off", au.load_rules()[0]["enabled"] is False and au.load_rules()[0]["actions"][0]["params"]["name"] == name)

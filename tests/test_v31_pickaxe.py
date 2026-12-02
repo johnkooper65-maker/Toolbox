@@ -48,18 +48,23 @@ def pump(t=.25, cond=None):
     return bool(cond and cond())
 app = launcher.Launcher(root); pump(.6)
 g = app.grid_widget; S = g.secret
-check("nothing is shown at first", S.state() == "" and not S.btn and S.mode == "idle")
+def at_home():
+    bb = S.btn_box
+    h = g._sb_target(sp.HOME_ANCHOR, opened=False)
+    return bb is not None and abs((bb[0] + bb[2]) / 2 - (h[0] + h[2]) / 2) < 2 and abs((bb[1] + bb[3]) / 2 - (h[1] + h[3]) / 2) < 2
+check("a new version arms the button at once: it waits behind the bar's default place", S.state() == "button" and S.mode == "idle" and at_home() and sp.HOME_ANCHOR == "b")
+check("... and the bar covers it (nothing red is visible)", g._sb["cur"] is not None and g._sb_hit(*[(S.btn_box[0] + S.btn_box[2]) / 2, (S.btn_box[1] + S.btn_box[3]) / 2]))
 # a plain Shift/Ctrl+click elsewhere still works as before
 box = g._sb["cur"]
 bx, by = int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2)
 check("the search bar is where the test thinks", g._sb_hit(bx, by))
 # Shift + drag does not trigger anything
 g._sb_drag_start(bx, by, False); g._sb_drag_move(bx + 200, by + 300); g._sb_drag_end(bx + 200, by + 300); pump(.5)
-check("Shift + drag moves the bar and shows nothing", S.state() == "" and not S.btn)
+check("Shift + drag moves the bar and does not press anything", S.mode == "idle" and at_home())
 # a cancelled Ctrl + drag does not either
 box = g._sb["cur"]; bx, by = int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2)
 g._sb_drag_start(bx, by, True); g._sb_drag_move(bx + 200, by + 100); g._sb_drag_end(cancel=True); pump(.4)
-check("a cancelled Ctrl + drag shows nothing", S.state() == "" and not S.btn)
+check("a cancelled Ctrl + drag does not press anything", S.mode == "idle" and at_home())
 # Ctrl + drag through the real events
 root.update(); c = g.canvas
 box = g._sb["cur"]; bx, by = int((box[0] + box[2]) / 2), int((box[1] + box[3]) / 2)
@@ -94,7 +99,7 @@ check("the red button sits where the bar was lifted from", S.btn_box is not None
 order = list(c.find_all())
 check("it is under the search bar", order.index(c.find_withtag("pkbtn")[0]) < order.index(c.find_withtag("search")[0]))
 press_button(); pump(.3)
-check("the whole menu is locked", S.locked and str(g.search_entry.cget("state")) == "disabled" and root.grab_current() is c)
+check("the whole menu is locked", S.locked and str(g.search_entry.cget("state")) == "disabled" and root.grab_current() is S._grab_widget())
 check("the pickaxe drops and the button goes", S.mode in ("falling", "resting") and not S.btn and len(S.pk) == 2)
 check("it falls from above the menu", S.fall["y"] > -50)
 check("it lands on the bottom edge and lies still", pump(5, lambda: S.mode == "resting"), S.mode)
@@ -117,7 +122,7 @@ check("keys are swallowed while it is locked", not keys, keys)
 sp.LOCK_S = 0.3; S.deadline = time.monotonic() + 0.3
 check("without a hit in time everything is undone", pump(3, lambda: S.mode == "idle"), S.mode)
 check("... the pointer is normal, the button gone, the lock released", str(c.cget("cursor")) == "" and not S.btn and not c.find_withtag(sp.TAG) and not S.locked and root.grab_current() is None and str(g.search_entry.cget("state")) == "normal" and S.state() == "button" and S.quiet and not S.btn)
-check("a timeout is not spent: the next launch has the button again, behind the bar", (lambda n: (n.state() == "button" and not n.quiet and n.btn_box is not None and g._sb_hit(*[(n.btn_box[0]+n.btn_box[2])/2, (n.btn_box[1]+n.btn_box[3])/2])))(sp.PickaxeSecret(g)))
+check("a timeout is not spent: the next launch has the button again, behind the bar", (lambda n: (n.state() == "button" and not n.quiet and n.btn_box is not None and abs((n.btn_box[0]+n.btn_box[2])/2 - (g._sb_target("b", opened=False)[0]+g._sb_target("b", opened=False)[2])/2) < 2))(sp.PickaxeSecret(g)))
 c.delete("pkbtn")
 sp.LOCK_S = 30.0
 c.event_generate("<Control-k>"); pump(.1)

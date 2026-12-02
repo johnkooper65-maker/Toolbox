@@ -1,7 +1,7 @@
 """A hidden extra on the main menu.
 
-Moving the search bar with Ctrl + drag uncovers a tiny red button where the bar used to be. Pressing it locks the whole
-menu for 30 seconds (nothing responds) and drops a small pickaxe, which bounces on the bottom edge. Picking the pickaxe
+Moving the search bar with Ctrl + drag uncovers a tiny red button under the bar's default place. Pressing it locks the
+menu for 30 seconds (only scrolling still works) and drops a small pickaxe, which bounces on the bottom edge. Picking the pickaxe
 up swaps the pointer for it; hitting the Minecraft tile with it breaks the menu instead of opening the tool. Behind the
 broken menu runs glitchy code and a picture sits behind a computer. Five seconds later a hanging sign drops from the
 corner: pressing it puts everything back and hides the red button for good. When the 30 seconds pass without the tile
@@ -17,6 +17,8 @@ from toolbox_app import system
 from toolbox_app.core import DATA_DIR
 
 KEY = "secret_pickaxe"           # "" never found | "button" the red button is out | "off" spent (RESET brings it back)
+VERSION_KEY = "secret_pickaxe_ver"   # the Toolbox version that last armed the button (a new version arms it again)
+HOME_ANCHOR = "b"                # the DEFAULT place of the search bar (bottom middle): the red button always waits under that spot
 DONE_KEY = "secret_pickaxe_done"   # "1" once the whole encounter was seen (the sign dropped); "off" alone can also mean it ran out of time
 TAG = "pickaxe"
 TARGET = "Minecraft Tools"       # id of the tile that can be broken
@@ -195,18 +197,15 @@ class PickaxeSecret:
         self.sign = {}
         self.hidden_items = {}
         self.locked = False
-        self.home = None         # where the search bar was when Toolbox opened: the red button waits under that spot
-        try:
-            self.home = grid._sb_anchor()
-        except Exception:                                    # noqa: BLE001 - found out on the first move instead
-            self.home = None
+        self.home = HOME_ANCHOR  # the red button waits under the search bar's default place, wherever the bar is saved now
         self._entry_state = "normal"
         self._hand = False
+        self._ptr = None
         self.quiet = False       # the 30 seconds ran out: no button for the rest of this launch
         self._migrate()
         self.c.bind("<Motion>", self._follow, add="+")
         self.c.bind("<Destroy>", lambda e: self._stop(), add="+")
-        for seq in ("<Key>", "<KeyRelease>", "<MouseWheel>", "<Button-4>", "<Button-5>"):
+        for seq in ("<Key>", "<KeyRelease>"):                # (the mouse wheel is NOT swallowed: scrolling always works)
             self.c.bind_class(LOCK_TAG, seq, lambda e: "break")
         self.sync()
 
@@ -218,9 +217,19 @@ class PickaxeSecret:
     @staticmethod
     def _migrate():
         """Clients from before the 'done' mark saved "off" also when the 30 seconds ran out. Whoever never saw the whole
-        encounter (no done mark) gets the red button back, waiting behind the search bar."""
+        encounter (no done mark) gets the red button back, waiting behind the search bar.
+        Every new Toolbox version arms the button again (nobody has to type RESET after an update), and anyone who had
+        already moved the bar away from its default place finds the button there at once."""
         if PickaxeSecret.state() == "off" and not system.get_setting(DONE_KEY, ""):
             system.set_setting(KEY, "button")
+        try:
+            from toolbox_app.about import VERSION
+        except Exception:                                    # noqa: BLE001
+            return
+        if str(system.get_setting(VERSION_KEY, "") or "") != str(VERSION):
+            system.set_setting(VERSION_KEY, str(VERSION))
+            system.set_setting(KEY, "button")
+            system.set_setting(DONE_KEY, "")
 
     def busy(self):
         """True from the red button until the sign was pressed (or the time ran out): the menu does nothing else."""
@@ -231,8 +240,6 @@ class PickaxeSecret:
         where the bar was when Toolbox opened (it only shows now that the bar is somewhere else)."""
         if self.state() == "":
             system.set_setting(KEY, "button")
-        if self.home is None and origin:
-            self.home = str(origin)
         self.sync()
 
     def reset_code(self):
@@ -260,6 +267,8 @@ class PickaxeSecret:
         """Show, move or hide the red button to match the saved state. It is drawn under the search bar."""
         c = self.c
         want = self.state() == "button" and not self.quiet and self.mode == "idle" and c.winfo_width() >= 40
+        if want and (getattr(self.grid, "listing", False) or not getattr(self.grid.host, "search_visible", True)):
+            want = False                                     # no search bar, nothing to uncover: the button stays out of sight
         try:
             if not want:
                 if self.btn:
@@ -361,18 +370,27 @@ class PickaxeSecret:
         except tk.TclError:
             pass
         try:
-            c.grab_set()                                     # every click in the program goes to the menu, which ignores it
+            self._grab_widget().grab_set()                   # every click in the program goes to the menu (and its scrollbar), which ignore it
         except tk.TclError:
             pass
         tags = c.bindtags()
         if LOCK_TAG not in tags:
             c.bindtags((LOCK_TAG,) + tuple(tags))            # keys and the wheel stop here
 
+    def _grab_widget(self):
+        """The widget that holds the grab while the menu is locked: the whole menu (picture area AND scrollbar), so
+        scrolling is the one thing that still works and nobody gets stuck behind a part of the menu that went out of view."""
+        return self.grid if isinstance(self.grid, tk.Misc) else self.c
+
     def _unlock(self):
         if not self.locked:
             return
         self.locked = False
         c = self.c
+        try:
+            self._grab_widget().grab_release()
+        except tk.TclError:
+            pass
         try:
             c.grab_release()
         except tk.TclError:
@@ -462,6 +480,7 @@ class PickaxeSecret:
 
     def _arm(self, x, y):
         self.mode = "armed"
+        self._ptr = (x, y)
         self._set_cursor()
         self._place_tip(x, y, -35.0)
         self._run()
@@ -476,6 +495,7 @@ class PickaxeSecret:
                 pass
 
     def _follow(self, event):
+        self._ptr = (event.x, event.y)
         if self.mode == "armed":
             self._set_cursor()
             try:
@@ -776,6 +796,10 @@ class PickaxeSecret:
                 for it in self.c.find_withtag(tag):
                     if self.c.itemcget(it, "state") != "hidden":
                         self.c.itemconfigure(it, state="hidden")
+        if mode == "resting" and self.pk:
+            self._place(self.fall["x"], self.fall["y"], self.fall["a"], 0.8)   # scrolling moves the menu: it stays at the window's bottom edge
+        elif mode == "armed" and self.pk and self._ptr:
+            self._place_tip(self._ptr[0], self._ptr[1], -35.0)                 # ... and the held pickaxe stays under the pointer
         if mode == "falling":
             f = self.fall
             w, h = self._size()

@@ -18,13 +18,13 @@ SHOTS = (                      # (file name, caption, tool id or None for the ma
     ("converter", "The converter handles pictures, audio, video and documents", "File Converter"),
     ("slideshow", "Slideshow creator, with a video contact sheet tab", "Slideshow Maker"),
     ("soundboard", "Soundboard and voice changer", "Soundboard"),
-    ("workflow", "Workflows chain tools together, started by folder watchers or the scheduler", "Workflow"),
+    ("workflow", "Automation Hub: rules that start by themselves, with the Workflow editor as a tab", "Automation Hub"),
 )
 GROUPS = (
     ("Download, convert and play", ("YouTube Converter", "File Converter", "AI Upscaler", "MP3 Player", "Soundboard",
                                     "Slideshow Maker", "GIF creator", "Video trimmer", "Audio splitter", "Webcam Filters")),
-    ("Create and edit", ("Paint", "Background remover", "EXIF tool", "Batch image tools", "Collage maker", "PDF Editor", "Book reader", "ASCII Art Generator")),
-    ("Automate", ("Automation Hub", "Workflow", "Event Scheduler", "Reminders", "Auto Clicker", "Auto Key Presser")),
+    ("Create and edit", ("Paint", "Image tools", "PDF Editor", "Book reader", "ASCII Art Generator")),
+    ("Automate", ("Automation Hub", "Event Scheduler", "Reminders", "Auto Clicker", "Auto Key Presser")),
     ("Network and sharing", ("SFTP", "Network Tools", "URL Shortener", "Temp Mail",
                              "Discord Profile Images")),
     ("Games and fun", ("Minecraft Tools", "Steam Wishlist Prices", "RPG Maker save editor", "EmuTool", "Dice & Coin",

@@ -21,7 +21,6 @@ Entry fields:
            When you rename a tool, put its OLD name here so nobody loses their customization.
 """
 from toolbox_app.tools.asciiart import AsciiArtTool
-from toolbox_app.tools.bgremover import BackgroundRemoverTool
 from toolbox_app.tools.audiosplit import AudioSplitTool
 from toolbox_app.tools.autoinput import AutoClickerTool, AutoKeyTool
 from toolbox_app.tools.converter import ConverterTool
@@ -29,12 +28,10 @@ from toolbox_app.tools.cyoc import CyocTool
 from toolbox_app.tools.spicychat import SpicyChatTool
 from toolbox_app.tools.decryptor import DecryptorTool
 from toolbox_app.tools.dicetool import DiceTool
-from toolbox_app.tools.collage import CollageTool
-from toolbox_app.tools.exifviewer import ExifTool
-from toolbox_app.tools.imgbatch import BatchImageTool
 from toolbox_app.tools.displaymanager import DisplayManagerTool
 from toolbox_app.tools.discord import DiscordTool
 from toolbox_app.tools.emutool import EmuTool
+from toolbox_app.tools.imagetools import ImageToolsTool
 from toolbox_app.tools.malwarechecker import MalwareCheckerTool
 from toolbox_app.tools.minecraft import MinecraftTool
 from toolbox_app.tools.mp3player import Mp3PlayerTool
@@ -49,7 +46,6 @@ from toolbox_app.tools.explorertools import ExplorerTools
 from toolbox_app.tools.scheduler import SchedulerTool
 from toolbox_app.tools.silly import SillyTool
 from toolbox_app.tools.webcamtool import WebcamTool
-from toolbox_app.tools.workflow import WorkflowTool
 from toolbox_app.tools.automation import AutomationTool
 from toolbox_app.tools.qrscanner import QrScannerTool
 from toolbox_app.tools.paint import PaintTool
@@ -106,28 +102,13 @@ TOOLS = [
      "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, "
              "single pictures or whole folders",
      "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1")},
-    {"name": "Background remover", "short": "Background remover", "cls": BackgroundRemoverTool,
-     "keywords": "cutout transparent remove background image png rembg",
-     "desc": "Cut the subject out of a picture and make the background transparent, on your own PC (the picture is "
-             "never uploaded). Tune the edge, do a whole folder at once, and send a cutout to Paint as a layer",
-     "icon": "cutout", "colors": ("#34d399", "#047857")},
-    {"name": "EXIF tool", "short": "EXIF tool", "cls": ExifTool,
-     "keywords": "exif metadata gps location photo privacy strip camera",
-     "desc": "See what is written inside your pictures (camera, settings, date and the GPS place they were taken) and "
-             "remove the location, the camera details or everything before you share them, without changing the picture",
-     "icon": "exif", "colors": ("#38bdf8", "#0c4a6e")},
-    {"name": "Batch image tools", "short": "Batch image tools", "cls": BatchImageTool,
-     "keywords": "batch image picture photo resize convert crop ratio compress webp jpeg png shrink bulk",
-     "desc": "Do the same thing to a whole folder of pictures: crop to a ratio (16:9, 1:1, 4:3 or your own), resize by "
-             "percent or to a size, convert between PNG, JPEG, WebP, BMP and TIFF, and make the files lighter, "
-             "even down to a size you set. See the result first; your originals stay as they are",
+    {"name": "Image tools", "short": "Image tools", "cls": ImageToolsTool,
+     "keywords": "image picture photo background remover cutout transparent exif metadata gps collage grid batch resize "
+                 "convert crop ratio compress webp jpeg png shrink bulk montage",
+     "desc": "Everything for pictures in one place: cut the subject out of a picture (background remover), see and strip "
+             "what is written inside your pictures (EXIF), put several pictures on one canvas (collage), or crop, resize, "
+             "convert and compress a whole folder at once",
      "icon": "imgbatch", "colors": ("#fb923c", "#9a3412")},
-    {"name": "Collage maker", "short": "Collage maker", "cls": CollageTool,
-     "keywords": "collage grid photos pictures combine montage layout frame border",
-     "desc": "Put several pictures on one canvas: a grid, a row, a column or one big picture with the rest next to it. "
-             "Set the spacing, rounded corners, a border and the background (or see-through), see it while you change "
-             "things, then save it as PNG or JPEG or send it to Paint",
-     "icon": "collage", "colors": ("#f472b6", "#9d174d")},
     {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": SftpTool,
      "keywords": "sftp ftp server share",
      "desc": "Connect to a server over SFTP and move files between it and your computer, like FileZilla - "
@@ -264,11 +245,6 @@ TOOLS = [
      "desc": "See every scheduled task on this PC in one plain list, make a new one (run a program every day, "
              "every week, when you sign in...), switch one off, run one now or delete it",
      "icon": "calendar", "colors": ("#34d399", "#065f46")},
-    {"name": "Workflow", "short": "Workflow", "cls": WorkflowTool,
-     "desc": "Build your own chains of steps by dragging blocks onto a canvas and connecting them: pick files or watch a "
-             "folder, filter, scan, rename, convert, sort, zip, move, notify... Test with a dry run, then publish it so "
-             "it runs by itself",
-     "icon": "workflow", "colors": ("#fb7185", "#9f1239")},
     {"name": "Automation Hub", "short": "Automation", "cls": AutomationTool,
      "desc": "Rules that start by themselves: when a time comes, a new file appears, a USB stick is plugged in, a program starts "
              "or closes, you press a hotkey, a Discord message arrives, a Steam game starts or a tool finishes a job - then move "
@@ -283,7 +259,10 @@ TOOLS = [
 # Fields are the same as in TOOLS; the tool's own id and the tab id make up the entry's id ("<tool id>::<tab id>"),
 # which is also what the kill switch uses to switch off one tab.
 # tools that became a tab of another tool: old id -> (the tool's id, the tab), so a desktop shortcut or tray entry still works
-MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet"), "Speed Test": ("Network Tools", "speedtest")}
+MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet"), "Speed Test": ("Network Tools", "speedtest"),
+               "Background remover": ("Image tools", "bgremove"), "EXIF tool": ("Image tools", "exif"),
+               "Collage maker": ("Image tools", "collage"), "Batch image tools": ("Image tools", "batch"),
+               "Workflow": ("Automation Hub", "workflow")}
 
 TAB_ENTRIES = {
     "GIF creator": {
@@ -298,6 +277,20 @@ TAB_ENTRIES = {
                         "start delay, then trim, speed up or shrink it and save it"},
         "trim": {"name": "Video trimmer", "short": "Video trimmer", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
                  "desc": "Cut a piece out of a video or a GIF and save the part you want as a new file"},
+    },
+    "Image tools": {
+        "bgremove": {"name": "Background remover", "short": "Background remover", "icon": "cutout", "colors": ("#34d399", "#047857"),
+                     "desc": "Cut the subject out of a picture and make the background transparent, on your own PC (the picture "
+                             "is never uploaded). Tune the edge, do a whole folder at once, and send a cutout to Paint as a layer"},
+        "exif": {"name": "EXIF tool", "short": "EXIF tool", "icon": "exif", "colors": ("#38bdf8", "#0c4a6e"),
+                 "desc": "See what is written inside your pictures (camera, settings, date and the GPS place they were taken) "
+                         "and remove the location, the camera details or everything before you share them"},
+        "collage": {"name": "Collage maker", "short": "Collage maker", "icon": "collage", "colors": ("#f472b6", "#9d174d"),
+                    "desc": "Put several pictures on one canvas: a grid, a row, a column or one big picture with the rest next "
+                            "to it, then save it as PNG or JPEG or send it to Paint"},
+        "batch": {"name": "Batch image tools", "short": "Batch image tools", "icon": "imgbatch", "colors": ("#fb923c", "#9a3412"),
+                  "desc": "Do the same thing to a whole folder of pictures: crop to a ratio, resize, convert between PNG, JPEG, "
+                          "WebP, BMP and TIFF, and make the files lighter, even down to a size you set"},
     },
     "Slideshow Maker": {
         "slideshow": {"name": "Slideshow creator", "short": "Slideshow creator", "icon": "slides", "colors": ("#fb7185", "#9f1239"),
@@ -424,6 +417,10 @@ TAB_ENTRIES = {
                           "a Discord message, a Steam game or a finished job, then the steps to do"},
         "activity": {"name": "Automation activity", "short": "Automation activity", "icon": "bolt", "colors": ("#fbbf24", "#78350f"),
                      "desc": "Every time a rule ran, what it did and what went wrong"},
+        "workflow": {"name": "Workflow", "short": "Workflow", "icon": "workflow", "colors": ("#fb7185", "#9f1239"),
+                     "desc": "Build your own chains of steps by dragging blocks onto a canvas and connecting them: pick files or "
+                             "watch a folder, filter, scan, rename, convert, sort, zip, move, notify... Test with a dry run, then "
+                             "publish it so it runs by itself"},
     },
     "RPG Maker save editor": {
         "launcher": {"name": "Game launcher", "short": "Game launcher", "icon": "gamepad", "colors": ("#86efac", "#15803d"),
@@ -530,10 +527,7 @@ TOOL_SETTINGS = {
     "File Converter": ("converter",),
     "Temp Mail": ("tempmail", "tempmail_state"),
     "AI Upscaler": ("upscaler", "compress"),
-    "Background remover": ("bgremover",),
-    "EXIF tool": ("exiftool",),
-    "Batch image tools": ("imgbatch",),
-    "Collage maker": ("collage",),
+    "Image tools": ("bgremover", "exiftool", "imgbatch", "collage"),
     "SFTP": ("sftp", "sftp_server"),
     "PDF Editor": ("pdfeditor",),
     "Book reader": ("bookreader",),
@@ -559,7 +553,6 @@ TOOL_SETTINGS = {
     "Webcam Filters": ("webcam",),
     "Barcode & QR Scanner": ("qrscanner",),
     "Event Scheduler": ("scheduler",),
-    "Workflow": (),
     "Automation Hub": (),
 }
 

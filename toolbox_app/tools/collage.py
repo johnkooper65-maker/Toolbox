@@ -141,7 +141,7 @@ class CollageTool(BaseTool):
         self.trans_check.pack(side="left", padx=10)
 
         pv = _card(body, expand=True)
-        self.canvas = tk.Canvas(pv, height=PREVIEW_H + 10, highlightthickness=0)
+        self.canvas = core.PreviewCanvas(pv, height=PREVIEW_H + 10, highlightthickness=0)
         self.canvas.pack(fill="x")
         self.preview_note = tk.Label(pv, text="Add pictures to see the collage.", anchor="w", fg="#888888")
         self.preview_note.pack(fill="x", pady=(4, 0))

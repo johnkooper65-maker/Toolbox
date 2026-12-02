@@ -2135,6 +2135,9 @@ class ToolGrid(tk.Frame):
         ndx, ndy = cx - d["x0"], cy - d["y0"]
         c.move(f"tile{d['i']}", ndx - d["dx"], ndy - d["dy"])
         d["dx"], d["dy"] = ndx, ndy
+        base = self._pos.get(d["key"])
+        if base is not None:                                  # remember where the held tile is drawn: after the drop it
+            self._disp[d["key"]] = (base[0] + ndx, base[1] + ndy)   # slides from HERE to its place, not from where it was lifted
         self._a_target(cx, cy)
 
     def _a_loop(self):

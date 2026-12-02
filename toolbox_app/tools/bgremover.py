@@ -91,7 +91,7 @@ class BackgroundRemoverTool(BaseTool):
         resizer.make_resizable(self.tree, key="bgremover.list", min_size=(200, 60))
 
         pv = _card(body, expand=True)
-        self.canvas = tk.Canvas(pv, height=PREVIEW_SIDE + 10, highlightthickness=0)
+        self.canvas = core.PreviewCanvas(pv, height=PREVIEW_SIDE + 10, highlightthickness=0)
         self.canvas.pack(fill="x")
         self.preview_note = tk.Label(pv, text="Add a picture and pick it in the list to see the cutout.", anchor="w", fg="#888888")
         self.preview_note.pack(fill="x", pady=(4, 0))
@@ -357,10 +357,7 @@ class BackgroundRemoverTool(BaseTool):
         self.preview_note.config(text="Left: the picture. Right: the cutout.")
 
     def canvas_bg(self):
-        try:
-            return self.canvas.cget("bg")
-        except tk.TclError:
-            return "#202020"
+        return core.widget_bg_hex(self.canvas)
 
     def _show(self, img):
         self.canvas.delete("all")

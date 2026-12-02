@@ -22,11 +22,12 @@ def pump(t=.25):
     end = time.time() + t
     while time.time() < end: root.update(); time.sleep(.02)
 pump(.5)
-entry = [t for t in TOOLS if t["name"] == "Workflow"][0]
-check("registered with an icon that exists", entry["icon"] == "workflow")
+from toolbox_app.registry import TAB_ENTRIES, MOVED_TOOLS
+entry = [t for t in TOOLS if t["name"] == "Automation Hub"][0]
+check("a tab of the Automation Hub with an icon that exists", TAB_ENTRIES["Automation Hub"]["workflow"]["icon"] == "workflow" and MOVED_TOOLS["Workflow"] == ("Automation Hub", "workflow") and not any(t["name"] == "Workflow" for t in TOOLS))
 from toolbox_app import menu
 check("glyph exists", "workflow" in menu.ICON_GLYPHS)
-app.open_entry(entry); pump(.8); tool = app.tool
+app.open_entry(entry); pump(.8); app.tool.select_tab("workflow"); pump(.4); tool = app.tool.workflow
 check("opens", isinstance(tool, wt.WorkflowTool) and len(tool.workflows) == 1 and len(tool.wf["nodes"]) == 1)
 check("sidebar has tiles", len(tool.side_inner.winfo_children()) > 10)
 tool.search_var.set("zip"); pump(.1)

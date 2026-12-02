@@ -1,4 +1,5 @@
 """The logic behind the Silly tool's micro apps (everything that doesn't need a window), so it can be tested alone."""
+import contextlib
 import ctypes
 import io
 import json
@@ -477,6 +478,16 @@ class MemoryDesktop:
     def spacing(self):
         return self._spacing
 
+    batches = 0                      # how many times a batch (redraw switched off) was opened: the tests look at this
+    open_batches = 0
+
+    def begin_batch(self):
+        self.batches += 1
+        self.open_batches += 1
+
+    def end_batch(self):
+        self.open_batches -= 1
+
 
 class WinDesktop:
     """The real desktop's icon list (a SysListView32 inside Explorer), moved with messages."""
@@ -497,6 +508,10 @@ class WinDesktop:
         u.SendMessageW.restype = ctypes.c_ssize_t
         u.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
         u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        u.InvalidateRect.restype = wintypes.BOOL
+        u.InvalidateRect.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.BOOL]
+        u.UpdateWindow.restype = wintypes.BOOL
+        u.UpdateWindow.argtypes = [wintypes.HWND]
         u.GetWindowLongW.restype = ctypes.c_long
         u.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
         k.OpenProcess.restype = wintypes.HANDLE
@@ -538,6 +553,43 @@ class WinDesktop:
         try:
             self.k32.VirtualFreeEx(self.proc, self.remote, 0, 0x8000)
             self.k32.CloseHandle(self.proc)
+        except Exception:                                        # noqa: BLE001
+            pass
+
+    # A full desktop is slow when every single move repaints Explorer's icon list (and snaps to the grid, looking for a
+    # free cell): switch the repainting and the snapping off while a whole batch of icons is moved, then back on.
+    WM_SETREDRAW, LVM_SETEXTENDEDLISTVIEWSTYLE, LVM_GETEXTENDEDLISTVIEWSTYLE = 0x000B, 0x1036, 0x1037
+    LVS_EX_SNAPTOGRID = 0x00080000
+
+    def begin_batch(self):
+        u = self.user32
+        self._snap_was_on = False
+        try:
+            if int(u.SendMessageW(self.lv, self.LVM_GETEXTENDEDLISTVIEWSTYLE, 0, 0)) & self.LVS_EX_SNAPTOGRID:
+                u.SendMessageW(self.lv, self.LVM_SETEXTENDEDLISTVIEWSTYLE, self.LVS_EX_SNAPTOGRID, 0)
+                self._snap_was_on = True
+        except Exception:                                        # noqa: BLE001 - just slower, never wrong
+            self._snap_was_on = False
+        try:
+            u.SendMessageW(self.lv, self.WM_SETREDRAW, 0, 0)
+        except Exception:                                        # noqa: BLE001
+            pass
+
+    def end_batch(self):
+        u = self.user32
+        try:
+            u.SendMessageW(self.lv, self.WM_SETREDRAW, 1, 0)
+        except Exception:                                        # noqa: BLE001
+            pass
+        try:
+            if getattr(self, "_snap_was_on", False):
+                u.SendMessageW(self.lv, self.LVM_SETEXTENDEDLISTVIEWSTYLE, self.LVS_EX_SNAPTOGRID, self.LVS_EX_SNAPTOGRID)
+                self._snap_was_on = False
+        except Exception:                                        # noqa: BLE001
+            pass
+        try:
+            u.InvalidateRect(self.lv, None, True)
+            u.UpdateWindow(self.lv)
         except Exception:                                        # noqa: BLE001
             pass
 
@@ -583,9 +635,33 @@ def scatter_positions(n, area, spacing, rng=random):
     return out
 
 
-def scramble_icons(desk, backup_path, rng=random):
+@contextlib.contextmanager
+def batch(desk):
+    """Moving many icons: the desktop stops repainting (and snapping) until the last one is placed, then catches up.
+    Always switched back on, whatever happens in between."""
+    begin = getattr(desk, "begin_batch", None)
+    started = False
+    if begin is not None:
+        try:
+            begin()
+            started = True
+        except Exception:                                        # noqa: BLE001 - the moves still work, just slower
+            started = False
+    try:
+        yield
+    finally:
+        end = getattr(desk, "end_batch", None)
+        if started and end is not None:
+            try:
+                end()
+            except Exception:                                    # noqa: BLE001
+                pass
+
+
+def scramble_icons(desk, backup_path, rng=random, should_stop=None):
     """Put the desktop icons in random places. The original places are saved first (and an older save is never
-    overwritten, so the true originals can always be restored). Returns how many were moved."""
+    overwritten, so the true originals can always be restored). Returns how many were moved. `should_stop()` is asked
+    before every icon: when it says yes the moving stops at once (the caller then puts the icons back)."""
     if desk.auto_arrange():
         raise DesktopError("Your desktop is set to arrange icons automatically, so they can't be moved. (Right-click "
                            "the desktop > View > Auto arrange icons, to turn that off.)")
@@ -599,8 +675,12 @@ def scramble_icons(desk, backup_path, rng=random):
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"count": n, "positions": original, "saved": time.time()}, f)
         os.replace(tmp, backup_path)
-    for i, (x, y) in enumerate(scatter_positions(n, desk.area(), desk.spacing(), rng)):
-        desk.set(i, x, y)
+    places = scatter_positions(n, desk.area(), desk.spacing(), rng)
+    with batch(desk):
+        for i, (x, y) in enumerate(places):
+            if should_stop is not None and should_stop():
+                break
+            desk.set(i, x, y)
     return n
 
 
@@ -619,13 +699,57 @@ def restore_icons(desk, backup_path):
     if desk.count() != saved:
         raise DesktopError("The number of icons on your desktop has changed since, so Toolbox can't be sure which is "
                            "which. Right-click the desktop > Sort by to tidy them instead.")
-    for i, (x, y) in enumerate(pos):
-        desk.set(i, x, y)
+    with batch(desk):
+        for i, (x, y) in enumerate(pos):
+            desk.set(i, x, y)
     try:
         os.remove(backup_path)
     except OSError:
         pass
     return saved
+
+
+def pending_path(backup_path):
+    """A small marker next to the saved icon places: it exists while an earthquake is moving the icons (and is removed when it
+    finished properly). If it is found later, the earthquake was cut short and the icons are put back at once."""
+    return backup_path + ".quake"
+
+
+def mark_pending(backup_path):
+    try:
+        os.makedirs(os.path.dirname(backup_path) or ".", exist_ok=True)
+        with open(pending_path(backup_path), "w", encoding="utf-8") as f:
+            f.write(str(time.time()))
+    except OSError:
+        pass
+
+
+def clear_pending(backup_path):
+    try:
+        os.remove(pending_path(backup_path))
+    except OSError:
+        pass
+
+
+def has_pending(backup_path):
+    return os.path.exists(pending_path(backup_path))
+
+
+def revert_quake(desktop_factory, backup_path):
+    """The earthquake was cut short (the person left, the window closed, the program stopped): put the icons back where they
+    were. Returns how many were put back, or None when there was nothing to put back. Never raises."""
+    try:
+        if not has_icon_backup(backup_path):
+            return None
+        desk = desktop_factory()
+        try:
+            return restore_icons(desk, backup_path)
+        finally:
+            getattr(desk, "close", lambda: None)()
+    except Exception:                                            # noqa: BLE001 - a failsafe must never make things worse
+        return None
+    finally:
+        clear_pending(backup_path)
 
 
 # ------------------------------------------------------------------------------------------------ fake Windows update

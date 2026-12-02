@@ -363,6 +363,23 @@ def unique_path(dest_dir, stem, ext):
 COMBINE_KEY = "combine_game_emu"
 
 
+class PreviewCanvas(tk.Canvas):
+    """A picture-preview canvas that takes the theme's colour (a plain tk.Canvas stays the system's light grey, which showed
+    up as a white box in the dark themes)."""
+
+    def recolor(self, pal):
+        pass
+
+
+def widget_bg_hex(widget, fallback="#202020"):
+    """The background of a widget as #rrggbb (Windows reports names like 'systembuttonface' that Pillow cannot read)."""
+    try:
+        r, g, b = widget.winfo_rgb(widget.cget("bg"))
+        return "#%02x%02x%02x" % (r >> 8, g >> 8, b >> 8)
+    except tk.TclError:
+        return fallback
+
+
 class BaseTool(tk.Frame):
     """Shared plumbing: header with Back button, background-thread messages,
     and clean cancellation when you leave the tool."""

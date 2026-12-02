@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 from PIL import ImageTk
 
 from toolbox_app import imgbatch_engine as ie
-from toolbox_app import resizer
+from toolbox_app import core, resizer
 from toolbox_app.core import BaseTool, Cancelled, load_config, log_error, open_folder, save_config
 
 SETTINGS_KEY = "imgbatch"
@@ -170,7 +170,7 @@ class BatchImageTool(BaseTool):
 
         # ---- preview
         pv = _card(body, expand=True)
-        self.canvas = tk.Canvas(pv, height=PREVIEW_SIDE + 10, highlightthickness=0)
+        self.canvas = core.PreviewCanvas(pv, height=PREVIEW_SIDE + 10, highlightthickness=0)
         self.canvas.pack(fill="x")
         self.preview_note = tk.Label(pv, text="Pick a picture in the list to see how it will come out.", anchor="w", fg="#888888")
         self.preview_note.pack(fill="x", pady=(4, 0))

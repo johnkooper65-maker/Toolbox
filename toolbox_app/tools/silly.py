@@ -8,6 +8,7 @@ import os
 import random
 import shutil
 import sys
+import threading
 import time
 import tkinter as tk
 import webbrowser
@@ -363,6 +364,7 @@ class FireplaceApp(App):
 # ------------------------------------------------------------------------------------------------ earthquake
 class QuakeApp(App):
     DURATION = 6.0
+    LOCK_LIMIT = 75.0            # the "can't leave" lock never lasts longer than the quake plus this many seconds (no softlock)
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
@@ -371,9 +373,12 @@ class QuakeApp(App):
         tk.Label(self.frame, text="Earthquake Simulator", font=("Segoe UI", 14, "bold")).pack(pady=(10, 4))
         tk.Label(self.frame, text="Shakes the Toolbox window with a deep rumbling sound. If you leave the box ticked, the "
                                   "icons on your desktop are then thrown into random places.\n\nYou can put your icons "
-                                  "back with one click afterwards: Toolbox remembers where they were.",
+                                  "back with one click afterwards: Toolbox remembers where they were.\n\nWhile the earthquake "
+                                  "is happening you can't leave this screen. If it is cut short anyway, your icons are put back "
+                                  "by themselves.",
                  wraplength=520, justify="center").pack(pady=6)
-        tk.Checkbutton(self.frame, text="Also shuffle my desktop icons", variable=self.shuffle_var).pack()
+        self.shuffle_box = tk.Checkbutton(self.frame, text="Also shuffle my desktop icons", variable=self.shuffle_var)
+        self.shuffle_box.pack()
         self.go = tk.Button(self.frame, text="START THE EARTHQUAKE", font=("Segoe UI", 13, "bold"), fg="#ffffff",
                             bg="#c0392b", activebackground="#e74c3c", padx=20, pady=12, command=self.start)
         self.go.pack(pady=14)
@@ -381,25 +386,59 @@ class QuakeApp(App):
         self.status = tk.Label(self.frame, text="", wraplength=520, justify="center")
         self.status.pack(pady=6)
         self.shaking = False
+        self.active = False                                      # from START until the last icon is thrown (or it was cut short)
+        self.shuffle = False
+        self.deadline = 0.0
+        self.moved, self.home = False, (0, 0)
+        self._abort = threading.Event()
         self.refresh_restore()
 
     def say(self, text, problem=False):
         self.status.config(text=text, fg="#d9534f" if problem else self.tool.title_label.cget("fg"))
 
+    # ---- failsafe 1: nobody walks out of the earthquake while it is happening
+    def locked(self):
+        """True while the earthquake is happening: shaking, and then moving the desktop icons. (It lets go by itself after a
+        while whatever happens, so a stuck desktop can never keep somebody here.)"""
+        return bool(self.active and time.monotonic() < self.deadline)
+
+    def leave_refused(self):
+        try:
+            self.say("The earthquake is happening: you can't leave until it is over.", True)
+            self.frame.bell()
+        except tk.TclError:
+            pass
+
+    def _set_active(self, on):
+        self.active = on
+        try:
+            self.go.config(state="disabled" if on else "normal")
+            self.shuffle_box.config(state="disabled" if on else "normal")
+            self.tool.back_btn.config(state="disabled" if on else "normal")
+        except tk.TclError:
+            pass
+        self.refresh_restore()
+
     def refresh_restore(self):
         if se.has_icon_backup(self.tool.icon_backup()):
             self.restore_btn.pack(pady=4)
+            self.restore_btn.config(state="disabled" if self.active else "normal")
         else:
             self.restore_btn.pack_forget()
 
     def start(self):
-        if self.shaking:
+        if self.shaking or self.active:
             return False
         shuffle = bool(self.shuffle_var.get())
         self.tool.cfg["quake_icons"] = shuffle
         self.tool.save()
         self.shaking = True
-        self.go.config(state="disabled")
+        self.shuffle = shuffle
+        self._abort.clear()
+        self.deadline = time.monotonic() + self.DURATION + self.LOCK_LIMIT
+        self._set_active(True)
+        if shuffle:
+            se.mark_pending(self.tool.icon_backup())             # failsafe 2 also works after a crash: the next start puts them back
         self.say("Rumble rumble...")
         try:
             path = os.path.join(self.tool.data_dir, "rumble.wav")
@@ -419,18 +458,22 @@ class QuakeApp(App):
         self.step(shuffle)
         return True
 
+    def _window_home(self):
+        top = self.tool.winfo_toplevel()
+        try:
+            if self.moved:
+                top.geometry(f"+{self.home[0]}+{self.home[1]}")
+        except tk.TclError:
+            pass
+        self.tool.shake_stage(0, 0)
+
     def step(self, shuffle):
-        if not self.ok():
-            return
+        if not self.ok() or not self.active or self._abort.is_set():
+            return                                               # it was cut short: the failsafe has already put things back
         t = time.time() - self.t0
         top = self.tool.winfo_toplevel()
         if t >= self.DURATION:
-            if self.moved:
-                try:
-                    top.geometry(f"+{self.home[0]}+{self.home[1]}")
-                except tk.TclError:
-                    pass
-            self.tool.shake_stage(0, 0)
+            self._window_home()
             self.finish(shuffle)
             return
         dx, dy = se.shake_offset(t, self.DURATION, 16)
@@ -445,23 +488,32 @@ class QuakeApp(App):
 
     def finish(self, shuffle):
         self.shaking = False
-        self.go.config(state="normal")
         self.tool.sound.stop()
         if not shuffle:
+            self._set_active(False)
             self.say("The earthquake is over.")
             return
         cls = type(self.tool)
+        backup = self.tool.icon_backup()
+        self.say("The icons are flying...")
 
         def work():
-            desk = cls.desktop_factory()
-            try:
-                return se.scramble_icons(desk, self.tool.icon_backup())
-            finally:
-                getattr(desk, "close", lambda: None)()
+            with cls.icon_lock:
+                if self._abort.is_set():
+                    return 0
+                desk = cls.desktop_factory()
+                try:
+                    return se.scramble_icons(desk, backup, should_stop=self._abort.is_set)
+                finally:
+                    getattr(desk, "close", lambda: None)()
 
         def done(n, error):
             if not self.ok():
                 return
+            if self._abort.is_set():
+                return                                           # the failsafe already put everything back
+            se.clear_pending(backup)                             # it finished properly: nothing to put back by itself
+            self._set_active(False)
             if error is not None:
                 self.say(str(error) if isinstance(error, se.DesktopError) else "The desktop icons couldn't be moved.", True)
             else:
@@ -470,15 +522,43 @@ class QuakeApp(App):
 
         self.tool.background(work, done)
 
+    # ---- failsafe 2: whoever gets out of the earthquake anyway has their desktop put back at once
+    def leave_failsafe(self):
+        """The screen is being left (or Toolbox closed) while the earthquake is on: stop it and send the command that puts the
+        desktop icons back. Returns True when there was an earthquake to stop."""
+        if not self.active:
+            return False
+        self._abort.set()
+        self.active = False
+        self.shaking = False
+        try:
+            self.tool.sound.stop()
+        except Exception:                                        # noqa: BLE001
+            pass
+        self._window_home()
+        if self.shuffle:
+            cls = type(self.tool)
+            got = cls.icon_lock.acquire(timeout=8)               # the mover stops at the next icon; a stuck desktop is not waited for
+            try:
+                if got:
+                    se.revert_quake(cls.desktop_factory, self.tool.icon_backup())
+            finally:
+                if got:
+                    cls.icon_lock.release()
+        return True
+
     def restore(self):
+        if self.active:
+            return
         cls = type(self.tool)
 
         def work():
-            desk = cls.desktop_factory()
-            try:
-                return se.restore_icons(desk, self.tool.icon_backup())
-            finally:
-                getattr(desk, "close", lambda: None)()
+            with cls.icon_lock:
+                desk = cls.desktop_factory()
+                try:
+                    return se.restore_icons(desk, self.tool.icon_backup())
+                finally:
+                    getattr(desk, "close", lambda: None)()
 
         def done(n, error):
             if not self.ok():
@@ -492,6 +572,7 @@ class QuakeApp(App):
         self.tool.background(work, done)
 
     def close(self):
+        self.leave_failsafe()
         self.tool.sound.stop()
         self.tool.shake_stage(0, 0)
         super().close()
@@ -2451,6 +2532,7 @@ class SillyTool(BaseTool):
     pal = None
     allow_opaque_overlay = False
     data_dir = str(DATA_DIR / "silly")
+    icon_lock = threading.Lock()                                 # one thing at a time moves the desktop icons
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -2527,6 +2609,15 @@ class SillyTool(BaseTool):
         return se.FireMedia(os.path.join(self.data_dir, "fire"), type(self).media_get)
 
     # ------------------------------------------------------------ grid
+    def leave_locked(self):
+        """True while the earthquake is happening: the menu and the other tools wait (see Launcher.leave_refused)."""
+        app = self.app
+        return bool(app is not None and getattr(app, "locked", lambda: False)())
+
+    def leave_refused(self):
+        if self.app is not None and hasattr(self.app, "leave_refused"):
+            self.app.leave_refused()
+
     def clear_app(self):
         if self.app is not None:
             self.app.close()
@@ -2535,6 +2626,9 @@ class SillyTool(BaseTool):
             w.destroy()
 
     def show_grid(self):
+        if self.leave_locked():
+            self.leave_refused()
+            return
         self.clear_app()
         self.back_btn.pack_forget()
         self.tiles = {}
@@ -2664,9 +2758,23 @@ class SillyTool(BaseTool):
         self.save()
 
     def go_back(self):
+        if self.leave_locked():
+            self.leave_refused()
+            return
         self._shutdown()
         super().go_back()
 
     def destroy(self):
         self._shutdown()
         super().destroy()
+
+
+def recover_quake():
+    """Start-up failsafe: an earthquake that was cut short (Toolbox was closed by force, the PC lost power, ...) left a marker
+    behind. The desktop icons are put back before anybody notices. Quick when there is nothing to do."""
+    path = os.path.join(str(DATA_DIR / "silly"), "desktop_icons.json")
+    try:
+        if se.has_pending(path):
+            threading.Thread(target=lambda: se.revert_quake(se.WinDesktop, path), daemon=True).start()
+    except Exception:                                            # noqa: BLE001
+        pass

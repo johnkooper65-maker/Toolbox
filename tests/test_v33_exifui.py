@@ -33,9 +33,9 @@ def mk(name, gps=True):
     Image.new("RGB", (80, 60), (10, 200, 90)).save(d / name, exif=ex); return d / name
 a, b = mk("a.jpg"), mk("b.jpg", gps=False)
 Image.new("RGB", (20, 20)).save(d / "w.webp"); (d / "t.txt").write_text("x")
-check("a tool of its own", any(e["name"] == "EXIF tool" for e in registry.TOOLS) and list(registry.TAB_ENTRIES["AI Upscaler"]) == ["upscale", "compress"])
-check("opens", app.open_by_id("EXIF tool") is True and app._opened_tool.TITLE == "EXIF tool")
-tool = app._opened_tool; pump(.4)
+check("a tab of Image tools", any(e["name"] == "Image tools" for e in registry.TOOLS) and "exif" in registry.TAB_ENTRIES["Image tools"] and registry.MOVED_TOOLS["EXIF tool"] == ("Image tools", "exif") and list(registry.TAB_ENTRIES["AI Upscaler"]) == ["upscale", "compress"])
+check("opens", app.open_by_id("Image tools") is True and app._opened_tool.TITLE == "Image tools" and app._opened_tool.exif.TITLE == "EXIF tool")
+tool = app._opened_tool.exif; app._opened_tool.select_tab("exif"); pump(.4)
 check("adds pictures only", tool.add_paths([a, b, d / "w.webp", d / "t.txt"]) == 3 and len(tool.items) == 3)
 pump(.3)
 check("first is selected and shown", tool.selected_items()[0]["path"] == a)
