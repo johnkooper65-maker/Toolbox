@@ -121,7 +121,7 @@ TOOLS = [
     {"name": "CYOC reader", "short": "CYOC reader", "cls": CyocTool, "secret": "secret_cyoc",
      "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once (or all at once with one button), the chapters in a collapsible tree, the ways on as "
              "clickable lines at the end of the text, a way back, bookmarks, favorite chapters and marks for what is fully read. Chapters from "
-             "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list",
+             "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list, and a SpicyChat tab shows spicychat.ai in a built-in browser that keeps you logged in",
      "icon": "book", "colors": ("#6ee7b7", "#065f46")},
     {"name": "Mod manager", "short": "Mod manager", "cls": ModManagerTool,
      "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
