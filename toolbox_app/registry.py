@@ -25,6 +25,7 @@ from toolbox_app.tools.audiosplit import AudioSplitTool
 from toolbox_app.tools.autoinput import AutoClickerTool, AutoKeyTool
 from toolbox_app.tools.converter import ConverterTool
 from toolbox_app.tools.cyoc import CyocTool
+from toolbox_app.tools.spicychat import SpicyChatTool
 from toolbox_app.tools.decryptor import DecryptorTool
 from toolbox_app.tools.dicetool import DiceTool
 from toolbox_app.tools.displaymanager import DisplayManagerTool
@@ -121,8 +122,12 @@ TOOLS = [
     {"name": "CYOC reader", "short": "CYOC reader", "cls": CyocTool, "secret": "secret_cyoc",
      "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once (or all at once with one button), the chapters in a collapsible tree, the ways on as "
              "clickable lines at the end of the text, a way back, bookmarks, favorite chapters and marks for what is fully read. Chapters from "
-             "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list, and a SpicyChat tab shows spicychat.ai in a built-in browser that keeps you logged in",
+             "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list",
      "icon": "book", "colors": ("#6ee7b7", "#065f46")},
+    {"name": "SpicyChat", "short": "SpicyChat", "cls": SpicyChatTool, "secret": "secret_spicychat",
+     "desc": "spicychat.ai in a window of its own inside Toolbox: a built-in browser with back, forward, reload and an address bar "
+             "that keeps you logged in between visits",
+     "icon": "spicychat", "colors": ("#1f1f1f", "#141414")},
     {"name": "Mod manager", "short": "Mod manager", "cls": ModManagerTool,
      "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
              "handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your "

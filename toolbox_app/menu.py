@@ -489,11 +489,20 @@ def _glyph_bug(d, S, c):
     d.line([(cx + .05 * S, .24 * S), (cx + .13 * S, .13 * S)], fill=WHITE, width=w)
 
 
+def _glyph_spicychat(d, S, c):
+    # a picture symbol (a white speech bubble kept as a smooth mask), centred on the tile at 56% of its height
+    from toolbox_app import spicy_logo
+    mask = spicy_logo.logo_mask()
+    h = int(S * .56)
+    mask = mask.resize((max(1, round(mask.width * h / mask.height)), h), _resample())
+    d.bitmap(((S - mask.width) // 2, (S - mask.height) // 2), mask, fill=WHITE)
+
+
 ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calendar, "ascii": _glyph_ascii, "gauge": _glyph_gauge, "link": _glyph_link, "tree": _glyph_tree, "nodes": _glyph_nodes, "workflow": _glyph_workflow, "lock": _glyph_lock,
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim}
+               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim}
 
 
 def _load_font(px):

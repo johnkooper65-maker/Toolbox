@@ -82,10 +82,7 @@ class CyocTool(BaseTool):
             self.main_tabs.add(b, text="CYOC")
             self.writing_page = tk.Frame(self.main_tabs)
             self.main_tabs.add(self.writing_page, text="Writing.com")
-            self.spicy_page = tk.Frame(self.main_tabs)
-            self.main_tabs.add(self.spicy_page, text="SpicyChat")
             self._writing_built = False
-            self._spicy_built = False
             self.main_tabs.bind("<<NotebookTabChanged>>", self._tab_shown)
         top = tk.Frame(b)
         top.pack(fill="x", padx=10, pady=(8, 4))
@@ -130,15 +127,7 @@ class CyocTool(BaseTool):
                         reader.text.tag_configure(tag, foreground=link)
 
     def _tab_shown(self, _event=None):
-        """The Writing.com tab (a whole second reader) and the SpicyChat tab (a built-in browser) are built the first time they are opened."""
-        if self.main_tabs.select() == str(self.spicy_page) and not self._spicy_built:
-            self._spicy_built = True
-            from toolbox_app.tools.spicychat import SpicyChatTab
-            self.spicy = SpicyChatTab(self.spicy_page)
-            self.spicy.pack(fill="both", expand=True)
-            if theme.LAST_PAL:
-                theme.apply_theme_tree(self.spicy, theme.LAST_PAL)
-            self.after(50, self.spicy.start)             # after the tab is on screen: the browser needs a window to sit in
+        """The Writing.com tab is built the first time it is opened (it is a whole second reader)."""
         if self.main_tabs.select() == str(self.writing_page) and not self._writing_built:
             self._writing_built = True
             from toolbox_app.tools.writing_archive import WritingTab

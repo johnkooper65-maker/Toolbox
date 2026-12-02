@@ -1,9 +1,9 @@
-"""SpicyChat tab of the CYOC reader (a hidden tool): spicychat.ai inside Toolbox, in a built-in browser.
+"""SpicyChat (a hidden tool, opened with its own code): spicychat.ai inside Toolbox, in a built-in browser.
 
 The page is shown by the Microsoft Edge WebView2 engine (through the `tkwry` library), so the site works like it does in Edge.
 Everything the site remembers (the login, the cookies) is kept in Toolbox's own folder (DATA_DIR/spicychat_web), never in the
-person's normal browser. The tab has back / forward / reload / home, an address bar, "Open in my browser" and "Log out and clear".
-When the engine cannot start (no WebView2 runtime, or a copy of Toolbox without the library) the tab says so and offers the site
+person's normal browser. The tool has back / forward / reload / home, an address bar, "Open in my browser" and "Log out and clear".
+When the engine cannot start (no WebView2 runtime, or a copy of Toolbox without the library) the tool says so and offers the site
 in the normal browser instead. The library is imported only when the tab is first shown, so nothing else depends on it."""
 import sys
 import tkinter as tk
@@ -12,6 +12,7 @@ import webbrowser
 from tkinter import messagebox
 
 from toolbox_app import core
+from toolbox_app.core import BaseTool
 
 HOME = "https://spicychat.ai/"
 RUNTIME_URL = "https://developer.microsoft.com/microsoft-edge/webview2/"
@@ -72,7 +73,7 @@ class SpicyChatTab(tk.Frame):
         self.logout_btn.pack(side="left", padx=(6, 0))
         self.status = tk.Label(self, text="", anchor="w", fg="#888888")
         self.status.pack(fill="x", padx=10)
-        self.view = tk.Frame(self, bg="#000000")
+        self.view = tk.Frame(self, bg="#000000", height=420)
         self.view.pack(fill="both", expand=True, padx=8, pady=(2, 8))
         self.fail_box = None
 
@@ -237,3 +238,18 @@ class SpicyChatTab(tk.Frame):
             pass
         self.web = None
         super().destroy()
+
+
+class SpicyChatTool(BaseTool):
+    """The hidden SpicyChat tool: the browser fills the window. It is built when the tool is opened."""
+    TITLE = "SpicyChat"
+
+    def __init__(self, parent, on_back):
+        super().__init__(parent, on_back)
+        self.browser = SpicyChatTab(self.body)
+        self.browser.pack(fill="both", expand=True)
+        self.after(150, self._start)
+
+    def _start(self):
+        if self.alive and self.browser.winfo_exists():
+            self.browser.start()

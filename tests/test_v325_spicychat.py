@@ -1,4 +1,4 @@
-"""SpicyChat tab in the CYOC reader: the address rules, the toolbar, the failure box and the third tab (a fake `tkwry` stands in for
+"""The SpicyChat tool: the address rules, the toolbar, the failure box, the unlock code and the tile (a fake `tkwry` stands in for
 the browser engine; on Windows a real WebView is created too)."""
 import os, sys, tempfile, time, types
 sys.path.insert(0, os.environ.get("TOOLBOX_SRC", "/home/claude/stage/toolbox"))
@@ -121,20 +121,33 @@ FakeWebView.last.kw["on_creation_failed"](RuntimeError("late failure")); pump(.2
 check("a failure that arrives after the start shows the same explanation", t3.failed == "late failure" and t3.fail_box is not None, t3.failed)
 t3.destroy()
 
-# ---- the third tab of the CYOC reader
+# ---- the tool, its unlock code and its tile
 from toolbox_app.registry import TOOLS
-from toolbox_app.tools.cyoc import CyocTool
-CyocTool.fetch = staticmethod(lambda url: "")
+from toolbox_app import achievements, menu, system
+entry = [e for e in TOOLS if e["name"] == "SpicyChat"]
+check("SpicyChat is in the tool list, hidden behind its own switch", len(entry) == 1 and entry[0].get("secret") == "secret_spicychat" and entry[0]["cls"] is sp.SpicyChatTool, entry)
+check("its code opens it (and only that code)", achievements.hidden_code("Sp1cy") == "spicychat" and achievements.hidden_code(" Sp1cy ") == "spicychat" and achievements.hidden_code("sp1cy") is None and achievements.hidden_code("Spicy") is None and achievements.hidden_code("Transf0rm") == "cyoc")
+cy = [e for e in TOOLS if e["name"] == "CYOC reader"][0]
+check("the CYOC reader has no SpicyChat tab any more", "SpicyChat" not in cy["desc"])
 host = tk.Frame(root); host.pack(fill="both", expand=True)
-cy = CyocTool(host, lambda: None); cy.pack(fill="both", expand=True); pump(.2)
-names = [cy.main_tabs.tab(i, "text") for i in range(cy.main_tabs.index("end"))]
-check("the CYOC reader has a SpicyChat tab after the Writing.com one", names == ["CYOC", "Writing.com", "SpicyChat"], names)
-check("the browser is not made until the tab is opened", not cy._spicy_built and FakeWebView.last is not None and not hasattr(cy, "spicy"))
-cy.main_tabs.select(cy.spicy_page); pump(.5)
-check("opening the tab builds it and starts the browser", cy._spicy_built and cy.spicy.web is not None and cy.spicy.web.kw["url"] == sp.HOME, getattr(cy, "spicy", None))
-cy.main_tabs.select(0); pump(.1); cy.main_tabs.select(cy.spicy_page); pump(.2)
-check("opening it again does not make another", cy.spicy.web is FakeWebView.last)
-check("the tool's description mentions it", "SpicyChat" in [e for e in TOOLS if e["name"] == "CYOC reader"][0]["desc"])
+back = []
+tool = sp.SpicyChatTool(host, lambda: back.append(1)); tool.pack(fill="both", expand=True); pump(.6)
+check("the tool opens the browser by itself", tool.browser.web is not None and FakeWebView.last.kw["url"] == sp.HOME and tool.TITLE == "SpicyChat", tool.browser.failed)
+check("it uses the same login folder as the earlier tab (so the account carries over)", tool.browser.session.dir == str(core.DATA_DIR / "spicychat_web"))
+tool.go_back(); pump(.1)
+check("Back to menu leaves and closes the browser's store", back == [1] and "session closed" in log)
+tool.destroy()
+im = menu.render_icon_image(entry[0])
+import numpy as np
+arr = np.array(im.convert("RGB")).astype(int); h, w, _ = arr.shape
+white = (arr.min(axis=2) > 230)
+ys, xs = np.where(white)
+check("the tile is a dark rounded square with a white symbol", im.size == (menu.ICON_PX, menu.ICON_PX) and white.sum() > 0.1 * h * w and arr[h // 2, 3].max() < 60 and arr[0, 0].max() < 60)
+cx, cy_ = (xs.min() + xs.max()) / 2 / w, (ys.min() + ys.max()) / 2 / h
+check("the symbol is centred on the tile", abs(cx - .5) < .03 and abs(cy_ - .5) < .03, (cx, cy_))
+check("the symbol is big enough but leaves a margin", .45 < (ys.max() - ys.min()) / h < .7 and .45 < (xs.max() - xs.min()) / w < .7, ((ys.max() - ys.min()) / h, (xs.max() - xs.min()) / w))
+big = menu.render_icon_image(entry[0], size=256)
+check("it renders at other sizes too", big.size == (256, 256))
 check("no Tk callback raised", not errs, errs[:2])
 root.destroy()
 

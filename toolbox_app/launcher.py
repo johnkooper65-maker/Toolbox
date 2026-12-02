@@ -364,6 +364,9 @@ class Launcher:
         if action == "cyoc":
             system.set_setting("secret_cyoc", True)
             self.refresh_grid(animate=True)
+        elif action == "spicychat":
+            system.set_setting("secret_spicychat", True)
+            self.refresh_grid(animate=True)
         elif action == "pickaxe" and self.grid_widget is not None:
             self.grid_widget.secret.reset_code()
 

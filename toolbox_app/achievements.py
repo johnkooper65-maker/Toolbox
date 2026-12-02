@@ -31,12 +31,13 @@ def code_unlocks(text):
 
 
 _HIDDEN = {"7fe0008ee4c5a47ae0ec4745e31e95c5999e490d0ee67e489dd2f6b549b05653": "cyoc",
-           "07371a60ba15043716cd14ba536dc0475eab67348e9f496485417ac24f9d215a": "pickaxe"}
+           "07371a60ba15043716cd14ba536dc0475eab67348e9f496485417ac24f9d215a": "pickaxe",
+           "abde921fe7f7c262f76eec876f5d45d3c9fbedefba27e12c7d14c6f69d9a094b": "spicychat"}
 HIDDEN_LISTENERS = []                      # called with the name of a hidden thing when its code was typed in the password prompt
 
 
 def hidden_code(text):
-    """The hidden thing a typed code opens ("cyoc", "pickaxe"), or None."""
+    """The hidden thing a typed code opens ("cyoc", "pickaxe", "spicychat"), or None."""
     return _HIDDEN.get(_hash(str(text).strip()))
 
 
