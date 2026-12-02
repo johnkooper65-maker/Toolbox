@@ -28,9 +28,9 @@ ks._api = lambda path="": f"http://127.0.0.1:{srv.server_port}/contents{path}"
 # password
 assert not ks.check_password("wrong") and not ks.check_password("123") and not ks.check_password("x")
 assert ks.locked_seconds() > 0 and not ks.check_password("30032004"), "locked out should refuse even the right one"
-ks._attempts["locked_until"] = 0
+ks.reset_lock()
 assert ks.check_password("30032004") and not ks.check_password("30032005"); print("password OK")
-ks._attempts.update(count=0, locked_until=0)
+ks.reset_lock()
 
 # remote file
 assert ks.fetch_remote() == ({}, None)

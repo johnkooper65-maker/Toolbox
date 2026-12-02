@@ -74,7 +74,10 @@ lh = menu._font(menu.fnt(10)).metrics("linespace")
 if lh <= 17: check("at 100% nothing is cut", len(g._cut) == 0, [app.label_for(g.tools[k]) for k in g._cut])
 else: print("skip: sandbox font linespace", lh, "cut:", [app.label_for(g.tools[k]) for k in g._cut])
 
-# ---- Shift + drag
+# ---- Shift + drag (the classic view keeps the reorder-by-drag; the Android view has its own, see test_v33_menuui)
+from toolbox_app import system as _system
+_system.set_setting('classic_view', True); app.classic_changed(); pump(.4)
+g = app.grid_widget; c = g.canvas
 def tile_center(i):
     x1, y1, x2, y2 = g._rects[i]
     return int((x1 + x2) / 2 - c.canvasx(0)), int((y1 + y2) / 2 - c.canvasy(0))

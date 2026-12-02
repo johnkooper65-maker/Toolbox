@@ -47,6 +47,10 @@ KEYS = [
      "secret": True, "optional": True, "url": "https://elevenlabs.io/app/settings/api-keys", "button": "Get a free key",
      "hint": "Unlocks character voices on the Voice changer tab. The free plan includes the API; sign up, then open "
              "Developers > API Keys."},
+    {"id": "curseforge", "label": "CurseForge API key (optional)", "tool": "Mod manager", "cfg": "curseforge_key",
+     "secret": True, "optional": True, "url": "https://console.curseforge.com/", "button": "Get a free key",
+     "hint": "Lets the Mod manager install Minecraft modpacks exported from CurseForge. Sign in on the CurseForge "
+             "console, then open API keys."},
     {"id": "fakeyou", "label": "FakeYou API token (optional)", "tool": "Mic tools", "cfg": "fakeyou_key",
      "secret": True, "optional": True, "url": "https://fakeyou.com/", "button": "Open FakeYou",
      "hint": "Unlocks the FakeYou character voices (type a line, hear it). Log in on FakeYou and paste your API token "

@@ -12,6 +12,17 @@ How it works
     * Paths inside the settings that point into the data folder are rewritten when the data moves (and when the USB
       stick gets another drive letter on the next PC), so pictures and backgrounds are always found.
 
+Your own data folder (33.0): Settings > Your data > "Data folder" can point Toolbox's settings and data at any folder you
+pick (OneDrive, Dropbox, a USB stick). The choice is a small file in the user folder, `.toolbox_location.json`:
+    {"folder": "D:\\Dropbox\\ToolboxData", "since": <time it was chosen>, "from": <where the data was before>}
+    * The folder holds `config.json` and `data/`, like the portable folder. Choosing a folder COPIES the current settings and
+      data there (nothing is moved or deleted); a folder that already holds Toolbox data (the second PC) can be used as
+      it is, topped up with what it lacks, or filled from this PC.
+    * Toolbox looks at the file once, at start-up. A folder that can't be reached (an unplugged stick) makes this run use
+      the PC's own data, with a note, and the choice stays.
+    * "Use the default folder again" copies back what changed and removes the file.
+    * Portable mode (the switch next to Toolbox.exe) wins over it while it is on.
+
 Nothing here touches the screen: the Settings page, core.py and the tests use these functions."""
 import filecmp
 import json
@@ -68,10 +79,55 @@ def portable_paths(base=None):
     return root / "data", root / "config.json"
 
 
-def regular_paths(home=None):
-    """(data folder, settings file) in the user folder: what Toolbox uses normally."""
+LOCATION_NAME = ".toolbox_location.json"   # in the user folder: the data folder the person picked (see the top of this file)
+DATA_SUBFOLDER = "ToolboxData"             # made inside a picked folder that is not a Toolbox data folder already
+_STARTED = time.time()                     # when this run began (the last-changes copy at the end only covers this run)
+# Left out when the data goes to another folder: things that belong to this PC (the old program versions kept for
+# "go back", the browser profile of the SpicyChat tool, which Windows ties to this account, and the malware Quarantine
+# - never into a cloud folder) ...
+NEVER_COPY = ("rollback", "spicychat_web", "quarantine", "error.log")
+# ... and the big downloads that Toolbox fetches again when a tool needs them (voice engine, upscaler models, the mod
+# manager's cache). They are only copied when the person asks for it.
+HEAVY = ("engines", "rvc", "modmanager")
+
+
+def default_paths(home=None):
+    """(data folder, settings file) in the user folder: where Toolbox keeps things unless another folder was picked."""
     home = Path(home) if home else Path.home()
     return home / ".toolbox_data", home / ".toolbox_config.json"
+
+
+def location_file(home=None):
+    return (Path(home) if home else Path.home()) / LOCATION_NAME
+
+
+def read_location(home=None):
+    """The saved choice of data folder: {"folder", "since", "from"} (empty when none was picked or the file is bad)."""
+    try:
+        data = json.loads(location_file(home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get("folder"), str) or not data["folder"].strip():
+        return {}
+    return data
+
+
+def custom_root(home=None):
+    """The folder picked as the place for the data, or None."""
+    folder = read_location(home).get("folder")
+    return Path(folder) if folder else None
+
+
+def custom_paths(root):
+    """(data folder, settings file) inside a picked folder."""
+    root = Path(root)
+    return root / "data", root / "config.json"
+
+
+def regular_paths(home=None):
+    """(data folder, settings file) used when portable mode is off: the picked folder, else the user folder."""
+    root = custom_root(home)
+    return custom_paths(root) if root is not None else default_paths(home)
 
 
 def writable(folder):
@@ -94,12 +150,35 @@ class Location:
         self.data_dir, self.config_path, self.portable, self.note = Path(data_dir), Path(config_path), portable, note
 
 
+def _usable_root(root):
+    return root.is_dir() and writable(root)
+
+
+def _regular_location(home=None):
+    """Where a run without portable mode keeps things, and a note when the picked folder could not be used."""
+    root = custom_root(home)
+    if root is None:
+        data, cfg = default_paths(home)
+        return data, cfg, False, ""
+    if _usable_root(root):
+        data, cfg = custom_paths(root)
+        try:
+            data.mkdir(parents=True, exist_ok=True)
+            _follow_the_move(data, cfg)
+        except OSError:
+            pass
+        return data, cfg, True, ""
+    data, cfg = default_paths(home)
+    return data, cfg, False, (f"The data folder you picked ({root}) can't be reached (a USB stick that is not plugged "
+                              "in, or a folder that was moved?), so this PC's own settings are used for now.")
+
+
 def resolve(base=None, home=None):
     """Decide at start-up (core.py calls this once): portable folder when the switch is on and the place can be written
-    to, otherwise the user folder."""
-    data, cfg = regular_paths(home)
+    to, otherwise the folder picked in Settings, otherwise the user folder."""
+    data, cfg, _custom, note = _regular_location(home)
     if not flag_on(base):
-        return Location(data, cfg, False)
+        return Location(data, cfg, False, note)
     pdata, pcfg = portable_paths(base)
     if not writable(pdata.parent):
         return Location(data, cfg, False, "Portable mode is on, but Toolbox can't write next to itself here, so the "
@@ -236,14 +315,30 @@ def _copy_one(src, dst, old, new):
         shutil.copy2(src, dst)
 
 
-def copy_files(src_dir, dst_dir, old, new, only_missing=False, newer_than=None, margin=SAME_TIME):
+def _walk_files(src_dir, skip=()):
+    """Every file under `src_dir` (sorted), without the top-level folders or files named in `skip`."""
+    skip = {str(n).lower() for n in skip}
+    out = []
+    src_dir = Path(src_dir)
+    for dirpath, dirnames, filenames in os.walk(src_dir):
+        here = Path(dirpath)
+        if here == src_dir and skip:
+            dirnames[:] = [d for d in dirnames if d.lower() not in skip]
+            filenames = [f for f in filenames if f.lower() not in skip]
+        dirnames.sort()
+        out.extend(here / f for f in sorted(filenames))
+    return sorted(out)
+
+
+def copy_files(src_dir, dst_dir, old, new, only_missing=False, newer_than=None, margin=SAME_TIME, skip=()):
     """Copy files of `src_dir` to `dst_dir`: the ones that are missing there, and (unless only_missing) the ones that
-    differ and are newer here. `newer_than` limits it to files changed after that moment. Never deletes."""
+    differ and are newer here. `newer_than` limits it to files changed after that moment. `skip` names top-level
+    folders that are left out. Never deletes."""
     rep = Report()
     src_dir, dst_dir = Path(src_dir), Path(dst_dir)
     if not src_dir.is_dir():
         return rep
-    for src in sorted(src_dir.rglob("*")):
+    for src in _walk_files(src_dir, skip):
         try:
             if not src.is_file() or src.name in (STATE_NAME,) or src.name.startswith(".write_test_"):
                 continue
@@ -338,18 +433,18 @@ def disable(base=None, home=None):
     return rep
 
 
-def sync_back(pdata, pcfg, rdata, rcfg):
+def sync_back(pdata, pcfg, rdata, rcfg, skip=()):
     """Portable -> this PC: the files and settings that changed in portable mode."""
     pdata, rdata = Path(pdata), Path(rdata)
-    rep = copy_files(pdata, rdata, pdata, rdata)
+    rep = copy_files(pdata, rdata, pdata, rdata, skip=skip)
     rep.settings = copy_settings(pcfg, rcfg, pdata, rdata)
     return rep
 
 
-def sync_forward(rdata, rcfg, pdata, pcfg, since):
+def sync_forward(rdata, rcfg, pdata, pcfg, since, skip=()):
     """This PC -> portable: only what changed after the switch was turned on while Toolbox was already running."""
     rdata, pdata = Path(rdata), Path(pdata)
-    rep = copy_files(rdata, pdata, rdata, pdata, newer_than=since, margin=0)
+    rep = copy_files(rdata, pdata, rdata, pdata, newer_than=since, margin=0, skip=skip)
     try:
         if Path(rcfg).stat().st_mtime > since:
             rep.settings = copy_settings(rcfg, pcfg, rdata, pdata, margin=0)
@@ -364,6 +459,8 @@ def finish(running_portable, data_dir, config_path, base=None, home=None):
     on = flag_on(base)
     rdata, rcfg = regular_paths(home)
     pdata, pcfg = portable_paths(base)
+    if not running_portable and not on:
+        return _finish_folder_change(data_dir, config_path, home)
     if running_portable and not on:
         return sync_back(data_dir, config_path, rdata, rcfg)
     if not running_portable and on:
@@ -372,6 +469,175 @@ def finish(running_portable, data_dir, config_path, base=None, home=None):
             return None
         return sync_forward(data_dir, config_path, pdata, pcfg, since)
     return None
+
+
+# ------------------------------------------------------------------ the data folder picked in Settings
+def _has_data(root):
+    """True when `root` already holds Toolbox data (a settings file, or anything in its data folder)."""
+    data, cfg = custom_paths(root)
+    try:
+        return cfg.is_file() or (data.is_dir() and any(data.iterdir()))
+    except OSError:
+        return False
+
+
+def folder_for(picked):
+    """The folder Toolbox would really use for a picked one: the picked folder itself when it is a Toolbox data
+    folder already (or is called ToolboxData), else a ToolboxData folder inside it."""
+    picked = Path(picked)
+    if picked.name.lower() == DATA_SUBFOLDER.lower() or _has_data(picked):
+        return picked
+    return picked / DATA_SUBFOLDER
+
+
+def _inside(child, parent):
+    try:
+        child, parent = Path(os.path.abspath(child)), Path(os.path.abspath(parent))
+    except (OSError, ValueError):
+        return False
+    return parent == child or parent in child.parents
+
+
+def folder_state(picked, home=None):
+    """What choosing `picked` would mean: {"root", "has_data", "same", "error"}. `error` is text for the person, or ''."""
+    out = {"root": None, "has_data": False, "same": False, "error": ""}
+    picked = Path(picked) if picked else None
+    if picked is None or not str(picked).strip():
+        out["error"] = "No folder was picked."
+        return out
+    if not picked.is_dir():
+        out["error"] = "That folder does not exist."
+        return out
+    root = folder_for(picked)
+    out["root"] = root
+    cur_data, _cfg = regular_paths(home)
+    if _norm(custom_paths(root)[0]) == _norm(cur_data):
+        out["same"] = True
+        return out
+    if _inside(root, cur_data) or _inside(cur_data, root):
+        out["error"] = "Pick a folder outside the one Toolbox keeps its data in now."
+        return out
+    if not writable(root if root.exists() else root.parent):
+        out["error"] = "Toolbox can't save files in that folder (is it locked, or a drive that is read-only?)."
+        return out
+    out["has_data"] = _has_data(root)
+    return out
+
+
+def estimate(with_heavy=False, home=None):
+    """(files, bytes) a change of folder would copy from the current data folder."""
+    data, _cfg = regular_paths(home)
+    skip = NEVER_COPY + (() if with_heavy else HEAVY)
+    files = size = 0
+    for p in _walk_files(data, skip):
+        try:
+            if p.is_file() and p.name != STATE_NAME:
+                files += 1
+                size += p.stat().st_size
+        except OSError:
+            continue
+    return files, size
+
+
+def heavy_present(home=None):
+    """Names of the big downloads (HEAVY) that exist in the current data folder, with their sizes: [(name, bytes)]."""
+    data, _cfg = regular_paths(home)
+    out = []
+    for name in HEAVY:
+        folder = data / name
+        if not folder.is_dir():
+            continue
+        size = 0
+        for p in _walk_files(folder):
+            try:
+                size += p.stat().st_size
+            except OSError:
+                pass
+        out.append((name, size))
+    return out
+
+
+def change_folder(picked, mode="copy", home=None, clock=time.time, with_heavy=False):
+    """Make `picked` the place for Toolbox's settings and data from the next start. The current settings and data are
+    copied there first; nothing is moved or deleted. When the folder already holds Toolbox data, `mode` says what
+    happens: "copy" (this PC's newer files and settings go there, the rest of it stays), "merge" (only what is missing
+    there is added) or "use" (nothing is copied; the folder is used as it is). Things that belong to this PC (NEVER_COPY)
+    are never copied, and the big downloads (HEAVY) only with `with_heavy`. Returns a Report."""
+    if mode not in ("copy", "merge", "use"):
+        raise PortableError("Unknown way of choosing the folder.")
+    state = folder_state(picked, home)
+    if state["error"]:
+        raise PortableError(state["error"])
+    if state["same"]:
+        raise PortableError("Toolbox already keeps its data in that folder.")
+    root = state["root"]
+    ndata, ncfg = custom_paths(root)
+    odata, ocfg = regular_paths(home)
+    rep = Report()
+    fresh_state = not (ndata / STATE_NAME).is_file()
+    try:
+        ndata.mkdir(parents=True, exist_ok=True)
+        if mode != "use":
+            only_missing = mode == "merge"
+            skip = NEVER_COPY + (() if with_heavy else HEAVY)
+            rep = copy_files(odata, ndata, odata, ndata, only_missing=only_missing, skip=skip)
+            rep.settings = copy_settings(ocfg, ncfg, odata, ndata, only_missing=only_missing)
+        if fresh_state:
+            _write_json(ndata / STATE_NAME, {"data_dir": str(ndata)})
+        _write_json(location_file(home), {"folder": str(root), "since": clock(), "from": str(odata)})
+    except OSError as exc:
+        raise PortableError(f"Toolbox could not copy your data there: {exc}") from None
+    return rep
+
+
+def reset_folder(home=None):
+    """Go back to the user folder: what changed in the picked folder is copied back, then the choice is forgotten.
+    Returns a Report."""
+    root = custom_root(home)
+    if root is None:
+        raise PortableError("Toolbox already keeps its data in your user folder.")
+    cdata, ccfg = custom_paths(root)
+    ddata, dcfg = default_paths(home)
+    rep = Report()
+    try:
+        ddata.mkdir(parents=True, exist_ok=True)
+        if cdata.is_dir():
+            rep = sync_back(cdata, ccfg, ddata, dcfg, skip=NEVER_COPY + HEAVY)
+        location_file(home).unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise PortableError(f"Toolbox could not go back to your user folder: {exc}") from None
+    return rep
+
+
+def _finish_folder_change(data_dir, config_path, home=None):
+    """The place for the data was changed while this run was going (a folder picked, another one picked, or the user
+    folder chosen again): this run kept writing to the old place. Copy what changed since to the new one. A run that
+    already uses the right place has nothing to do."""
+    want_data, want_cfg = regular_paths(home)
+    if _norm(want_data) == _norm(data_dir):
+        return None
+    loc = read_location(home)
+    since = loc.get("since") if loc else None
+    if loc and isinstance(since, (int, float)) and since >= _STARTED - 1:
+        threshold = since                           # picked during this run
+    elif not loc and _norm(data_dir) != _norm(default_paths(home)[0]):
+        threshold = _STARTED - 1                    # the choice was removed during this run: everything it changed
+    else:
+        return None                                 # (a picked folder that could not be reached at start-up: left alone)
+    if not Path(want_data).parent.is_dir():
+        return None
+    return sync_forward(data_dir, config_path, want_data, want_cfg, threshold, skip=NEVER_COPY + HEAVY)
+
+
+def pending_folder_restart(running_data_dir, home=None, base=None):
+    """True when the saved choice of folder is another one than this run is using (a restart is needed)."""
+    if flag_on(base):
+        return False                                # portable mode decides while it is on
+    root = custom_root(home)
+    want = custom_paths(root)[0] if root is not None and _usable_root(root) else default_paths(home)[0]
+    return _norm(want) != _norm(running_data_dir)
 
 
 def pending_restart(running_portable, base=None):

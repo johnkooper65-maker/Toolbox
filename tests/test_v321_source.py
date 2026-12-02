@@ -54,7 +54,7 @@ def pump(t=.25, cond=None):
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 system.set_setting("adult_content", True)
 D.set_path(dl); pump(.2); D.nb.select(D.browse_page)
 check("the first page loads (All sources)", pump(5, lambda: not D.busy and len(D.items) > 0 and D.source_key() == ""), len(D.items))

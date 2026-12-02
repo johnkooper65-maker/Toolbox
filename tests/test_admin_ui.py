@@ -42,7 +42,7 @@ def triple():
         except tk.TclError: break          # (the testers window closes itself once the admin window opens)
 def drive_dialog(password, expect_note=None):
     def run():
-        dlgs = [w for w in find(root, tk.Toplevel) if w.title() == "Admin"]
+        dlgs = [w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"]
         d = dlgs[0]; e = find(d, tk.Entry)[0]; e.insert(0, password)
         find(d, tk.Button, "OK")[0].invoke()
         if expect_note:

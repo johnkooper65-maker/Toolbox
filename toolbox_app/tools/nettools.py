@@ -1,5 +1,5 @@
-"""Network Tools: Connections (every TCP/UDP connection and the program that owns it) and Devices (what is on your
-local network: IP address, MAC address and name)."""
+"""Network Tools: Connections (every TCP/UDP connection and the program that owns it), Devices (what is on your
+local network: IP address, MAC address and name) and the Speed test."""
 import csv
 import io
 import threading
@@ -12,6 +12,7 @@ from toolbox_app import net_engine as ne
 from toolbox_app import notify, theme
 from toolbox_app.core import BaseTool, load_config, save_config
 from toolbox_app.theme import PALETTES
+from toolbox_app.tools.speedtest import SpeedTestTab
 
 SETTINGS_KEY = "nettools"
 REFRESH_MS = 3000
@@ -35,7 +36,7 @@ def _card(parent):
 
 class NetworkTool(BaseTool):
     TITLE = "Network Tools"
-    TABS = [("connections", "Connections"), ("devices", "Devices")]
+    TABS = [("connections", "Connections"), ("devices", "Devices"), ("speedtest", "Speed test")]
     list_connections = staticmethod(ne.list_connections)       # tests replace these
     find_devices = staticmethod(ne.find_devices)
     end_process = staticmethod(ne.end_process)
@@ -71,6 +72,13 @@ class NetworkTool(BaseTool):
 
     def apply_theme_extras(self, pal):
         self.pal = pal
+        self.speed_tab.apply_theme_extras(pal)
+
+    @property
+    def running(self):
+        """A speed test is under way (the launcher then keeps the tool instead of closing it when nobody looks)."""
+        tab = getattr(self, "speed_tab", None)
+        return bool(tab is not None and tab.running)
 
     # ---------------------------------------------------------------- layout
     def _build_ui(self):
@@ -79,8 +87,10 @@ class NetworkTool(BaseTool):
         conn, dev = tk.Frame(nb), tk.Frame(nb)
         nb.add(conn, text="  Connections  ")
         nb.add(dev, text="  Devices  ")
+        self.speed_tab = SpeedTestTab(nb)
+        nb.add(self.speed_tab, text="  Speed test  ")
         self.notebook = nb
-        self.register_tabs(nb, [("connections", conn), ("devices", dev)])
+        self.register_tabs(nb, [("connections", conn), ("devices", dev), ("speedtest", self.speed_tab)])
         self._build_connections(conn)
         self._build_devices(dev)
 
@@ -486,6 +496,8 @@ class NetworkTool(BaseTool):
     def go_back(self):
         if self.scan_cancel is not None:
             self.scan_cancel.set()
+        self.speed_tab.keep_alive = self.keep_alive
+        self.speed_tab.leave()
         self.save()
         super().go_back()
 

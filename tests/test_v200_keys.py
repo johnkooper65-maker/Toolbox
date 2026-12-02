@@ -21,9 +21,9 @@ messagebox.showinfo = lambda *a, **k: None
 
 # ---------------------------------------------------------------- the list itself
 ids = [k["id"] for k in apikeys.KEYS]
-check("list holds Rule 34 (id + key), GG.deals and the Discord bot", ids == ["r34_user", "r34_key", "ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "fakeyou"], ids)
+check("list holds Rule 34 (id + key), GG.deals and the Discord bot", ids == ["r34_user", "r34_key", "ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], ids)
 check("every entry has a link and a button text", all(k["url"].startswith("https://") and k["button"] for k in apikeys.KEYS))
-check("they are saved under the keys the tools read", [k["cfg"] for k in apikeys.KEYS] == ["r34_user_id", "r34_api_key", "ggdeals_key", "steam_web_key", "discord_token", "giphy_key", "klipy_key", "virustotal_key", "elevenlabs_key", "fakeyou_key"])
+check("they are saved under the keys the tools read", [k["cfg"] for k in apikeys.KEYS] == ["r34_user_id", "r34_api_key", "ggdeals_key", "steam_web_key", "discord_token", "giphy_key", "klipy_key", "virustotal_key", "elevenlabs_key", "curseforge_key", "fakeyou_key"])
 check("all four missing on a fresh start", len(apikeys.missing()) == 4 and apikeys.should_prompt())
 save_config({"ggdeals_key": "abc"})
 check("missing() skips a stored one", [k["id"] for k in apikeys.missing()] == ["r34_user", "r34_key", "discord"])

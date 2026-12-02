@@ -2246,6 +2246,27 @@ class PaintTool(BaseTool):
         """From Explorer's right-click Toolbox menu."""
         return self.open_path(path)
 
+    def import_cutout(self, path):
+        """A picture from another tool (a background cutout): it becomes the picture when Paint's is still empty, else a
+        new layer on top, transparent parts staying transparent. True when it is in."""
+        try:
+            doc = pe.open_document(path)
+        except pe.PaintError as exc:
+            messagebox.showwarning("Paint", str(exc), parent=self)
+            return False
+        except Exception:                               # noqa: BLE001
+            log_error()
+            return False
+        imported = self.__dict__.setdefault("_imported_docs", set())
+        if self._is_blank(self.doc) and id(self.doc) not in imported:
+            self._set_doc(doc)
+            imported.add(id(doc))
+            self.say(f"{Path(path).name} is open.")
+            return True
+        before = len(self.doc.layers)
+        self.put_picture(doc.merged_image(), (0, 0), Path(path).stem)
+        return len(self.doc.layers) > before
+
     def open_path(self, path):
         try:
             same = os.path.normcase(os.path.abspath(path))

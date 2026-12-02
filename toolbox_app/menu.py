@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 import tkinter.font as tkfont
 
-from toolbox_app import dpi, media, rainbow
+from toolbox_app import dpi, media, menulayout, rainbow
 from toolbox_app.core import DATA_DIR
 from toolbox_app.rubberband import RubberBand
 from toolbox_app.scroll import install_wheel, scroll_batched
@@ -387,6 +387,11 @@ def _glyph_workflow(d, S, c):
     d.rounded_rectangle([.64 * S, .62 * S, .88 * S, .82 * S], radius=int(.04 * S), fill=WHITE)
 
 
+def _glyph_bolt(d, S, c):
+    # a lightning bolt (things that start by themselves)
+    d.polygon([(.56 * S, .10 * S), (.24 * S, .55 * S), (.44 * S, .55 * S), (.36 * S, .90 * S), (.76 * S, .42 * S), (.54 * S, .42 * S)], fill=WHITE)
+
+
 def _glyph_lock(d, S, c):
     # a padlock
     w = max(3, int(.07 * S))
@@ -475,6 +480,60 @@ def _glyph_trim(d, S, c):
                             outline=c, width=max(1, int(.012 * S)))
 
 
+def _glyph_diskmap(d, S, c):
+    # a treemap: one big block and a few smaller ones that fill a rounded box
+    w = max(2, int(.04 * S))
+    d.rounded_rectangle([.12 * S, .16 * S, .88 * S, .84 * S], radius=int(.05 * S), outline=WHITE, width=w)
+    d.rectangle([.12 * S + w, .16 * S + w, .52 * S, .84 * S - w], fill=WHITE)
+    d.line([(.52 * S, .50 * S), (.88 * S, .50 * S)], fill=WHITE, width=w)
+    d.line([(.70 * S, .50 * S), (.70 * S, .84 * S)], fill=WHITE, width=w)
+
+
+def _glyph_broom(d, S, c):
+    # a broom: handle on a slant, bristles at the bottom
+    w = max(3, int(.06 * S))
+    d.line([(.72 * S, .14 * S), (.46 * S, .56 * S)], fill=WHITE, width=w)
+    d.polygon([(.34 * S, .52 * S), (.58 * S, .62 * S), (.70 * S, .86 * S), (.20 * S, .86 * S)], fill=WHITE)
+    for x in (.30, .40, .50, .60):
+        d.line([(x * S, .66 * S), (x * S - .04 * S, .84 * S)], fill=c, width=max(1, int(.02 * S)))
+
+
+def _glyph_cutout(d, S, c):
+    # a person-shaped cutout (head and shoulders) with a dashed outline around it
+    w = max(2, int(.035 * S))
+    d.ellipse([.38 * S, .20 * S, .62 * S, .44 * S], fill=WHITE)
+    d.pieslice([.24 * S, .48 * S, .76 * S, 1.00 * S], 180, 360, fill=WHITE)
+    for x in range(int(.10 * S), int(.90 * S), max(6, int(.10 * S))):
+        d.line([(x, .10 * S), (x + .05 * S, .10 * S)], fill=WHITE, width=w)
+        d.line([(x, .90 * S), (x + .05 * S, .90 * S)], fill=WHITE, width=w)
+    for y in range(int(.10 * S), int(.90 * S), max(6, int(.10 * S))):
+        d.line([(.10 * S, y), (.10 * S, y + .05 * S)], fill=WHITE, width=w)
+        d.line([(.90 * S, y), (.90 * S, y + .05 * S)], fill=WHITE, width=w)
+
+
+def _glyph_exif(d, S, c):
+    # a picture with a small "i" badge: what is written inside a photo
+    w = max(2, int(.045 * S))
+    d.rounded_rectangle([.12 * S, .20 * S, .88 * S, .80 * S], radius=int(.06 * S), outline=WHITE, width=w)
+    d.polygon([(.18 * S, .74 * S), (.40 * S, .46 * S), (.55 * S, .64 * S), (.66 * S, .52 * S), (.82 * S, .74 * S)], fill=WHITE)
+    d.ellipse([.62 * S, .28 * S, .78 * S, .44 * S], fill=WHITE)
+
+
+def _glyph_imgbatch(d, S, c):
+    # a stack of three pictures
+    w = max(2, int(.04 * S))
+    for k, off in enumerate((.0, .08, .16)):
+        box = [(.14 + off) * S, (.12 + off) * S, (.62 + off) * S, (.56 + off) * S]
+        d.rounded_rectangle(box, radius=int(.04 * S), outline=WHITE, width=w, fill=c if k < 2 else WHITE)
+    d.polygon([(.34 * S, .66 * S), (.46 * S, .52 * S), (.54 * S, .62 * S), (.62 * S, .54 * S), (.72 * S, .66 * S)], fill=c)
+
+
+def _glyph_collage(d, S, c):
+    # four tiles of different sizes
+    for box in ([.12, .12, .52, .50], [.56, .12, .88, .38], [.56, .42, .88, .88], [.12, .54, .52, .88]):
+        d.rounded_rectangle([box[0] * S, box[1] * S, box[2] * S, box[3] * S], radius=int(.03 * S), fill=WHITE)
+
+
 def _glyph_bug(d, S, c):
     # a beetle: round body with a centre line, a head, six legs and two feelers (a bug report)
     w = max(2, int(.045 * S))
@@ -498,11 +557,12 @@ def _glyph_spicychat(d, S, c):
     d.bitmap(((S - mask.width) // 2, (S - mask.height) // 2), mask, fill=WHITE)
 
 
-ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calendar, "ascii": _glyph_ascii, "gauge": _glyph_gauge, "link": _glyph_link, "tree": _glyph_tree, "nodes": _glyph_nodes, "workflow": _glyph_workflow, "lock": _glyph_lock,
+ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calendar, "ascii": _glyph_ascii, "gauge": _glyph_gauge, "link": _glyph_link, "tree": _glyph_tree, "nodes": _glyph_nodes, "workflow": _glyph_workflow, "lock": _glyph_lock, "bolt": _glyph_bolt,
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim}
+               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
+               "cutout": _glyph_cutout, "exif": _glyph_exif, "imgbatch": _glyph_imgbatch, "collage": _glyph_collage}
 
 
 def _load_font(px):
@@ -580,6 +640,38 @@ def _render_icon_image(entry, custom_path=None):
         od.text((S / 2, S / 2), entry["name"][:1].upper(), font=_load_font(int(S * .5)),
                 fill=WHITE, anchor="mm")
     return Image.alpha_composite(tile, overlay).resize((ICON_PX, ICON_PX), _resample())
+
+
+def render_folder_icon(kids, size=ICON_PX, colors=("#64748b", "#334155")):
+    """A folder tile: a rounded tile with the pictures of up to four of its tools in a 2 x 2 grid. `kids` is a list of
+    (entry, custom picture path or None). Returns a PIL image."""
+    from PIL import Image, ImageColor, ImageDraw
+    S = ICON_PX * 2
+    top, bot = ImageColor.getrgb(colors[0]), ImageColor.getrgb(colors[1])
+    grad = Image.new("RGB", (S, S))
+    gd = ImageDraw.Draw(grad)
+    for y in range(S):
+        t = y / (S - 1)
+        gd.line([(0, y), (S, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=int(S * .24), fill=255)
+    tile = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    tile.paste(grad, (0, 0), mask)
+    shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(shade).rounded_rectangle([S * .08, S * .08, S * .92, S * .92], radius=int(S * .18), fill=(255, 255, 255, 38))
+    tile = Image.alpha_composite(tile, shade)
+    cell = int(S * .38)
+    gap = int(S * .06)
+    start = (S - 2 * cell - gap) // 2
+    for n, (entry, path) in enumerate(kids[:4]):
+        try:
+            pic = render_icon_image(entry, path, cell)
+        except Exception:                                  # noqa: BLE001 - a tool without a picture leaves its cell empty
+            continue
+        x = start + (n % 2) * (cell + gap)
+        y = start + (n // 2) * (cell + gap)
+        tile.alpha_composite(pic.convert("RGBA"), (x, y))
+    return tile.resize((ICON_PX, ICON_PX), _resample()) if size == ICON_PX else tile.resize((size, size), _resample())
 
 
 class AnimatedIcon:
@@ -1225,6 +1317,18 @@ class ToolGrid(tk.Frame):
         self._sb = {"cur": None, "anim": None, "job": None, "open": False, "drag": None, "want_focus": False,
                     "pending": "", "mk": 0.0, "mk_goal": 0.0, "loop": None, "close_job": None}
         self.selected = set()                  # entry keys picked with Ctrl+click, for the bulk right-click menu
+        self.android = False                   # Android view: tiles, folders and widgets on a grid with empty cells
+        self._cells = []                       # per tile: (row, col, cells wide, cells high)
+        self._geom = None                      # (x0, y0, cell width, cell height, columns, rows) of the Android grid
+        self._occ = {}                         # (row, col) -> tile index, for the Android grid
+        self._resolved = {}                    # tool key -> (row, col) as drawn now
+        self._pairs = []                       # per tile: (normal card, hover card)
+        self._wmeta = {}                       # tile index -> (entry, x, y, w, h) of a widget
+        self._wregions = {}                    # tile index -> [(x1, y1, x2, y2, action)] clickable parts of a widget
+        self._wlast = {}                       # tile index -> what the widget showed last (to skip needless repaints)
+        self._wjob = None
+        self._adrag = None                     # an Android-view drag in progress
+        self._plus_cur = None
 
         c = self.canvas
         c.bind("<Configure>", self._on_configure)
@@ -1241,6 +1345,7 @@ class ToolGrid(tk.Frame):
         for seq in ("<Control-MouseWheel>", "<Control-Button-4>", "<Control-Button-5>"):
             c.bind(seq, self._on_zoom)
         self._build_search()
+        self._build_plus()
         self.secret = PickaxeSecret(self)
         self._start_idle_rainbow()
         self._esc_bind = self.winfo_toplevel().bind("<Escape>", self._clear_selection_key, add="+")
@@ -1252,7 +1357,7 @@ class ToolGrid(tk.Frame):
     def _band_hits(self, x0, y0, x1, y1):
         keys = set()
         for i, (rx1, ry1, rx2, ry2) in enumerate(self._rects):
-            if i < len(self.tools) and rx1 <= x1 and rx2 >= x0 and ry1 <= y1 and ry2 >= y0:
+            if i < len(self.tools) and rx1 <= x1 and rx2 >= x0 and ry1 <= y1 and ry2 >= y0 and self._kind(self.tools[i]) == "tool":
                 keys.add(self.host.entry_key(self.tools[i]))
         return keys
 
@@ -1460,13 +1565,15 @@ class ToolGrid(tk.Frame):
         if self._drag is not None and self._drag.get("moved"):
             self._drag_cancel_state()                 # the menu changed under the pointer: drop the drag
             c.configure(cursor="")
+        if self._adrag is not None and self._adrag.get("moved"):
+            self._a_end()
         prev_pos, prev_key = dict(self._disp), self._layout_key      # where the tiles are on screen right now
         self._stop_anim()
         pal = self.host.pal
         c.configure(bg=pal["bg"])
-        self.tools = self.host.visible_tools()
+        self.tools = (getattr(self.host, "menu_entries", None) or self.host.visible_tools)()
         if self.selected:
-            self.selected &= {self.host.entry_key(e) for e in self.tools}
+            self.selected &= {self.host.entry_key(e) for e in self.tools if self._kind(e) == "tool"}
         n = len(self.tools)
         self.listing = getattr(self.host, "layout", "grid") == "list"
         ms = getattr(self.host, "menu_scale", 1.0) * dpi.SCALE       # menu size setting / Ctrl + wheel / 4K screens
@@ -1482,7 +1589,10 @@ class ToolGrid(tk.Frame):
         row_gap = max(3, S(LIST_ROW_GAP))
         # the search bar keeps its own strip free: at the top, the bottom, or a column on the left / right side
         left_room, top_room, right_room, bottom_room = self._sb_rooms()
+        _pt, _pb = self._plus_rooms()
+        top_room, bottom_room = max(top_room, _pt), max(bottom_room, _pb)
         avail_w = max(120, width - left_room - right_room)
+        self.android, self._geom, cells = False, None, None
         if self.listing:
             row_w = max(200, min(round(LIST_MAX_W * max(1.0, ms)), avail_w - 24))
             x0 = left_room + (avail_w - row_w) // 2
@@ -1492,17 +1602,28 @@ class ToolGrid(tk.Frame):
             tile_w = S(TILE_W) + round(extra_text * 40 * ms)
             tile_h = S(TILE_H) + round(extra_text * 40 * ms)
             cell_w, cell_h = tile_w + 2 * tile_pad, tile_h + 2 * tile_pad
-            cols = max(1, min(max(n, 1), (avail_w - 16) // cell_w))
-            rows = (n + cols - 1) // cols
-            x0 = left_room + (avail_w - cols * cell_w) // 2
-            need = rows * cell_h + 12 + top_room + bottom_room
-        layout_key = (self.listing, tile_w, tile_h, cols if not self.listing else 0)
+            self.android = bool(getattr(self.host, "android_active", lambda: False)())
+            if self.android:
+                cols = max(1, (avail_w - 16) // cell_w)
+                cells, rows = self._android_cells(cols)
+                x0 = left_room + (avail_w - cols * cell_w) // 2
+                need = (rows + 1) * cell_h + 12 + top_room + bottom_room       # one spare row to drop things into
+                self._geom = (x0, 6 + top_room, cell_w, cell_h, cols, rows)
+            else:
+                cols = max(1, min(max(n, 1), (avail_w - 16) // cell_w))
+                rows = (n + cols - 1) // cols
+                cells = [(k // cols, k % cols, 1, 1) for k in range(n)]
+                x0 = left_room + (avail_w - cols * cell_w) // 2
+                need = rows * cell_h + 12 + top_room + bottom_room
+            self._cells = list(cells)
+        layout_key = (self.listing, tile_w, tile_h, cols if not self.listing else 0, self.android)
 
         for item in c.find_all():                 # everything but the floating search box is drawn again
-            if "search" not in c.gettags(item) and SECRET_TAG not in c.gettags(item):
+            if "search" not in c.gettags(item) and SECRET_TAG not in c.gettags(item) and "plus" not in c.gettags(item):
                 c.delete(item)
         self._photos = []
-        self._rects, self._items = [], []
+        self._rects, self._items, self._pairs = [], [], []
+        self._wmeta, self._wregions, self._wlast = {}, {}, {}
         self._dot_rects, self._dot_over = {}, False
         self._cut = {}                            # tiles whose name had to be shortened: index -> data for the full name
         self._expanded = None
@@ -1538,26 +1659,44 @@ class ToolGrid(tk.Frame):
                                             tile_w, tile_h)
 
         new_pos = {}
+        self._resolved = {}
         for i, entry in enumerate(self.tools):
+            kind = self._kind(entry)
             if self.listing:
-                x = x0
+                indent = S(28) if entry.get("_indent") else 0
+                x = x0 + indent
                 y = 6 + top_room + i * (row_h + row_gap)
+                ew, eh = tile_w - indent, tile_h
             else:
-                x = x0 + (i % cols) * cell_w + tile_pad
-                y = 6 + top_room + (i // cols) * cell_h + tile_pad
-            self._rects.append((x, y, x + tile_w, y + tile_h))
+                row, col, cw, ch = cells[i]
+                x = x0 + col * cell_w + tile_pad
+                y = 6 + top_room + row * cell_h + tile_pad
+                ew, eh = cw * cell_w - 2 * tile_pad, ch * cell_h - 2 * tile_pad
+                self._resolved[self.host.entry_key(entry)] = (row, col)
+            self._rects.append((x, y, x + ew, y + eh))
             tg = f"tile{i}"
             new_pos[self.host.entry_key(entry)] = (x, y)
-            card = c.create_image(x, y, image=self._card_normal or "", anchor="nw", tags=tg,
-                                  state="normal" if self._card_normal else "hidden")
+            if kind == "widget":
+                card = self._draw_widget(i, entry, x, y, ew, eh, tg, has_bg)
+                self._items.append((card, card, card))
+                self._pairs.append((None, None))
+                continue
+            if (ew, eh) == (tile_w, tile_h):
+                normal, hover = self._card_normal, self._card_hover
+            else:
+                normal = (self._card_image(("n", pal["surface"], has_bg), pal["surface"], 185, ew, eh) if has_bg else None)
+                hover = self._card_image(("h", pal["button"], has_bg), pal["button"], 238 if has_bg else 255, ew, eh)
+            self._pairs.append((normal, hover))
+            card = c.create_image(x, y, image=normal or "", anchor="nw", tags=tg,
+                                  state="normal" if normal else "hidden")
             if self.listing:
                 px = list_icon_px
                 photo = self.host.tool_icon(entry, px)
-                cx, cy = x + S(16) + px // 2, y + tile_h // 2
+                cx, cy = x + S(16) + px // 2, y + eh // 2
             else:
                 px = icon_px
                 photo = self.host.tool_icon(entry, px)
-                cx, cy = x + tile_w // 2, y + S(12) + px // 2
+                cx, cy = x + ew // 2, y + S(12) + px // 2
             if isinstance(photo, AnimatedIcon):
                 icon = c.create_image(cx, cy, image=photo.frames[0], tags=tg)
                 self._anims.append([icon, photo, 0, time.perf_counter() + photo.delays[0] / 1000])
@@ -1573,12 +1712,12 @@ class ToolGrid(tk.Frame):
             colour = pal["muted"] if off else pal["fg"]
             if self.listing:
                 tx = x + S(16) + px + 14
-                avail = max(60, x + tile_w - 44 - tx)
+                avail = max(60, x + ew - 44 - tx)
                 f_name, f_desc = fnt(11, "bold"), fnt(9)
                 desc_text = "Switched off by the administrator." if off else entry.get("desc", "")
                 name_text, cut1 = fit_text(name, _font(f_name), avail, 1)
                 desc_top = S(12) + round(21 * ts)
-                desc_lines = max(1, int((tile_h - desc_top - S(3) + S(4)) // line_height(_font(f_desc))))
+                desc_lines = max(1, int((eh - desc_top - S(3) + S(4)) // line_height(_font(f_desc))))
                 desc_fit, cut2 = fit_text(desc_text, _font(f_desc), avail, desc_lines)
                 label = c.create_text(tx, y + S(12), text=name_text, font=f_name, fill=colour, anchor="nw", tags=tg)
                 c.create_text(tx, y + desc_top, text=desc_fit, font=f_desc, fill=pal["muted"], anchor="nw", tags=tg)
@@ -1586,31 +1725,34 @@ class ToolGrid(tk.Frame):
                     self._cut[i] = None                      # the tip shows the whole name and description
             else:
                 f_lab = fnt(10)
-                lab_w = tile_w - 8
+                lab_w = ew - 8
                 lab_top = y + S(12) + icon_px + S(5)
                 line_h = line_height(_font(f_lab))
                 # how many lines fit under the icon without leaving the tile (a few pixels of slack)
-                room = (y + tile_h - S(2)) - lab_top + S(6)
+                room = (y + eh - S(2)) - lab_top + S(6)
                 name_fit, was_cut = fit_text(name, _font(f_lab), lab_w, max(1, int(room // line_h)))
                 label = c.create_text(cx, lab_top, text=name_fit, font=f_lab, fill=colour,
                                       justify="center", anchor="n", tags=tg)
                 if was_cut:
-                    self._cut[i] = (name, cx, lab_top, lab_w, x, tile_w)
+                    self._cut[i] = (name, cx, lab_top, lab_w, x, ew)
             self._items.append((card, icon, label))
             if self.host.entry_key(entry) in self.selected:
-                c.create_rectangle(x - 3, y - 3, x + tile_w + 3, y + tile_h + 3, outline=pal["accent"],
+                c.create_rectangle(x - 3, y - 3, x + ew + 3, y + eh + 3, outline=pal["accent"],
                                    width=3, tags=tg)
+            if self.listing and kind == "folder":
+                c.create_text(x + ew - 20, y + eh // 2, text="\u25BE" if entry.get("open", True) else "\u25B8",
+                              fill=pal["muted"], font=fnt(14), tags=tg)
             if self.host.is_favorite(entry):
                 if self.listing:
-                    c.create_text(x + tile_w - 20, y + tile_h // 2, text="\u2605", fill="#f5b301",
+                    c.create_text(x + ew - 20, y + eh // 2, text="\u2605", fill="#f5b301",
                                   font=fnt(14), tags=tg)
                 else:
-                    c.create_text(x + tile_w - 13, y + S(12), text="\u2605", fill="#f5b301",
+                    c.create_text(x + ew - 13, y + S(12), text="\u2605", fill="#f5b301",
                                   font=fnt(13), tags=tg)
             if getattr(self.host, "has_badge", lambda e: False)(entry):       # unread reminders / e-mails: a red dot
                 bd = max(9, S(13))
                 if self.listing:
-                    bx, by = x + tile_w - S(52), y + tile_h // 2 - bd // 2
+                    bx, by = x + ew - S(52), y + eh // 2 - bd // 2
                 else:
                     bx, by = cx + icon_px // 2 - bd // 2, y + S(12) - bd // 3
                 c.create_oval(bx, by, bx + bd, by + bd, fill="#e5484d", outline=pal["bg"] if not has_bg else "#ffffff",
@@ -1642,6 +1784,7 @@ class ToolGrid(tk.Frame):
         self._pos = new_pos
         self._disp = dict(new_pos)
         self._place_search(pal, animate=animate)
+        self._place_plus(pal)
         self.secret.after_redraw()
         if animate and prev_pos and prev_key is not None and prev_key[:3] == layout_key[:3]:
             self._start_anim(prev_pos)
@@ -1718,10 +1861,387 @@ class ToolGrid(tk.Frame):
             if self._bg_item is not None:
                 self.canvas.coords(self._bg_item, 0, self.canvas.canvasy(0))
             self._place_search()
+            self._place_plus()
             if getattr(self, "secret", None) is not None:
                 self.secret.sync()
         except tk.TclError:
             pass
+
+    # ---- Android view: tiles, folders and widgets on a grid with empty cells ----
+    @staticmethod
+    def _kind(entry):
+        if entry.get("widget"):
+            return "widget"
+        if entry.get("folder"):
+            return "folder"
+        return "tool"
+
+    def _android_cells(self, cols):
+        """Where every entry goes on a grid `cols` wide: ([(row, col, cells wide, cells high)], rows used)."""
+        host = self.host
+        items = []
+        for e in self.tools:
+            w, h = menulayout.widget_size(e["widget"], cols) if e.get("widget") else (1, 1)
+            items.append((host.entry_key(e), w, h))
+        custom = getattr(host, "custom", None)
+        place = custom.get("place") if isinstance(custom, dict) else None
+        resolved, rows = menulayout.resolve(items, place if isinstance(place, dict) else {}, cols)
+        self._sizes = {k: (w, h) for k, w, h in items}
+        self._occ = menulayout.occupancy(resolved, items)
+        self._index_of = {k: n for n, (k, _w, _h) in enumerate(items)}
+        return [(resolved[k][0], resolved[k][1], w, h) for k, w, h in items], rows
+
+    def resolved_places(self):
+        """{key: (row, col)} of everything as drawn now (the Android view)."""
+        return dict(self._resolved)
+
+    # ---- the "+" button (add widgets, the App screen) ----
+    def _build_plus(self):
+        c = self.canvas
+        self._p_shadow = c.create_oval(0, 0, 0, 0, fill="#000000", stipple="gray25", outline="", tags="plus")
+        self._p_border = c.create_oval(0, 0, 0, 0, fill="#888888", outline="", tags="plus")
+        self._p_fill = c.create_oval(0, 0, 0, 0, fill="#ffffff", outline="", tags="plus")
+        self._p_h = c.create_line(0, 0, 0, 0, fill="#888888", width=3, capstyle="round", tags="plus")
+        self._p_v = c.create_line(0, 0, 0, 0, fill="#888888", width=3, capstyle="round", tags="plus")
+        c.itemconfigure("plus", state="hidden")
+        for it in (self._p_border, self._p_fill, self._p_h, self._p_v):
+            c.tag_bind(it, "<Button-1>", self._plus_click)
+            c.tag_bind(it, "<Enter>", lambda e: self._plus_hover(True))
+            c.tag_bind(it, "<Leave>", lambda e: self._plus_hover(False))
+
+    def _plus_wanted(self):
+        return bool(getattr(self.host, "plus_visible", lambda: False)())
+
+    def _plus_box(self):
+        """Where the button goes (view coordinates): a corner the search bar is not in."""
+        width, height, H, _W, _WE = self._sb_dims()
+        m = SEARCH_MARGIN
+        sbox = self._sb_target() if self._sb_visible() else None
+        cands = [(width - m - H, height - H - 16), (m, height - H - 16), (width - m - H, 12), (m, 12)]
+        for x, y in cands:
+            box = (x, y, x + H, y + H)
+            if sbox is None or box[2] + 8 < sbox[0] or box[0] - 8 > sbox[2] or box[3] + 8 < sbox[1] or box[1] - 8 > sbox[3]:
+                return box
+        x, y = cands[0]
+        return (x, y, x + H, y + H)
+
+    def _plus_rooms(self):
+        """(top, bottom) the tiles keep free so that the button never sits on top of one."""
+        if not self._plus_wanted() or self.canvas.winfo_height() < 40:
+            return 0, 0
+        box = self._plus_box()
+        room = (box[3] - box[1]) + 26
+        return (room, 0) if box[1] < self.canvas.winfo_height() / 2 else (0, room)
+
+    def _place_plus(self, pal=None):
+        c = self.canvas
+        pal = pal or self.host.pal
+        if not self._plus_wanted() or c.winfo_width() < 40 or c.winfo_height() < 40:
+            c.itemconfigure("plus", state="hidden")
+            self._plus_cur = None
+            return
+        x0, y0, x1, y1 = self._plus_box()
+        top = c.canvasy(0)
+        y0, y1 = y0 + top, y1 + top
+        self._plus_cur = (x0, y0, x1, y1)
+        c.itemconfigure("plus", state="normal")
+        c.coords(self._p_shadow, x0 + 1, y0 + 4, x1 + 1, y1 + 4)
+        c.coords(self._p_border, x0 - 1, y0 - 1, x1 + 1, y1 + 1)
+        c.coords(self._p_fill, x0, y0, x1, y1)
+        cx, cy, r = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) * 0.22
+        c.coords(self._p_h, cx - r, cy, cx + r, cy)
+        c.coords(self._p_v, cx, cy - r, cx, cy + r)
+        c.itemconfigure(self._p_border, fill=pal["border"])
+        c.itemconfigure(self._p_fill, fill=pal["surface"])
+        c.itemconfigure(self._p_h, fill=pal["accent"] if "accent" in pal else pal["muted"])
+        c.itemconfigure(self._p_v, fill=pal["accent"] if "accent" in pal else pal["muted"])
+        c.tag_raise("plus")
+
+    def _plus_hover(self, on):
+        try:
+            pal = self.host.pal
+            self.canvas.itemconfigure(self._p_fill, fill=pal["button"] if on else pal["surface"])
+            self.canvas.configure(cursor="hand2" if on else "")
+        except tk.TclError:
+            pass
+
+    def _plus_hit(self, x, y, margin=2):
+        box = self._plus_cur
+        if box is None or not self._plus_wanted():
+            return False
+        cx, cy = self.canvas.canvasx(x), self.canvas.canvasy(y)
+        return box[0] - margin <= cx <= box[2] + margin and box[1] - margin <= cy <= box[3] + margin
+
+    def _plus_click(self, event):
+        if self.secret.busy():
+            return
+        self.tip.cancel()
+        self.host.open_add_panel()
+
+    # ---- widgets drawn on the canvas ----
+    def _draw_widget(self, i, entry, x, y, w, h, tg, has_bg):
+        c = self.canvas
+        pal = self.host.pal
+        photo = self._card_image(("w", pal["surface"], has_bg), pal["surface"], 232 if has_bg else 255, w, h)
+        if photo is not None:
+            card = c.create_image(x, y, image=photo, anchor="nw", tags=tg)
+        else:
+            card = c.create_rectangle(x, y, x + w, y + h, fill=pal["surface"], outline=pal["border"], tags=tg)
+        self._wmeta[i] = (entry, x, y, w, h)
+        self._widget_fill(i)
+        self._start_wtick()
+        return card
+
+    def _widget_fill(self, i):
+        meta = self._wmeta.get(i)
+        if meta is None:
+            return
+        entry, x, y, w, h = meta
+        c, pal, S = self.canvas, self.host.pal, self._S
+        data = self.host.widget_content(entry)
+        sig = repr((data["title"], data["big"], data["rows"], data["empty"], data["buttons"],
+                    [(self.host.entry_key(e), a) for e, a in data["tools"]], pal["bg"], w, h))
+        if sig == self._wlast.get(i):
+            return
+        self._wlast[i] = sig
+        c.delete(f"wc{i}")
+        tg = (f"tile{i}", f"wc{i}")
+        pad = S(12)
+        inner = max(40, w - 2 * pad)
+        regions = []
+        f_title, f_big, f_row = fnt(9, "bold"), fnt(16, "bold"), fnt(10)
+        lh_t, lh_b, lh_r = line_height(_font(f_title)), line_height(_font(f_big)), line_height(_font(f_row))
+        cy = y + S(10)
+        c.create_text(x + pad, cy, text=data["title"], anchor="nw", fill=pal["muted"], font=f_title, tags=tg)
+        cy += lh_t + S(4)
+        foot = 0
+        if data["buttons"]:
+            foot = S(34)
+        if data["tools"]:
+            foot = max(foot, S(52))
+        limit = y + h - foot - S(6)
+        if data["big"]:
+            text, _cut = fit_text(data["big"], _font(f_big), inner, 1)
+            c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_big, tags=tg)
+            cy += lh_b + S(2)
+        shown = 0
+        for row in data["rows"]:
+            if cy + lh_r > limit + S(4):
+                break
+            text, _cut = fit_text(row, _font(f_row), inner, 1)
+            c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_row, tags=tg)
+            cy += lh_r + S(3)
+            shown += 1
+        if not shown and not data["big"] and not data["tools"] and data["empty"]:
+            text, _cut = fit_text(data["empty"], _font(f_row), inner, max(1, int((limit - cy) // lh_r)))
+            c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["muted"], font=f_row, tags=tg)
+        photos = []
+        if data["tools"]:
+            size = S(34)
+            gap = S(10)
+            tx = x + pad
+            ty = y + h - foot + S(2)
+            for e, action in data["tools"]:
+                if tx + size > x + w - pad:
+                    break
+                ph = self.host.tool_icon(e, size)
+                if isinstance(ph, AnimatedIcon):
+                    ph = ph.frames[0]
+                if ph is not None:
+                    photos.append(ph)
+                    c.create_image(tx + size // 2, ty + size // 2, image=ph, tags=tg)
+                regions.append((tx, ty, tx + size, ty + size, action))
+                tx += size + gap
+        if data["buttons"]:
+            f_btn = fnt(10, "bold")
+            bx = x + pad
+            by0, by1 = y + h - S(32), y + h - S(8)
+            for label, action in data["buttons"]:
+                tw = _font(f_btn).measure(label)
+                bw = max(S(34), tw + S(22))
+                if bx + bw > x + w - pad:
+                    break
+                c.create_rectangle(bx, by0, bx + bw, by1, fill=pal["button"], outline=pal["border"], tags=tg)
+                c.create_text(bx + bw / 2, (by0 + by1) / 2, text=label, fill=pal["fg"], font=f_btn, tags=tg)
+                regions.append((bx, by0, bx + bw, by1, action))
+                bx += bw + S(8)
+        self._wregions[i] = regions
+        self._wphotos = getattr(self, "_wphotos", {})
+        self._wphotos[i] = photos
+
+    def _start_wtick(self):
+        if self._wjob is None:
+            self._wjob = self.after(1000, self._wtick)
+
+    def _wtick(self):
+        self._wjob = None
+        if not self._wmeta:
+            return
+        try:
+            if self._adrag is None or not self._adrag.get("moved"):
+                for i in list(self._wmeta):
+                    self._widget_fill(i)
+        except tk.TclError:
+            return
+        self._wjob = self.after(1000, self._wtick)
+
+    def _widget_click(self, i, event):
+        meta = self._wmeta.get(i)
+        if meta is None:
+            return
+        cx, cy = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
+        for x1, y1, x2, y2, action in self._wregions.get(i, []):
+            if x1 <= cx <= x2 and y1 <= cy <= y2:
+                self.host.widget_act(meta[0], action)
+                self._wlast.pop(i, None)
+                try:
+                    self._widget_fill(i)
+                except tk.TclError:
+                    pass
+                return
+        self.host.widget_open(meta[0])
+
+    # ---- Android view: Shift + drag a tile to an empty cell, onto another tile (folder) or to swap ----
+    def _a_start(self, i, event):
+        c = self.canvas
+        entry = self.tools[i]
+        self._lift_drop_all()
+        self._adrag = {"i": i, "key": self.host.entry_key(entry), "kind": self._kind(entry), "moved": False,
+                       "x0": c.canvasx(event.x), "y0": c.canvasy(event.y), "dx": 0.0, "dy": 0.0, "wx": event.x,
+                       "wy": event.y, "target": None, "job": None}
+        return "break"
+
+    def _a_motion(self, event):
+        d = self._adrag
+        d["wx"], d["wy"] = event.x, event.y
+        if not d["moved"]:
+            if abs(event.x - (d["x0"] - self.canvas.canvasx(0))) < self.DRAG_PIXELS and \
+               abs(event.y - (d["y0"] - self.canvas.canvasy(0))) < self.DRAG_PIXELS:
+                return "break"
+            d["moved"] = True
+            self.tip.cancel()
+            self._set_hover(None)
+            self.canvas.configure(cursor="fleur")
+            self._a_show_cells()
+            self.canvas.tag_raise(f"tile{d['i']}")
+            d["job"] = self.after(30, self._a_loop)
+        self._a_follow(event.x, event.y)
+        return "break"
+
+    def _a_follow(self, wx, wy):
+        d = self._adrag
+        c = self.canvas
+        cx, cy = c.canvasx(wx), c.canvasy(wy)
+        ndx, ndy = cx - d["x0"], cy - d["y0"]
+        c.move(f"tile{d['i']}", ndx - d["dx"], ndy - d["dy"])
+        d["dx"], d["dy"] = ndx, ndy
+        self._a_target(cx, cy)
+
+    def _a_loop(self):
+        d = self._adrag
+        if d is None:
+            return
+        d["job"] = None
+        c = self.canvas
+        try:
+            h = c.winfo_height()
+            wy = d["wy"]
+            speed = 0.0
+            if wy < self.EDGE_SCROLL:
+                speed = -(self.EDGE_SCROLL - wy) / self.EDGE_SCROLL * 18
+            elif wy > h - self.EDGE_SCROLL:
+                speed = (wy - (h - self.EDGE_SCROLL)) / self.EDGE_SCROLL * 18
+            if speed and self.vsb.winfo_ismapped():
+                region = [float(v) for v in str(c.cget("scrollregion")).split()]
+                total = max(1.0, region[3] - region[1])
+                c.yview_moveto(c.yview()[0] + speed / total)
+                self._a_follow(d["wx"], d["wy"])
+            d["job"] = self.after(30, self._a_loop)
+        except tk.TclError:
+            pass
+
+    def _a_show_cells(self):
+        """While a tile is carried, every empty cell shows a faint frame (like Android's home screen)."""
+        if self._geom is None:
+            return
+        c = self.canvas
+        x0, y0, cw, ch, cols, rows = self._geom
+        pad = max(2, self._S(TILE_PAD))
+        pal = self.host.pal
+        c.delete("adrop_bg")
+        for r in range(rows + 1):
+            for col in range(cols):
+                if (r, col) in self._occ:
+                    continue
+                x, y = x0 + col * cw + pad, y0 + r * ch + pad
+                c.create_rectangle(x, y, x + cw - 2 * pad, y + ch - 2 * pad, outline=pal["border"], dash=(3, 4), tags="adrop_bg")
+
+    def _a_target(self, cx, cy):
+        """What would happen if the tile were dropped here: ('cell', row, col) / ('merge', key) / ('swap', key) / None."""
+        d = self._adrag
+        c = self.canvas
+        c.delete("adrop")
+        d["target"] = None
+        if self._geom is None:
+            return
+        x0, y0, cw, ch, cols, _rows = self._geom
+        cell = menulayout.cell_at(cx, cy, x0, y0, cw, ch, cols)
+        if cell is None:
+            return
+        key = d["key"]
+        w, h = self._sizes.get(key, (1, 1))
+        other = self._occ.get(cell)
+        pad = max(2, self._S(TILE_PAD))
+        acc = self.host.pal.get("accent", "#4f8cff")
+        if other is None or other == key:
+            row, col = cell
+            if other == key:                      # over its own spot: keep the grab point inside the tile
+                row, col = self._resolved.get(key, cell)
+            if not menulayout.fits_at(self._occ, row, col, w, h, cols, ignore=key):
+                return
+            d["target"] = ("cell", row, col)
+            c.create_rectangle(x0 + col * cw + pad, y0 + row * ch + pad, x0 + (col + w) * cw - pad, y0 + (row + h) * ch - pad,
+                               outline=acc, width=3, tags="adrop")
+            return
+        j = self._index_of.get(other)
+        if j is None:
+            return
+        rect = self._rects[j]
+        kd, ko = d["kind"], self._kind(self.tools[j])
+        z = menulayout.zone(cx, cy, *rect)
+        if kd == "tool" and ko in ("tool", "folder") and z == "center":
+            d["target"] = ("merge", other)
+            c.create_rectangle(rect[0] - 4, rect[1] - 4, rect[2] + 4, rect[3] + 4, outline=acc, width=4, tags="adrop")
+        elif self._sizes.get(other, (1, 1)) == (w, h):
+            d["target"] = ("swap", other)
+            c.create_rectangle(rect[0] - 2, rect[1] - 2, rect[2] + 2, rect[3] + 2, outline=acc, width=2, dash=(5, 3), tags="adrop")
+        c.tag_raise(f"tile{d['i']}")
+
+    def _a_end(self):
+        d = self._adrag
+        self._adrag = None
+        if d is not None and d.get("job") is not None:
+            try:
+                self.after_cancel(d["job"])
+            except tk.TclError:
+                pass
+        try:
+            self.canvas.delete("adrop")
+            self.canvas.delete("adrop_bg")
+            self.canvas.configure(cursor="")
+        except tk.TclError:
+            pass
+        return d
+
+    def _a_release(self, event):
+        d = self._a_end()
+        if d is None or not d["moved"]:
+            return "break"
+        if d["target"] is None:
+            self.redraw(animate=True)                        # nothing fits here: back where it was
+            return "break"
+        self.host.android_drop(d["key"], d["target"])
+        return "break"
 
     # ---- the floating search box ----
     def _build_search(self):
@@ -2365,12 +2885,22 @@ class ToolGrid(tk.Frame):
     def _tile_at(self, event):
         if self._anim is not None:           # tiles are still gliding: don't hover or click the wrong one
             return None
-        if self._sb_hit(event.x, event.y):   # the search bar floats over the tools: it gets the pointer
+        if self._sb_hit(event.x, event.y) or self._plus_hit(event.x, event.y):   # these float over the tools: they get the pointer
             return None
         cx, cy = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
         for i, (x1, y1, x2, y2) in enumerate(self._rects):
             if x1 <= cx < x2 and y1 <= cy < y2:
                 return i
+        return None
+
+    def tile_origin(self, key):
+        """(x, y, width, height) on the screen of the tile with this key, or None (a folder window grows from it)."""
+        for i, e in enumerate(self.tools):
+            if self.host.entry_key(e) == key and i < len(self._rects):
+                try:
+                    return self._screen_rect(i)
+                except tk.TclError:
+                    return None
         return None
 
     def _screen_rect(self, i):
@@ -2501,6 +3031,8 @@ class ToolGrid(tk.Frame):
         self._lift_reset()
 
     def _set_hover(self, i):
+        if i is not None and i < len(self.tools) and self._kind(self.tools[i]) == "widget":
+            i = None                                   # a widget has its own buttons: no lift, no description
         if i == self._hover:
             return
         c = self.canvas
@@ -2508,8 +3040,9 @@ class ToolGrid(tk.Frame):
         self._lift_set(self._hover, False)
         if self._hover is not None and self._hover < len(self._items):
             card = self._items[self._hover][0]
-            if self._card_normal is not None:
-                c.itemconfigure(card, image=self._card_normal)
+            normal = self._pairs[self._hover][0] if self._hover < len(self._pairs) else self._card_normal
+            if normal is not None:
+                c.itemconfigure(card, image=normal)
             else:
                 c.itemconfigure(card, state="hidden")
         self._hover = i
@@ -2521,8 +3054,9 @@ class ToolGrid(tk.Frame):
         c.configure(cursor="hand2")
         if self._drag is None:
             self._lift_set(i, True)
-        if self._card_hover is not None:
-            c.itemconfigure(self._items[i][0], image=self._card_hover, state="normal")
+        hov = self._pairs[i][1] if i < len(self._pairs) else self._card_hover
+        if hov is not None:
+            c.itemconfigure(self._items[i][0], image=hov, state="normal")
         if i in self._cut and not self.listing:
             self._expand(i)
         self._schedule_tip(i)
@@ -2563,8 +3097,8 @@ class ToolGrid(tk.Frame):
     def _on_click(self, event):
         if self.secret.click(event):
             return
-        if self._sb_hit(event.x, event.y):
-            return                                # on the search bar (it handles its own clicks)
+        if self._sb_hit(event.x, event.y) or self._plus_hit(event.x, event.y):
+            return                                # on the search bar or the + button (they handle their own clicks)
         if self.canvas.focus_get() is self.search_entry:
             self.canvas.focus_set()
         self._sb["want_focus"], self._sb["pending"] = False, ""      # clicked away before the glass finished opening
@@ -2579,13 +3113,18 @@ class ToolGrid(tk.Frame):
             else:
                 self.clear_selection()
             return
+        kind = self._kind(self.tools[i])
         if _ctrl_held(event):
-            key = self.host.entry_key(self.tools[i])
-            self.selected.symmetric_difference_update({key})
-            self.redraw()
+            if kind == "tool":                        # folders and widgets can't be part of a selection
+                key = self.host.entry_key(self.tools[i])
+                self.selected.symmetric_difference_update({key})
+                self.redraw()
             return
         self.clear_selection(redraw=False)
         self.tip.cancel()
+        if kind == "widget":
+            self._widget_click(i, event)
+            return
         self.host.open_entry(self.tools[i])
 
     # ---- Shift + drag: put the tools where you want them, without the Reorder window ----
@@ -2628,6 +3167,10 @@ class ToolGrid(tk.Frame):
         i = self._tile_at(event)
         if i is None:
             return "break"
+        if self.android:
+            return self._a_start(i, event)
+        if any(self._kind(e) != "tool" for e in self.tools):       # folders in the list view: arranged in Android view
+            return "break"
         self._lift_drop_all()
         lo, hi = self._drag_group(i)
         c = self.canvas
@@ -2647,6 +3190,8 @@ class ToolGrid(tk.Frame):
         if self._band.start is not None:
             if self._band.motion(event):
                 return "break"
+        if self._adrag is not None:
+            return self._a_motion(event)
         d = self._drag
         if d is None:
             return
@@ -2849,6 +3394,8 @@ class ToolGrid(tk.Frame):
             return self._sb_drag_end(event.x, event.y)
         if self._band_finish(event):
             return "break"
+        if self._adrag is not None:
+            return self._a_release(event)
         d = self._drag
         if d is None:
             return
@@ -2895,6 +3442,12 @@ class ToolGrid(tk.Frame):
     def drag_cancel(self):
         """Escape while dragging: everything glides back and nothing changes."""
         if self.sb_drag_cancel():
+            return True
+        if self._adrag is not None:
+            moved = self._adrag["moved"]
+            self._a_end()
+            if moved:
+                self.redraw(animate=True)
             return True
         d = self._drag
         if d is None:
@@ -2956,6 +3509,13 @@ class ToolGrid(tk.Frame):
 
     def destroy(self):
         self._drag_cancel_state()
+        self._a_end()
+        if self._wjob is not None:
+            try:
+                self.after_cancel(self._wjob)
+            except tk.TclError:
+                pass
+            self._wjob = None
         self.tip.cancel()
         self._stop_anim()
         if getattr(self, "_rb_job", None) is not None:

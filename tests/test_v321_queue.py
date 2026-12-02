@@ -52,7 +52,7 @@ mm.R2ModmanTab.load_games = staticmethod(lambda: [])           # (the tab's own 
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 pump(2, lambda: R.games_loaded and not R._busy); pump(.3)  # let that (empty) job finish before the test sets up its own game
 prof = tmp / "r2" / "Balatro" / "profiles" / "Default"; prof.mkdir(parents=True)
 bal = {"id": "balatro", "name": "Balatro", "steam_ids": ["2379780"], "folder": "Balatro", "steam_folder": "Balatro", "loader": "lovely", "steam_path": tmp, "on_pc": True}

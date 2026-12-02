@@ -21,7 +21,7 @@ def pump(t=.25):
     while time.time() < end: root.update(); time.sleep(.02)
 pump(.5)
 E = {e["name"]: e for e in app.all_tools()}
-A, B, C, D, F = (E[n] for n in ("Dice & Coin", "Reminders", "Audio splitter", "Speed Test", "Silly"))
+A, B, C, D, F = (E[n] for n in ("Dice & Coin", "Reminders", "Audio splitter", "URL Shortener", "Silly"))
 def targets(): return [b._swap_target for b in app.tool._swap_btns]
 def go(e): app.show_menu(); pump(.1); app.open_entry(e); pump(.25)
 go(A); check("first tool: no buttons", targets() == [])

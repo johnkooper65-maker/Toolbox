@@ -21,6 +21,7 @@ Entry fields:
            When you rename a tool, put its OLD name here so nobody loses their customization.
 """
 from toolbox_app.tools.asciiart import AsciiArtTool
+from toolbox_app.tools.bgremover import BackgroundRemoverTool
 from toolbox_app.tools.audiosplit import AudioSplitTool
 from toolbox_app.tools.autoinput import AutoClickerTool, AutoKeyTool
 from toolbox_app.tools.converter import ConverterTool
@@ -28,6 +29,9 @@ from toolbox_app.tools.cyoc import CyocTool
 from toolbox_app.tools.spicychat import SpicyChatTool
 from toolbox_app.tools.decryptor import DecryptorTool
 from toolbox_app.tools.dicetool import DiceTool
+from toolbox_app.tools.collage import CollageTool
+from toolbox_app.tools.exifviewer import ExifTool
+from toolbox_app.tools.imgbatch import BatchImageTool
 from toolbox_app.tools.displaymanager import DisplayManagerTool
 from toolbox_app.tools.discord import DiscordTool
 from toolbox_app.tools.emutool import EmuTool
@@ -46,15 +50,15 @@ from toolbox_app.tools.scheduler import SchedulerTool
 from toolbox_app.tools.silly import SillyTool
 from toolbox_app.tools.webcamtool import WebcamTool
 from toolbox_app.tools.workflow import WorkflowTool
+from toolbox_app.tools.automation import AutomationTool
 from toolbox_app.tools.qrscanner import QrScannerTool
 from toolbox_app.tools.paint import PaintTool
-from toolbox_app.tools.gifcreator import GifCreatorTool
+from toolbox_app.tools.capture import CaptureTool
 from toolbox_app.tools.pdfeditor import PdfEditorTool
 from toolbox_app.tools.bookreader import BookReaderTool
 from toolbox_app.tools.sftp import SftpTool
 from toolbox_app.tools.slideshow import SlideshowTool
 from toolbox_app.tools.soundboard import SoundboardTool
-from toolbox_app.tools.speedtest import SpeedTestTool
 from toolbox_app.tools.steam import SteamWishlistTool
 from toolbox_app.tools.tempmail import TempMailTool
 from toolbox_app.tools.urlshortener import UrlShortenerTool
@@ -102,6 +106,28 @@ TOOLS = [
      "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, "
              "single pictures or whole folders",
      "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1")},
+    {"name": "Background remover", "short": "Background remover", "cls": BackgroundRemoverTool,
+     "keywords": "cutout transparent remove background image png rembg",
+     "desc": "Cut the subject out of a picture and make the background transparent, on your own PC (the picture is "
+             "never uploaded). Tune the edge, do a whole folder at once, and send a cutout to Paint as a layer",
+     "icon": "cutout", "colors": ("#34d399", "#047857")},
+    {"name": "EXIF tool", "short": "EXIF tool", "cls": ExifTool,
+     "keywords": "exif metadata gps location photo privacy strip camera",
+     "desc": "See what is written inside your pictures (camera, settings, date and the GPS place they were taken) and "
+             "remove the location, the camera details or everything before you share them, without changing the picture",
+     "icon": "exif", "colors": ("#38bdf8", "#0c4a6e")},
+    {"name": "Batch image tools", "short": "Batch image tools", "cls": BatchImageTool,
+     "keywords": "batch image picture photo resize convert crop ratio compress webp jpeg png shrink bulk",
+     "desc": "Do the same thing to a whole folder of pictures: crop to a ratio (16:9, 1:1, 4:3 or your own), resize by "
+             "percent or to a size, convert between PNG, JPEG, WebP, BMP and TIFF, and make the files lighter, "
+             "even down to a size you set. See the result first; your originals stay as they are",
+     "icon": "imgbatch", "colors": ("#fb923c", "#9a3412")},
+    {"name": "Collage maker", "short": "Collage maker", "cls": CollageTool,
+     "keywords": "collage grid photos pictures combine montage layout frame border",
+     "desc": "Put several pictures on one canvas: a grid, a row, a column or one big picture with the rest next to it. "
+             "Set the spacing, rounded corners, a border and the background (or see-through), see it while you change "
+             "things, then save it as PNG or JPEG or send it to Paint",
+     "icon": "collage", "colors": ("#f472b6", "#9d174d")},
     {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": SftpTool,
      "keywords": "sftp ftp server share",
      "desc": "Connect to a server over SFTP and move files between it and your computer, like FileZilla - "
@@ -142,10 +168,13 @@ TOOLS = [
      "desc": "Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. "
              "Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files",
      "icon": "paint", "colors": ("#d58cff", "#7b3fe4")},
-    {"name": "GIF creator", "short": "GIF creator", "cls": GifCreatorTool,
-     "desc": "Record part of your screen as a GIF: drag a box around the area, choose how long to record and a start "
-             "delay, then trim, speed up or shrink it and save it straight to your desktop",
-     "icon": "gif", "colors": ("#fda4af", "#e11d48")},
+    {"name": "Capture Tool", "short": "Capture Tool", "id": "GIF creator", "cls": CaptureTool,
+     "desc": "Screenshots and screen recordings in one place. Capture an area (or scroll a whole page) and draw arrows, "
+             "boxes, blur and text on it, or copy the text out of it. Record the screen as an MP4 with the computer's "
+             "sound and your microphone, pause it, trim it, or record a GIF. Save as PNG, MP4 or GIF, "
+             "or make it small enough for a Discord upload",
+     "icon": "gif", "colors": ("#fda4af", "#e11d48"),
+     "keywords": "screenshot screen capture record recording gif mp4 snip snipping ocr blur annotate scrolling discord"},
     {"name": "Video trimmer", "short": "Video trimmer", "cls": VideoTrimTool,
      "desc": "Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a "
              "new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the "
@@ -190,10 +219,6 @@ TOOLS = [
      "desc": "Turn any picture into ASCII art: choose the width and the characters, add colour, then copy it or "
              "save it as text, a web page or a picture",
      "icon": "ascii", "colors": ("#94a3b8", "#334155")},
-    {"name": "Speed Test", "short": "Speed Test", "cls": SpeedTestTool,
-     "desc": "Measure your internet speed (ping, download and upload) with the speedtest.net servers, and keep a "
-             "history of your earlier results",
-     "icon": "gauge", "colors": ("#38bdf8", "#0369a1")},
     {"name": "URL Shortener", "short": "URL Shortener", "cls": UrlShortenerTool,
      "desc": "Make a short link from a long one, and choose how long it keeps working (an hour, a week, a number "
              "of clicks or forever)",
@@ -211,14 +236,16 @@ TOOLS = [
              "for every change, and switch common settings (like Bing in Start search) on and off in one click",
      "icon": "tree", "colors": ("#fb923c", "#9a3412")},
     {"name": "Network Tools", "short": "Network Tools", "cls": NetworkTool,
-     "desc": "See every active TCP/UDP connection and which program owns it, and find the devices on your local "
-             "network with their IP address, MAC address and name",
+     "desc": "See every active TCP/UDP connection and which program owns it, find the devices on your local "
+             "network with their IP address, MAC address and name, and measure your internet speed (ping, download "
+             "and upload) with a history of your earlier results",
      "icon": "nodes", "colors": ("#2dd4bf", "#115e59")},
     {"name": "Explorer Tools", "short": "Explorer Tools", "cls": ExplorerTools,
      "desc": "Find out which program is keeping a file from being deleted (and close it), search for files by name, "
              "type, size, date and what is written inside them, lock files and folders with a password, and find "
-             "files that exist more than once, and sort your Downloads folder into Images, Videos, Documents and Archives "
-             "once the files have been scanned",
+             "files that exist more than once, sort your Downloads folder into Images, Videos, Documents and Archives "
+             "once the files have been scanned, see which folders and files take the most space on a drive, and clear the "
+             "temporary files and old update downloads Windows leaves behind",
      "icon": "folder", "colors": ("#60a5fa", "#1e40af")},
     {"name": "Silly", "short": "Silly", "cls": SillyTool,
      "desc": "A grid of little fun apps: a virtual fireplace, desktop snow, an earthquake simulator, random facts, a "
@@ -242,6 +269,12 @@ TOOLS = [
              "folder, filter, scan, rename, convert, sort, zip, move, notify... Test with a dry run, then publish it so "
              "it runs by itself",
      "icon": "workflow", "colors": ("#fb7185", "#9f1239")},
+    {"name": "Automation Hub", "short": "Automation", "cls": AutomationTool,
+     "desc": "Rules that start by themselves: when a time comes, a new file appears, a USB stick is plugged in, a program starts "
+             "or closes, you press a hotkey, a Discord message arrives, a Steam game starts or a tool finishes a job - then move "
+             "or convert files, play a sound, show a notification or run a macro, workflow or scheduled task. Dry run first, "
+             "activity log after",
+     "icon": "bolt", "colors": ("#fbbf24", "#92400e")},
 ]
 
 
@@ -250,9 +283,22 @@ TOOLS = [
 # Fields are the same as in TOOLS; the tool's own id and the tab id make up the entry's id ("<tool id>::<tab id>"),
 # which is also what the kill switch uses to switch off one tab.
 # tools that became a tab of another tool: old id -> (the tool's id, the tab), so a desktop shortcut or tray entry still works
-MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet")}
+MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet"), "Speed Test": ("Network Tools", "speedtest")}
 
 TAB_ENTRIES = {
+    "GIF creator": {
+        "shot": {"name": "Screenshot", "short": "Screenshot", "icon": "gif", "colors": ("#fda4af", "#e11d48"),
+                 "desc": "Capture an area or a whole scrolling page, draw arrows, boxes, blur and text on it, or copy the text "
+                         "out of it, then save it as a PNG or JPG"},
+        "video": {"name": "Screen recorder", "short": "Screen recorder", "icon": "gif", "colors": ("#fda4af", "#e11d48"),
+                  "desc": "Record part of the screen as an MP4, with the computer's sound and your microphone, pause it, "
+                          "trim it and save it as an MP4 or a GIF"},
+        "gif": {"name": "GIF creator", "short": "GIF creator", "icon": "gif", "colors": ("#fda4af", "#e11d48"),
+                "desc": "Record part of your screen as a GIF: drag a box around the area, choose how long to record and a "
+                        "start delay, then trim, speed up or shrink it and save it"},
+        "trim": {"name": "Video trimmer", "short": "Video trimmer", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
+                 "desc": "Cut a piece out of a video or a GIF and save the part you want as a new file"},
+    },
     "Slideshow Maker": {
         "slideshow": {"name": "Slideshow creator", "short": "Slideshow creator", "icon": "slides", "colors": ("#fb7185", "#9f1239"),
                       "desc": "Turn a folder or selection of images into an MP4 slideshow, with optional music"},
@@ -287,6 +333,10 @@ TAB_ENTRIES = {
                              "rest) from Thunderstore and LoversLab, with the mods they need, into your profiles"},
         "crossworlds": {"name": "CrossWorlds mods", "short": "CrossWorlds mods", "icon": "cube", "colors": ("#60a5fa", "#1e3a8a"),
                         "desc": "Browse, install and manage Sonic Racing: CrossWorlds mods, with options and settings"},
+        "minecraft": {"name": "Minecraft mods", "short": "Minecraft mods", "icon": "cube", "colors": ("#86efac", "#14532d"),
+                      "desc": "Minecraft mods from Modrinth with the mods they need, in profiles that each have their own mods folder, "
+                              "loader (Fabric, Forge, NeoForge, Quilt) and game version. Share a modpack as a file or a code; "
+                              "CurseForge and Modrinth packs can be imported"},
     },
     "Paint": {
         "paint": {"name": "Paint", "short": "Paint", "icon": "paint", "colors": ("#d58cff", "#7b3fe4"),
@@ -347,7 +397,8 @@ TAB_ENTRIES = {
                     "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN), up to 4x, on your graphics card"},
         "compress": {"name": "Lossless compress", "short": "Compress", "icon": "convert",
                      "colors": ("#a78bfa", "#4c1d95"),
-                     "desc": "Make picture files smaller without losing any quality"},
+                     "desc": "Make picture, GIF and MP4 files smaller without losing any quality, pack files into archives, "
+                             "or fit a video, GIF or sound under a size limit like Discord's 10, 25 or 50 MB"},
     },
     "Network Tools": {
         "connections": {"name": "Connection manager", "short": "Connections", "icon": "nodes",
@@ -356,6 +407,9 @@ TAB_ENTRIES = {
         "devices": {"name": "Network device discovery", "short": "Network devices", "icon": "nodes",
                     "colors": ("#5eead4", "#0f766e"),
                     "desc": "Find the devices on your local network and show their IP address, MAC address and name"},
+        "speedtest": {"name": "Speed Test", "short": "Speed Test", "icon": "gauge", "colors": ("#38bdf8", "#0369a1"),
+                      "desc": "Measure your internet speed (ping, download and upload) with the speedtest.net servers, "
+                              "and keep a history of your earlier results"},
     },
     "Event Scheduler": {
         "tasks": {"name": "Event Scheduler", "short": "Event Scheduler", "icon": "calendar", "colors": ("#34d399", "#065f46"),
@@ -401,6 +455,15 @@ TAB_ENTRIES = {
                    "colors": ("#93c5fd", "#1d4ed8"),
                    "desc": "Scan every new download and move it into Images, Videos, Documents or Archives, and "
                            "keep anything uncertain for you to review"},
+        "diskanalyzer": {"name": "Disk analyzer", "short": "Disk analyzer", "icon": "diskmap",
+                         "colors": ("#38bdf8", "#075985"),
+                         "desc": "See where the space on a drive went: a map and a sortable list of the biggest folders "
+                                 "and files, with filters for old files, big videos, installers left in Downloads and "
+                                 "copies of the same file. Nothing is removed unless you pick it and confirm"},
+        "cleanup": {"name": "Cleanup", "short": "Cleanup", "icon": "broom", "colors": ("#a3e635", "#3f6212"),
+                    "desc": "Clear temporary files, old Windows Update downloads, crash dumps, error reports and "
+                            "thumbnail caches that Windows keeps and never tidies up. Scan first, tick what you want "
+                            "gone, and nothing recent or in use is touched"},
     },
     "Registry Explorer": {
         "browse": {"name": "Registry browser", "short": "Registry", "icon": "tree", "colors": ("#fb923c", "#9a3412"),
@@ -460,11 +523,15 @@ TOOL_SETTINGS = {
     "File Converter": ("converter",),
     "Temp Mail": ("tempmail", "tempmail_state"),
     "AI Upscaler": ("upscaler", "compress"),
+    "Background remover": ("bgremover",),
+    "EXIF tool": ("exiftool",),
+    "Batch image tools": ("imgbatch",),
+    "Collage maker": ("collage",),
     "SFTP": ("sftp", "sftp_server"),
     "PDF Editor": ("pdfeditor",),
     "Book reader": ("bookreader",),
     "Paint": ("paint",),
-    "GIF creator": ("gifcreator",),
+    "GIF creator": ("gifcreator", "capture"),
     "Audio splitter": ("audiosplit",),
     "Video trimmer": ("videotrim",),
     "Soundboard": ("soundboard",),
@@ -474,19 +541,19 @@ TOOL_SETTINGS = {
     "EmuTool": ("emutool",),
     "Malware Checker": ("malwarechecker",),
     "ASCII Art Generator": ("asciiart",),
-    "Speed Test": ("speedtest",),
     "URL Shortener": ("urlshortener",),
     "Decryptor": ("decryptor",),
     "Slideshow Maker": ("contactsheet",),
     "Display Manager": ("displaymanager",),
     "Registry Explorer": ("regexplorer",),
-    "Network Tools": ("nettools",),
-    "Explorer Tools": ("explorertools",),
+    "Network Tools": ("nettools", "speedtest"),
+    "Explorer Tools": ("explorertools", "cleanup"),
     "Silly": ("silly",),
     "Webcam Filters": ("webcam",),
     "Barcode & QR Scanner": ("qrscanner",),
     "Event Scheduler": ("scheduler",),
     "Workflow": (),
+    "Automation Hub": (),
 }
 
 

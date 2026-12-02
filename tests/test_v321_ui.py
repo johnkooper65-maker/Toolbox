@@ -45,7 +45,7 @@ def pump(t=.25, cond=None):
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 # -------- every tab has the import buttons
 for n, t in (("Deadlock", D), ("r2modman", R), ("CrossWorlds", C)):
     check(f"{n}: Import buttons on the Installed page", t.import_files_btn.winfo_exists() and t.import_folder_btn.winfo_exists() and t.import_files_btn.cget("text") == "Files or archives...")

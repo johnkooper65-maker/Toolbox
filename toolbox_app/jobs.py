@@ -184,6 +184,17 @@ class JobQueue:
             self._trim()
             self._bump()
         self.save()
+        self._tell_automation(job)
+
+    def _tell_automation(self, job):
+        """The Automation Hub's "a tool finishes a job" trigger (private tools are never reported)."""
+        if job.private or job.status not in ("done", "failed"):
+            return
+        try:
+            from toolbox_app import automation
+            automation.emit_tool_done(job.tool, job.title, job.status, job.result_path)
+        except Exception:  # noqa: BLE001 - the hub must never break a job
+            pass
 
     def _pump(self):
         """Start waiting jobs while there is room (high priority first, then the oldest)."""
@@ -245,6 +256,7 @@ class JobQueue:
             self._trim()
             self._bump()
         self.save()
+        self._tell_automation(job)
         if not job.owner_alive() and not job.quiet:       # nobody is looking at the tool: say it in a notification
             self._announce(job)
         self._pump()

@@ -206,6 +206,8 @@ class WorkflowTool(BaseTool):
         self.run_btn.pack(side="left")
         self.dry_btn = tk.Button(bar, text="Dry run", width=8, command=lambda: self.run(True))
         self.dry_btn.pack(side="left", padx=(6, 0))
+        self.when_btn = tk.Button(bar, text="Run when...", command=self.run_when)
+        self.when_btn.pack(side="left", padx=(6, 0))
         self.stop_btn = tk.Button(bar, text="■ Stop", width=7, command=self.stop, state="disabled")
         self.stop_btn.pack(side="left", padx=(6, 12))
         tk.Button(bar, text="−", width=2, command=lambda: self.zoom_by(1 / 1.2)).pack(side="left")
@@ -1108,6 +1110,12 @@ class WorkflowTool(BaseTool):
             host = getattr(self.winfo_toplevel(), "toolbox_launcher", None)
             if host is not None:
                 self.after(200, lambda: host.open_file_in_tool(*opens[0]))
+
+    def run_when(self):
+        """Open the Automation Hub with a rule that runs this workflow (the person picks what starts it)."""
+        from toolbox_app import automation
+        if not automation.open_hub_with(self, "run_workflow", {"name": self.wf["name"]}, "Run " + self.wf["name"]):
+            self.info("Run when...", "Open the Automation Hub from the menu to make a rule for this workflow.", self)
 
     def stop(self):
         if self.run_cancel is not None:

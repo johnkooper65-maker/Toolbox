@@ -159,7 +159,7 @@ check("the Settings > Content page has the switch, switched off", hasattr(w, "ta
 w.tabs_switch.toggle(); pump(.4)
 check("flipping it stores the setting", app.tabs_separate() and load_config()["settings"]["tabs_separate"] is True)
 expanded = expand_tab_entries(TOOLS)
-check("the menu now holds a tile per tab", len(app.visible_tools()) == len([e for e in expanded if not e.get("adult") and not e.get("secret")]), len(app.visible_tools()))
+check("the menu now holds a tile per tab", len(app.visible_tools()) == len([e for e in expanded if not e.get("adult") and not e.get("secret") and app.adult_allowed(e)]), len(app.visible_tools()))
 names = [e["name"] for e in app.visible_tools()]
 check("tabs have their own names (Coin flipper, Map art, Macros ...)", all(n in names for n in ("Dice roller", "Coin flipper", "Map art", "Macros", "Steam random pick", "Lossless compress")), names)
 check("tools without tabs are untouched", all(n in names for n in ("Paint", "Soundboard", "Reminders", "MP3 Player", "EmuTool")))

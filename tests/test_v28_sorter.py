@@ -112,7 +112,7 @@ E.sort_scan_func = staticmethod(fake_scan)
 app = launcher.Launcher(root); pump(.5)
 entry = [t for t in TOOLS if t["name"] == "Explorer Tools"][0]
 app.open_entry(entry); pump(.5); tool = app.tool
-check("Explorer Tools has the Downloads Sorter tab", "sorter" in tool._tab_frames and E.TABS[-1] == ("sorter", "Downloads Sorter"))
+check("Explorer Tools has the Downloads Sorter tab", "sorter" in tool._tab_frames and ("sorter", "Downloads Sorter") in E.TABS)
 check("rules are listed with their folders", len(tool.so_rules.get_children()) >= 6 and tool.so_rules.item("r0", "text") == "Images")
 check("review and recent lists show state", len(tool.so_review.get_children()) >= 3 and len(tool.so_done.get_children()) >= 4, (tool.so_review.get_children(), tool.so_done.get_children()))
 check("folder shown", tool.so_folder.cget("text") == str(wf))

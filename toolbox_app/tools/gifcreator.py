@@ -8,12 +8,13 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import dpi, resizer
+from toolbox_app import capture_engine as cap
 from toolbox_app import gif_engine as ge
 from toolbox_app.core import (BaseTool, bind_delete, focus_when_idle, load_config, log_error, open_folder,
                               save_config, unique_path)
 
 DEFAULTS = {"seconds": 5, "delay": 3, "fps": 15, "size": "Full size", "cursor": True, "auto": True,
-            "colors": 256, "loop": "Forever", "dither": False}
+            "colors": 256, "loop": "Forever", "dither": False, "limit": "No limit"}
 PREVIEW_W, PREVIEW_H = 460, 290
 FRAME_RATE_SAME = "As recorded"
 BORDER = 3                                  # thickness of the red outline drawn around the recorded area ...
@@ -111,7 +112,7 @@ class RecordingOverlay:
     (Nothing of it lands in the recording: the frame is outside, and the bar goes outside too when there is
     room - otherwise Windows is asked to leave it out of screen captures.)"""
 
-    def __init__(self, root, region, on_stop):
+    def __init__(self, root, region, on_stop, on_pause=None):
         self.root, self.region = root, region
         x, y, w, h = region
         vx, vy, vw, vh = root.winfo_vrootx(), root.winfo_vrooty(), root.winfo_vrootwidth(), root.winfo_vrootheight()
@@ -133,6 +134,11 @@ class RecordingOverlay:
         self.stop_btn = tk.Button(bar, text="Stop", command=on_stop, bg="#ff3b30", fg="#ffffff", relief="flat",
                                   activebackground="#ff6a60", activeforeground="#ffffff", padx=10, cursor="hand2")
         self.stop_btn.pack(side="left", padx=(0, 6), pady=4)
+        self.pause_btn = None
+        if on_pause is not None:
+            self.pause_btn = tk.Button(bar, text="Pause", command=on_pause, bg="#3a3a3c", fg="#ffffff", relief="flat",
+                                       activebackground="#55555a", activeforeground="#ffffff", padx=10, cursor="hand2")
+            self.pause_btn.pack(side="left", padx=(0, 6), pady=4)
         self.hint = tk.Label(bar, text="or press Esc", bg="#1c1c1e", fg="#9a9aa0", font=("Segoe UI", 9), padx=2)
         self.hint.pack(side="left", padx=(0, 8))
         self.set_text("Getting ready...")
@@ -169,6 +175,10 @@ class RecordingOverlay:
             ctypes.windll.user32.SetWindowDisplayAffinity(hwnd, 0x11)
         except Exception:                                # noqa: BLE001 - not Windows, or an older Windows
             pass
+
+    def set_paused(self, paused):
+        if self.pause_btn is not None:
+            self.pause_btn.configure(text="Resume" if paused else "Pause")
 
     def set_text(self, text, recording=False):
         self.dot.configure(text=text, fg="#ff453a" if recording else "#ffffff")
@@ -374,8 +384,13 @@ class GifCreatorTool(BaseTool):
         self.size_btn.grid(row=13, column=0, sticky="w", pady=(6, 0))
         self.size_label = tk.Label(right, text="", fg="#666666", anchor="w")
         self.size_label.grid(row=13, column=1, sticky="w", padx=(6, 0), pady=(6, 0))
+        tk.Label(right, text="Keep it under", anchor="w").grid(row=14, column=0, sticky="w", pady=(8, 0))
+        limit_names = [name for name, _mb in cap.DISCORD_TARGETS]
+        self.v_limit = tk.StringVar(value=self.cfg["limit"] if self.cfg["limit"] in limit_names else limit_names[0])
+        self.cb_limit = self._combo(right, self.v_limit, limit_names, 28)
+        self.cb_limit.grid(row=14, column=1, sticky="w", padx=(6, 0), pady=(8, 0))
         save = tk.Frame(right)
-        save.grid(row=14, column=0, columnspan=2, sticky="we", pady=(12, 0))
+        save.grid(row=15, column=0, columnspan=2, sticky="we", pady=(12, 0))
         self.save_btn = tk.Button(save, text="Save to desktop", command=self.save_to_desktop, padx=12, pady=3)
         self.save_btn.pack(side="left")
         self.saveas_btn = tk.Button(save, text="Save as...", command=self.save_as)
@@ -383,9 +398,9 @@ class GifCreatorTool(BaseTool):
         self.discard_btn = tk.Button(save, text="Discard", command=self.discard)
         self.discard_btn.pack(side="left")
         self.status = tk.Label(right, text="", anchor="nw", justify="left", wraplength=300, height=3)
-        self.status.grid(row=15, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        self.status.grid(row=16, column=0, columnspan=2, sticky="we", pady=(8, 0))
         self.show_btn = tk.Button(right, text="Show in folder", command=self.show_in_folder)
-        self.show_btn.grid(row=16, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        self.show_btn.grid(row=17, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self.show_btn.grid_remove()
 
     @staticmethod
@@ -440,7 +455,8 @@ class GifCreatorTool(BaseTool):
     def _save_cfg(self):
         seconds, delay, fps, scale = self.settings()
         cfg = {"seconds": seconds, "delay": delay, "fps": fps, "size": self.v_size.get(), "cursor": bool(self.v_cursor.get()), "auto": bool(self.v_auto.get()),
-               "colors": self._colors(), "loop": self.v_loop.get(), "dither": bool(self.v_dither.get())}
+               "colors": self._colors(), "loop": self.v_loop.get(), "dither": bool(self.v_dither.get()),
+               "limit": self.v_limit.get()}
         save_config({"gifcreator": cfg})
 
     # ------------------------------------------------------------ the window gets out of the way
@@ -900,9 +916,11 @@ class GifCreatorTool(BaseTool):
         snapshot, plan = list(self.frames), self.make_plan()
         opts = {"scale": self._scale(), "colors": self._colors(), "dither": bool(self.v_dither.get()), "loop": self._loop()}
         self._save_cfg()
+        limit = cap.limit_from_label(self.v_limit.get()) if path is not None else 0
         self.phase = "saving"
         for b in (self.save_btn, self.saveas_btn, self.size_btn, self.remove_btn, self.undo_btn, self.reset_btn, self.discard_btn):
             b.configure(state="disabled")
+        self.cb_limit.configure(state="disabled")
         self.status.configure(text="Working...")
 
         def work():
@@ -911,18 +929,28 @@ class GifCreatorTool(BaseTool):
                                           cancelled=self.cancel.is_set, **opts)
                 if data is None:
                     return
-                if path is not None:
+                note = ""
+                if path is not None and limit:
+                    full = Path(path).with_name(Path(path).stem + ".tbfull.gif")
+                    full.write_bytes(data)
+                    try:
+                        note = cap.fit_file(full, path, limit, cancel=self.cancel)
+                    finally:
+                        full.unlink(missing_ok=True)
+                    data = Path(path).read_bytes()
+                elif path is not None:
                     Path(path).write_bytes(data)
-                self.post("encoded", path, len(data))
+                self.post("encoded", path, len(data), note)
             except Exception as exc:                      # noqa: BLE001
                 log_error()
-                self.post("failed", f"{exc.__class__.__name__}: {exc}")
+                self.post("failed", str(exc) if isinstance(exc, cap.CaptureError) else f"{exc.__class__.__name__}: {exc}")
         threading.Thread(target=work, daemon=True).start()
 
     def _idle_buttons(self):
         self.phase = "idle"
         for b in (self.save_btn, self.saveas_btn, self.size_btn, self.remove_btn, self.undo_btn, self.reset_btn, self.discard_btn):
             b.configure(state="normal")
+        self.cb_limit.configure(state="readonly")
 
     def handle_message(self, msg):
         kind = msg[0]
@@ -930,7 +958,8 @@ class GifCreatorTool(BaseTool):
             if self.phase == "saving":
                 self.status.configure(text=f"Working... {msg[1]} of {msg[2]}")
         elif kind == "encoded":
-            _, path, size = msg
+            _, path, size = msg[:3]
+            note = msg[3] if len(msg) > 3 else ""
             self._idle_buttons()
             if path is None:
                 self.status.configure(text="")
@@ -938,7 +967,8 @@ class GifCreatorTool(BaseTool):
             else:
                 self.saved = True
                 self.last_path = Path(path)
-                self.status.configure(text=f"Saved: {self.last_path.name}  ({ge.human_size(size)})\nin {self.last_path.parent}")
+                self.status.configure(text=f"Saved: {self.last_path.name}  ({ge.human_size(size)})\nin {self.last_path.parent}"
+                                           + (f"\nMade smaller to fit: {note}" if note else ""))
                 self.show_btn.grid()
         elif kind == "failed":
             self._idle_buttons()

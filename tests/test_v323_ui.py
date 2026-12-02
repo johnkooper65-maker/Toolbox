@@ -39,7 +39,7 @@ me.check_update = lambda entry, ll_text=None: {"state": "ok", "latest": "", "url
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 pump(2, lambda: R.games_loaded and not R._busy); pump(.3)
 gm = tmp / "GM"; gp = gm / "UNION/Content/Paks"; gp.mkdir(parents=True); (gp / "pakchunk0.pak").write_text("g")
 C.set_path(gm); pump(.3)

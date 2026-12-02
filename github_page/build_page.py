@@ -23,9 +23,9 @@ SHOTS = (                      # (file name, caption, tool id or None for the ma
 GROUPS = (
     ("Download, convert and play", ("YouTube Converter", "File Converter", "AI Upscaler", "MP3 Player", "Soundboard",
                                     "Slideshow Maker", "GIF creator", "Video trimmer", "Audio splitter", "Webcam Filters")),
-    ("Create and edit", ("Paint", "PDF Editor", "Book reader", "ASCII Art Generator")),
-    ("Automate", ("Workflow", "Event Scheduler", "Reminders", "Auto Clicker", "Auto Key Presser")),
-    ("Network and sharing", ("SFTP", "Network Tools", "Speed Test", "URL Shortener", "Temp Mail",
+    ("Create and edit", ("Paint", "Background remover", "EXIF tool", "Batch image tools", "Collage maker", "PDF Editor", "Book reader", "ASCII Art Generator")),
+    ("Automate", ("Automation Hub", "Workflow", "Event Scheduler", "Reminders", "Auto Clicker", "Auto Key Presser")),
+    ("Network and sharing", ("SFTP", "Network Tools", "URL Shortener", "Temp Mail",
                              "Discord Profile Images")),
     ("Games and fun", ("Minecraft Tools", "Steam Wishlist Prices", "RPG Maker save editor", "EmuTool", "Dice & Coin",
                        "Silly")),
@@ -127,7 +127,8 @@ def write_page(out, shots):
         "- **Long jobs run in the background.** The Jobs window follows conversions, transfers and indexing, and jobs can "
         "be scheduled for later.",
         "- **Tools that work together.** Workflows chain the converter, compressor, upscaler and more, and can start "
-        "from a watched folder or the scheduler.",
+        "from a watched folder or the scheduler, and the Automation Hub starts them (or a sound, a macro, a notification) when a "
+        "USB stick is plugged in, a program starts, a hotkey is pressed and more.",
         "- **Quick access from the tray.** Some tools stay one click away even while the window is closed.",
         f"- **Your language.** {LANGUAGES}, picked from your Windows language the first time.",
         "- **Stays up to date.** Installed copies offer new versions from this page's releases.",

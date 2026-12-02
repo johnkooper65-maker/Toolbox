@@ -57,7 +57,7 @@ def pump(t=.25, cond=None):
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 dl = tmp / "Deadlock"; (dl / "game/citadel").mkdir(parents=True)
 (dl / "game/citadel/gameinfo.gi").write_text("{\n\tGame\tcitadel\n\tGame\tcore\n}\n")
 D.set_path(dl); pump(.3)

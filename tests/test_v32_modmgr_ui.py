@@ -67,8 +67,8 @@ app = launcher.Launcher(root); pump(.5)
 check("the tool is in the menu", any(e["name"] == "Mod manager" for e in __import__("toolbox_app.registry", fromlist=["TOOLS"]).TOOLS))
 check("it opens", app.open_by_id("Mod manager")); pump(.6)
 tool = app._opened_tool
-check("it is the mod manager with three tabs", isinstance(tool, mm.ModManagerTool) and len(tool.tab_objs) == 3)
-D, R, C = tool.tab_objs
+check("it is the mod manager with four tabs", isinstance(tool, mm.ModManagerTool) and len(tool.tab_objs) == 4)
+D, R, C = tool.tab_objs[:3]
 # Deadlock
 D.set_path(dl); pump(.2)
 check("Installed is the first tab", D.nb.index(D.nb.select()) == 0 and D.nb.tab(0, "text") == "Installed" and D.nb.tab(1, "text") == "Browse mods")

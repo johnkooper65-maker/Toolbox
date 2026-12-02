@@ -149,6 +149,7 @@ def save_config(cfg):
 # ---- MP3 Player integration. The launcher fills these in; a tool just calls the two functions below.
 mp3_picker = None          # fn(tool, callback, purpose) -> bool: show the MP3 Player to choose a song, then come back
 mp3_sender = None          # fn(paths) -> bool: open the MP3 Player with these songs added
+paint_sender = None        # fn(path) -> bool: open Paint with this picture (a cutout goes in as a layer)
 
 
 def pick_mp3(tool, callback, purpose="this"):
@@ -170,6 +171,18 @@ def send_to_mp3(paths):
         return False
     try:
         return bool(fn(list(paths)))
+    except Exception:                                            # noqa: BLE001
+        return False
+
+
+def send_to_paint(path):
+    """Open Paint with this picture: as its own picture when Paint has an empty one, else as a new layer (transparent
+    parts stay transparent). False if that is not possible here."""
+    fn = paint_sender
+    if fn is None:
+        return False
+    try:
+        return bool(fn(str(path)))
     except Exception:                                            # noqa: BLE001
         return False
 

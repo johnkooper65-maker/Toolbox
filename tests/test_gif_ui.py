@@ -29,11 +29,11 @@ def wait(cond, t=8):
     return cond()
 def tops(): return [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)]
 pump(.6)
-entry = [t for t in TOOLS if t["name"] == "GIF creator"][0]
+entry = [t for t in TOOLS if t.get("id") == "GIF creator"][0]
 check("version 20.2.1", bool(__import__("re").fullmatch(r"\d+\.\d+(\.\d+)?", about.VERSION)))
 check("tool is in the menu with its own icon", entry["icon"] == "gif" and "gif" in __import__("toolbox_app.menu", fromlist=["x"]).ICON_GLYPHS)
-app.open_entry(entry); pump(.5); tool = app.tool
-check("opens", isinstance(tool, gc.GifCreatorTool) and tool.title_label.cget("text") == "GIF creator")
+app.open_entry(entry); pump(.5); capture = app.tool; tool = capture.gif; capture.nb.select(tool); pump(.3)
+check("opens", isinstance(tool, gc.GifCreatorTool) and capture.title_label.cget("text") == "Capture Tool")
 check("before recording: placeholder shown, editor hidden", tool.placeholder.winfo_ismapped() and not tool.editor.winfo_ismapped())
 check("defaults: 5 s, 3 s delay, 15 fps", tool.settings() == (5, 3, 15, 1.0))
 check("start-right-after-selecting is on by default, and the button says so", tool.v_auto.get() is True and tool.area_btn.cget("text") == "Select area and record")
@@ -238,26 +238,26 @@ check("timing kept", all(fr.info["duration"] == 100 for fr in ImageSequence.Iter
 # ------------------------------------------------ leaving
 tool.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.2)
 log.clear(); answer["yn"] = False; check("unsaved: confirm_close asks (no)", tool.confirm_close() is False and log[-1][0] == "yn")
-tool.go_back(); pump(.2); check("go back stays when you say no", app.tool is tool)
+capture.go_back(); pump(.2); check("go back stays when you say no", app.tool is capture)
 answer["yn"] = True; check("confirm_close yes", tool.confirm_close() is True)
 tool.saved = True; log.clear(); check("saved: nothing is asked", tool.confirm_close() is True and not log)
 tool.discard(); pump(.2); check("discard empties the editor", not tool.frames and tool.placeholder.winfo_ismapped() and not tool.editor.winfo_ismapped())
-tool.go_back(); pump(.4); check("back to the menu", app.tool is None)
+capture.go_back(); pump(.4); check("back to the menu", app.tool is None)
 # kept open: recording stays in the hidden tool
-app.set_keep_open(entry, True); app.open_entry(entry); pump(.4); t2 = app.tool; t2.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.2)
-log.clear(); t2.go_back(); pump(.3)
+app.set_keep_open(entry, True); app.open_entry(entry); pump(.4); c2 = app.tool; t2 = c2.gif; c2.nb.select(t2); t2.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.2)
+log.clear(); c2.go_back(); pump(.3)
 check("kept open: leaving asks nothing and the recording is still there", not log and app.tool is None and len(t2.frames) == 5 and not t2.playing is None)
-app.open_entry(entry); pump(.3); check("coming back shows the same recording", app.tool is t2 and t2.editor.winfo_ismapped())
+app.open_entry(entry); pump(.3); check("coming back shows the same recording", app.tool is c2 and t2.editor.winfo_ismapped())
 t2.saved = True; app.set_keep_open(entry, False); app.tool.go_back(); pump(.3)
 # a screen that can't be read
-app.set_keep_open(entry, False); app.open_entry(entry); pump(.4); t3 = app.tool
+app.set_keep_open(entry, False); app.open_entry(entry); pump(.4); c3 = app.tool; t3 = c3.gif; c3.nb.select(t3)
 t3.region = (10, 10, 60, 60); t3.v_delay.set("0"); t3.v_seconds.set("1"); log.clear()
 ge.grab_region = lambda bbox: (_ for _ in ()).throw(OSError("screen grab failed"))
 t3.start_recording(); wait(lambda: t3.phase == "idle", 6); pump(.3)
 check("a screen-read error is shown, not a crash", any(k == "err" and "screen grab failed" in a[1] for k, a in log) and not t3.frames and t3.overlay is None, log)
-t3.go_back(); pump(.3)
+c3.go_back(); pump(.3)
 # theme
-app.open_entry(entry); pump(.3); t4 = app.tool; t4.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.3)
+app.open_entry(entry); pump(.3); c4 = app.tool; t4 = c4.gif; c4.nb.select(t4); t4.load_recording([ge.Frame(pic(i), 0.1) for i in range(5)]); pump(.3)
 app.toggle_mode() if hasattr(app, "toggle_mode") else None; pump(.4)
 os.system("import -window root /home/claude/t/v18_editor_dark.png")
 t4.saved = True

@@ -32,7 +32,7 @@ def pump(t=.25, cond=None):
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 for t in (D, R, C): t.POLL_FIRST_MS = t.POLL_WAIT_MS = t.POLL_RUN_MS = 80
 # ---- patches
 started = []; state = {"pids": []}; killed = []

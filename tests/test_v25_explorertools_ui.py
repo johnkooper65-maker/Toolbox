@@ -35,7 +35,7 @@ def closer(h, force=False):
     closed.append((h["pid"], force)); H["list"] = [x for x in H["list"] if x["pid"] != h["pid"]]; return close_res["v"]
 et.ExplorerTools.finder = staticmethod(finder); et.ExplorerTools.closer = staticmethod(closer)
 tool = et.ExplorerTools(root, lambda: None); tool.pack(fill="both", expand=True); pump(.3)
-check("four tabs", [t[0] for t in tool.TABS] == ["unlocker", "search", "encryptor", "duplicates", "sorter"] and len(tool.notebook.tabs()) == 5)
+check("seven tabs", [t[0] for t in tool.TABS] == ["unlocker", "search", "encryptor", "duplicates", "sorter", "diskanalyzer", "cleanup"] and len(tool.notebook.tabs()) == 7)
 # ---- unlocker
 tool.u_path.set(""); check("scan needs a path", tool.scan() is False and "Pick a file" in tool.u_status.cget("text"))
 tool.u_path.set(str(T / "a.txt")); check("scan starts", tool.scan() is True)

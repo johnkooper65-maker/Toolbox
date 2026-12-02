@@ -7,10 +7,11 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 import webbrowser
+from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
 from toolbox_app.registry import saved_data
-from toolbox_app import access, achievements, apikeys, backup, clock, core, dpi, filetypes, i18n, notify, patchnotes, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration
+from toolbox_app import access, achievements, apikeys, backup, clock, core, dpi, filetypes, i18n, notify, patchnotes, plugin_engine, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration
 from toolbox_app.scroll import ScrollFrame
 from toolbox_app.about import VERSION
 from toolbox_app.theme import ACCENTS, SCHEMES, ToggleSwitch, build_palette, fnt
@@ -568,6 +569,39 @@ class SettingsWindow:
             "your games and emulators are in one place. EmuTool then has no tile of its own. A Game launcher that is "
             "open now changes the next time you open it.",
             self.app.combine_enabled(), self.set_combine)
+        _line(box)
+        self.capture_switch = _switch_row(
+            box, "Put the Video trimmer into the Capture Tool",
+            "Off by default. Switch it on to make the Video trimmer a tab of the Capture Tool, next to Screenshot, Video and "
+            "GIF, so recording and cutting a video are in one place. The Video trimmer then has no tile of its own, but "
+            "shortcuts to it still work. A Capture Tool that is open now changes the next time you open it.",
+            self.app.capture_merged(), self.set_capture_merge)
+        _line(box)
+        self.plugins_switch = _switch_row(
+            box, "Allow plugins",
+            "On by default. Plugins are extra tools you add yourself (a Python file and a small manifest in the plugins folder, "
+            "or a single plugin file you were sent). Each one asks before it runs the first time. Switch this off and no plugin "
+            "shows up or runs. The \u201cImport new tools\u201d button on the menu is where you add and manage them.",
+            plugin_engine.enabled(), self.set_plugins)
+        _line(box)
+        self.classic_switch = _switch_row(
+            box, "Classic view",
+            "Off by default. Switch it on to go back to the plain menu: no widgets, no folders and no \u201c+\u201d button, "
+            "and the Reorder and Hidden apps buttons are back. Your folders and widgets are kept, so they return when "
+            "you switch it off.",
+            self.app.classic_view(), self.set_classic)
+
+    def set_classic(self, on):
+        system.set_setting("classic_view", bool(on))
+        self.app.classic_changed()
+
+    def set_plugins(self, on):
+        system.set_setting(plugin_engine.SETTING_ON, bool(on))
+        self.app.plugins_refresh()
+
+    def set_capture_merge(self, on):
+        system.set_setting("capture_merge", bool(on))
+        self.app.capture_merge_changed()
 
     def set_combine(self, on):
         system.set_setting(core.COMBINE_KEY, bool(on))
@@ -1148,6 +1182,26 @@ class SettingsWindow:
         self.key_box = box
         self.key_frame, self.key_rows = apikeys.build_rows(box, wrap=380)
         self.key_frame.pack(fill="x")
+        box = _card(body, "Data folder")
+        tk.Label(box, text="Where Toolbox keeps what it remembers. Pick a folder in OneDrive, Dropbox or on a USB stick "
+                           "and Toolbox copies your data there and uses that folder from the next start. Nothing is "
+                           "deleted from the old place. Your API keys are part of your data and go along with it. "
+                           "Use it on one PC at a time: two copies of Toolbox saving to the same folder at once "
+                           "overwrite each other.",
+                 font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380).pack(fill="x")
+        frow = tk.Frame(box)
+        frow.pack(fill="x", pady=(10, 0))
+        self.folder_btn = tk.Button(frow, text="Change folder\u2026", font=(UI, 10), padx=12, pady=4,
+                                    command=self.change_data_folder)
+        self.folder_btn.pack(side="left")
+        self.folder_reset_btn = tk.Button(frow, text="Use the default folder again", font=(UI, 10), padx=12, pady=4,
+                                          command=self.reset_data_folder)
+        self.folder_reset_btn.pack(side="left", padx=(8, 0))
+        self.folder_msg = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380)
+        self.folder_msg.pack(fill="x", pady=(8, 0))
+        self.folder_restart = tk.Button(box, text="Restart Toolbox now", font=(UI, 10), padx=12, pady=3,
+                                        command=self.restart_for_portable)
+        self.show_folder_status()
         box = _card(body, "Portable mode")
         self.portable_sw = _switch_row(
             box, "Keep my settings and data next to Toolbox",
@@ -1167,6 +1221,181 @@ class SettingsWindow:
         tk.Button(box, text="Clear user data…", font=(UI, 10), padx=12, pady=4,
                   command=self.clear_data).pack(anchor="w", pady=(10, 0))
 
+    # ---- data folder (OneDrive, Dropbox, USB ...)
+    def show_folder_status(self, extra="", error=False):
+        """Say where the data is kept now, and whether a restart is needed."""
+        portable_on = portable.flag_on() or core.PORTABLE
+        chosen = portable.custom_root()
+        if portable_on:
+            text = ("Portable mode is on, so Toolbox keeps its data next to itself:\n" + str(core.DATA_DIR.parent) +
+                    "\nTurn portable mode off (below) to pick a folder here.")
+        elif core.LOCATION.note:
+            text = core.LOCATION.note
+        else:
+            text = "Toolbox keeps its data in:\n" + str(core.DATA_DIR)
+        restart = not portable_on and portable.pending_folder_restart(core.DATA_DIR)
+        if restart:
+            where = chosen if chosen is not None else portable.default_paths()[0]
+            text += "\n\nNext start: " + str(where) + "\nRestart Toolbox to start using it."
+        if extra:
+            text = extra + "\n\n" + text
+        self.folder_msg.configure(text=text, fg="#c0392b" if error else "#666666")
+        state = "disabled" if portable_on else "normal"
+        self.folder_btn.configure(state=state)
+        self.folder_reset_btn.configure(state="normal" if chosen is not None and not portable_on else "disabled")
+        if restart:
+            self.folder_restart.pack(anchor="w", pady=(8, 0))
+        else:
+            self.folder_restart.pack_forget()
+
+    def _folder_busy(self, busy, text=""):
+        state = "disabled" if busy else "normal"
+        self.folder_btn.configure(state=state)
+        self.folder_reset_btn.configure(state=state)
+        if busy:
+            self.folder_msg.configure(text=text, fg="#666666")
+
+    def _folder_work(self, job, done):
+        """Run job() on a worker thread; done(result, error) is called on the window's thread."""
+        box = {"result": None, "error": None, "finished": False}
+
+        def run():
+            try:
+                box["result"] = job()
+            except portable.PortableError as e:
+                box["error"] = str(e)
+            except Exception as e:  # noqa: BLE001 - never leave the window stuck on "Copying..."
+                box["error"] = f"Something went wrong ({e.__class__.__name__}: {e})."
+            box["finished"] = True
+
+        def poll():
+            if not box["finished"]:
+                self.app.root.after(120, poll)
+                return
+            try:
+                alive = self.dlg.winfo_exists()
+            except tk.TclError:
+                alive = False
+            if alive:
+                done(box["result"], box["error"])
+
+        threading.Thread(target=run, daemon=True).start()
+        self.app.root.after(120, poll)
+
+    def _ask_folder_mode(self, root):
+        """The picked folder already holds Toolbox data: use it, top it up, or fill it from this PC. Returns
+        "use", "merge", "copy" or None."""
+        d = tk.Toplevel(self.dlg)
+        d.title("Data folder")
+        d.transient(self.dlg)
+        d.resizable(False, False)
+        body = tk.Frame(d)
+        body.pack(padx=22, pady=18)
+        tk.Label(body, text="That folder already holds Toolbox data", font=(UI, 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(body, text=f"{root}\n\nWhat should Toolbox do?", font=(UI, 9), anchor="w", justify="left",
+                 wraplength=420).pack(fill="x", pady=(6, 10))
+        result = {"value": None}
+
+        def pick(mode):
+            result["value"] = mode
+            d.destroy()
+
+        for mode, title, hint in (
+                ("use", "Use what is in the folder", "Nothing is copied. This PC's own data stays where it is."),
+                ("merge", "Add what the folder lacks", "Keeps everything in the folder, adds only the files it does not "
+                                                       "have yet."),
+                ("copy", "Copy this PC's data in", "Files of this PC that are newer replace the older ones in the "
+                                                   "folder.")):
+            tk.Button(body, text=title, font=(UI, 10, "bold"), anchor="w", padx=10,
+                      command=lambda m=mode: pick(m)).pack(fill="x")
+            tk.Label(body, text=hint, font=(UI, 8), fg="#888888", anchor="w", justify="left",
+                     wraplength=420).pack(fill="x", pady=(0, 8))
+        tk.Button(body, text="Cancel", width=10, command=d.destroy).pack(anchor="e")
+        d.bind("<Escape>", lambda e: d.destroy())
+        self.app.apply_theme(d)
+        d.update_idletasks()
+        x = self.dlg.winfo_rootx() + (self.dlg.winfo_width() - d.winfo_reqwidth()) // 2
+        y = self.dlg.winfo_rooty() + (self.dlg.winfo_height() - d.winfo_reqheight()) // 3
+        d.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+        try:
+            d.grab_set()
+        except tk.TclError:
+            pass
+        self.dlg.wait_window(d)
+        return result["value"]
+
+    def change_data_folder(self):
+        if portable.flag_on() or core.PORTABLE:
+            messagebox.showinfo("Data folder", "Portable mode is on, so Toolbox keeps its data next to itself. Turn "
+                                "portable mode off first if you want to pick another folder.", parent=self.dlg)
+            return
+        start = str(portable.custom_root() or Path.home())
+        picked = filedialog.askdirectory(parent=self.dlg, title="Pick the folder for Toolbox's data", mustexist=True,
+                                         initialdir=start)
+        if not picked:
+            return
+        state = portable.folder_state(picked)
+        if state["error"]:
+            self.show_folder_status(state["error"], error=True)
+            messagebox.showwarning("Data folder", state["error"], parent=self.dlg)
+            return
+        if state["same"]:
+            messagebox.showinfo("Data folder", "Toolbox already keeps its data in that folder.", parent=self.dlg)
+            return
+        root, mode, with_heavy = state["root"], "copy", False
+        if state["has_data"]:
+            mode = self._ask_folder_mode(root)
+            if mode is None:
+                return
+        if mode != "use":
+            files, size = portable.estimate(False)
+            ask = (f"Toolbox will copy your settings and data ({files} file{'s' if files != 1 else ''}, "
+                   f"{backup.size_text(size)}) to:\n{root}\n\nNothing is moved or deleted here. From the next start "
+                   "Toolbox uses the new folder.")
+            heavy = portable.heavy_present()
+            if heavy:
+                total = sum(b for _n, b in heavy)
+                ask += (f"\n\nThe big downloads (voice engine, upscaler models, mod manager cache: "
+                        f"{backup.size_text(total)}) can come along too. Without them they are downloaded again "
+                        "the first time a tool needs them.\n\nYes: copy them as well\nNo: leave them out")
+                answer = messagebox.askyesnocancel("Data folder", ask, parent=self.dlg)
+                if answer is None:
+                    return
+                with_heavy = bool(answer)
+            elif not messagebox.askyesno("Data folder", ask + "\n\nContinue?", parent=self.dlg):
+                return
+        self._folder_busy(True, "Copying your data\u2026")
+
+        def done(report, error):
+            if error:
+                self.show_folder_status(error, error=True)
+                messagebox.showerror("Data folder", error, parent=self.dlg)
+                return
+            lead = ("The folder will be used as it is." if mode == "use" else report.text("Copied"))
+            self.show_folder_status(lead)
+
+        self._folder_work(lambda: portable.change_folder(picked, mode=mode, with_heavy=with_heavy), done)
+
+    def reset_data_folder(self):
+        root = portable.custom_root()
+        if root is None:
+            return
+        if not messagebox.askyesno("Data folder", "Toolbox will copy what changed in the folder back to your user "
+                                   "folder and use that again from the next start. The folder itself stays as it is."
+                                   f"\n\n{root}\n\nContinue?", parent=self.dlg):
+            return
+        self._folder_busy(True, "Copying your data back\u2026")
+
+        def done(report, error):
+            if error:
+                self.show_folder_status(error, error=True)
+                messagebox.showerror("Data folder", error, parent=self.dlg)
+                return
+            self.show_folder_status(report.text("Copied back") if report else
+                                    "Nothing had changed, so nothing needed copying back.")
+
+        self._folder_work(portable.reset_folder, done)
+
     # ---- portable mode
     def show_portable_status(self, extra=""):
         """Say where the settings are kept right now, and whether a restart is needed."""
@@ -1175,6 +1404,8 @@ class SettingsWindow:
             text = f"Toolbox is keeping its settings in:\n{core.DATA_DIR.parent}"
         elif core.LOCATION.note:
             text = core.LOCATION.note
+        elif portable.custom_root() is not None:
+            text = "Toolbox is keeping its settings in the data folder you picked (see Data folder above)."
         else:
             text = "Toolbox is keeping its settings in your user folder."
         if extra:
@@ -1204,6 +1435,7 @@ class SettingsWindow:
             lead = "Portable mode is off. " + (report.text("Copied back") if report else
                                                "Nothing changed in the portable copy, so nothing needed copying back.")
         self.show_portable_status(lead)
+        self.show_folder_status()
 
     def restart_for_portable(self):
         self.close()

@@ -5,7 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-from toolbox_app import dpi
+from toolbox_app import dpi, system
 from toolbox_app.core import open_folder
 
 HELLO_CODE = '''"""My first Toolbox tool: asks for a name and says hello."""
@@ -234,6 +234,7 @@ class TutorialWindow:
         self.feedback_btn.pack_forget()
         if self.index == len(PAGES) - 1:
             self.feedback_btn.pack(anchor="w", pady=(16, 0))
+            self._read()
         if code:
             self.code.configure(state="normal")
             self.code.delete("1.0", "end")
@@ -248,6 +249,15 @@ class TutorialWindow:
         self.next_btn.configure(state="disabled" if last else "normal")
         self.app.apply_theme(self.dlg)
         self._paint_code()
+
+    def _read(self):
+        """The last page was reached: the toolbar's Import button takes this tutorial button's place from now on."""
+        if not system.get_setting("tutorial_read", False):
+            system.set_setting("tutorial_read", True)
+        try:
+            self.app.update_import_button()
+        except Exception:                                        # noqa: BLE001
+            pass
 
     def current_code(self):
         return PAGES[self.index][2] or ""

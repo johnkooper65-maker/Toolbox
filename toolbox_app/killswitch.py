@@ -37,7 +37,16 @@ ALL_KEY = "*"                        # the whole program is switched off (its me
 results = queue.Queue()                  # ("ok", {id: message}) or ("fail", text)
 
 _PASSWORD_HASH = "e1093116aa710486c9416dc6b10fdc0646c7e29d0dc0fe6e05f128a6cf17fb6c"
-_attempts = {"count": 0, "locked_until": 0.0}
+
+# Guessing protection for the secret code window (the admin password and every hidden code go through it):
+# LOCK_AFTER wrong codes within LOCK_WINDOW_S seconds close the window for LOCK_FIRST_S seconds, and every further
+# lock doubles that time until a correct code is typed. The state is saved in the settings file, so closing and
+# reopening Toolbox does not start over.
+LOCK_AFTER = 3
+LOCK_WINDOW_S = 5 * 60
+LOCK_FIRST_S = 30
+LOCK_MAX_S = 365 * 24 * 3600         # the doubling stops here (a year), so the numbers stay sane
+_LOCK_KEY = "code_lock"
 
 
 class KillswitchError(Exception):
@@ -45,35 +54,94 @@ class KillswitchError(Exception):
 
 
 # ----------------------------------------------------------------------------- password
+def lock_duration(level):
+    """Seconds of the `level`-th lock in a row: 30, 60, 120, 240 ... (at most LOCK_MAX_S)."""
+    if level <= 0:
+        return 0
+    return int(min(LOCK_MAX_S, LOCK_FIRST_S * 2 ** min(level - 1, 40)))
+
+
+def _lock_state():
+    """{"fails": [times of the latest wrong codes], "level": locks in a row, "until": when the lock ends}."""
+    state = {"fails": [], "level": 0, "until": 0.0}
+    raw = load_config().get(_LOCK_KEY)
+    if not isinstance(raw, dict):
+        return state
+    try:
+        fails = [float(t) for t in raw.get("fails", []) if isinstance(t, (int, float)) and t == t]
+        level = max(0, min(int(raw.get("level", 0)), 60))
+        until = float(raw.get("until", 0.0))
+    except (TypeError, ValueError):
+        return state
+    if until != until:
+        until = 0.0
+    state.update(fails=fails[-LOCK_AFTER:], level=level, until=until)
+    return state
+
+
+def _save_lock_state(state):
+    save_config({_LOCK_KEY: {"fails": [float(t) for t in state["fails"]], "level": int(state["level"]),
+                             "until": float(state["until"])}})
+
+
+def reset_lock():
+    """A correct code was typed: the wrong tries and the doubling start from nothing."""
+    state = _lock_state()
+    if state["fails"] or state["level"] or state["until"]:
+        _save_lock_state({"fails": [], "level": 0, "until": 0.0})
+
+
+def locked_seconds(now=None):
+    """Whole seconds the code window stays shut (0 when it may open). A clock set back cannot stretch a lock beyond
+    its own length."""
+    now = time.time() if now is None else now
+    state = _lock_state()
+    left = state["until"] - now
+    if left <= 0:
+        return 0
+    return int(min(left, lock_duration(state["level"])) + 0.999)
+
+
+def register_failure(now=None):
+    """A wrong code was typed. Returns the seconds the window is now locked for (0 when it is not)."""
+    now = time.time() if now is None else now
+    state = _lock_state()
+    fails = [t for t in state["fails"] if now - LOCK_WINDOW_S < t <= now] + [now]     # only the last 5 minutes count
+    if len(fails) >= LOCK_AFTER:
+        state["level"] += 1
+        state["until"] = now + lock_duration(state["level"])
+        fails = []
+    state["fails"] = fails
+    _save_lock_state(state)
+    return locked_seconds(now)
+
+
 def check_password(text):
-    """True if `text` is the admin password. Three wrong tries lock the prompt for 30 seconds."""
-    if time.time() < _attempts["locked_until"]:
+    """True if `text` is the admin password. A wrong one counts towards the lock (see LOCK_AFTER); while the window is
+    locked nothing is accepted, not even the right password."""
+    if locked_seconds():
         return False
     digest = hashlib.sha256(b"toolbox-admin-v1:" + str(text).encode()).hexdigest()
     if hmac.compare_digest(digest, _PASSWORD_HASH):
-        _attempts["count"] = 0
+        reset_lock()
         return True
-    _attempts["count"] += 1
-    if _attempts["count"] >= 3:
-        _attempts["count"] = 0
-        _attempts["locked_until"] = time.time() + 30
+    register_failure()
     return False
 
 
-def locked_seconds():
-    return max(0, int(_attempts["locked_until"] - time.time() + 0.999))
-
-
 def ask_password(parent, apply_theme):
-    """Small themed password prompt. Returns True when the right password was entered."""
+    """Small themed password prompt. Returns True when the right password was entered. While the window is locked
+    (see LOCK_AFTER) it does not open at all."""
+    if locked_seconds():
+        return False
     top = parent.winfo_toplevel()
     dlg = tk.Toplevel(top)
-    dlg.title("Admin")
+    dlg.title("Secret code input")
     dlg.transient(top)
     dlg.resizable(False, False)
     body = tk.Frame(dlg)
     body.pack(padx=22, pady=18)
-    tk.Label(body, text="Enter the admin password", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x")
+    tk.Label(body, text="Enter the secret code", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x")
     var = tk.StringVar()
     entry = tk.Entry(body, textvariable=var, show="•", width=26, font=("Segoe UI", 11))
     entry.pack(pady=(10, 4), ipady=3)
@@ -84,17 +152,22 @@ def ask_password(parent, apply_theme):
     def submit(event=None):
         # A wrong password (or a locked-out prompt) just closes the prompt: no message, nothing else happens.
         from toolbox_app import achievements
+        if locked_seconds():
+            dlg.destroy()
+            return
         if achievements.code_unlocks(var.get()):
+            reset_lock()
             if achievements.INSTANCE is not None:
                 achievements.INSTANCE.unlock_all()
             dlg.destroy()
             return
         action = achievements.hidden_code(var.get())
         if action:
+            reset_lock()
             achievements.run_hidden(action)
             dlg.destroy()
             return
-        if not locked_seconds() and check_password(var.get()):
+        if check_password(var.get()):
             result["ok"] = True
         dlg.destroy()
 

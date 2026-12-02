@@ -12,7 +12,7 @@ import requests
 
 from toolbox_app import keyhint
 from toolbox_app import notify
-from toolbox_app.core import BaseTool, load_config, save_config, to_float
+from toolbox_app.core import BaseTool, load_config, log_error, save_config, to_float
 
 
 STEAM_HEADERS = {"User-Agent": "Mozilla/5.0 (Toolbox wishlist checker)"}
@@ -161,6 +161,18 @@ def deal_info(r):
     if diff < -0.005:
         return f"Steam is {money(-diff, r.get('cur'))} cheaper", pct, "steam"
     return "Same price", 0.0, "none"
+
+
+def widget_deals(rows, limit=6):
+    """The games where a key is cheaper than Steam, biggest saving first, for the menu's wishlist widget."""
+    found = []
+    for r in rows:
+        text, pct, tag = deal_info(r)
+        if tag == "cheaper" and r.get("steam") is not None and r.get("key") is not None:
+            found.append((pct or 0.0, {"name": r["name"], "steam": money(r["steam"], r.get("cur")),
+                                       "key": money(r["key"], r.get("key_cur")), "pct": int(round(pct or 0))}))
+    found.sort(key=lambda item: -item[0])
+    return [d for _p, d in found[:limit]]
 
 
 SPEED_NOTE = "Steam's web API is not the fastest, so the process takes a bit for big wishlists."
@@ -512,4 +524,9 @@ class SteamWishlistTool(BaseTool):
             if problems:
                 text += f" Some key prices couldn't be loaded: {problems[0]}"
             self.status.config(text=text)
+            if had_key:
+                try:
+                    save_config({"wishlist_deals": widget_deals(self.rows.values())})      # shown by the menu's wishlist widget
+                except Exception:                                    # noqa: BLE001 - the widget just keeps its old list
+                    log_error()
             notify.send("Steam VS Keys", f"Your wishlist prices are ready ({shown} games).")

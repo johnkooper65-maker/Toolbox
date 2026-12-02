@@ -1,12 +1,15 @@
 """The 'Lossless compress' tab of the AI Upscaler: smaller files, exactly the same picture / exactly the same data."""
 import itertools
 import queue
+import shutil
+import tempfile
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 from toolbox_app import compress_engine as ce
+from toolbox_app import sizetarget_engine as st
 from toolbox_app import jobs_schedule
 from toolbox_app.jobs import JobHost
 from toolbox_app.core import Cancelled, load_config, log_error, open_folder, save_config
@@ -14,10 +17,14 @@ from toolbox_app.core import Cancelled, load_config, log_error, open_folder, sav
 SETTINGS_KEY = "compress"
 KINDS = [("pictures", "Pictures (PNG, JPEG, BMP, TIFF)  -  same pixels, smaller file"),
          ("media", "GIFs and MP4s  -  stays a GIF / MP4 (not zipped), same frames / same video"),
-         ("archive", "Any files  -  pack into one ZIP / 7z / TAR / TAR.GZ / TAR.BZ2 / TAR.XZ")]
+         ("archive", "Any files  -  pack into one ZIP / 7z / TAR / TAR.GZ / TAR.BZ2 / TAR.XZ"),
+         ("target", "Fit under a size limit (Discord)  -  video, GIF or sound made to fit; this one is NOT lossless")]
 WHERE = [("suffix", "Next to the original, ending in _min"),
          ("replace", "Replace the original (same format only)"),
          ("folder", "Into this folder:")]
+
+
+PICKY = ("pictures", "media", "target")          # kinds that only take files of their own types (no plain folders)
 
 
 def _label(options, key, default=0):
@@ -114,6 +121,41 @@ class CompressTab(JobHost, tk.Frame):
         tk.Label(self.arc_row, text="(checked against your files afterwards)", fg="#444444").pack(
             side="left", padx=8)
 
+        # --- fit-under-a-size options (Discord)
+        self.tgt_row = tk.Frame(b)
+        tk.Label(self.tgt_row, text="Make it fit under").pack(side="left")
+        saved_mb = cfg.get("target_mb", 10)
+        self.mb_var = tk.StringVar(value=f"{saved_mb:g}" if isinstance(saved_mb, (int, float)) and saved_mb > 0 else "10")
+        self.mb_box = ttk.Combobox(self.tgt_row, textvariable=self.mb_var, width=6, values=[str(m) for m, _t in st.TARGETS])
+        self.mb_box.pack(side="left", padx=(6, 2))
+        self.mb_box.bind("<<ComboboxSelected>>", lambda e: self.plan_selected())
+        self.mb_box.bind("<KeyRelease>", lambda e: self.plan_selected())
+        tk.Label(self.tgt_row, text="MB   (10 / 25 / 50, or type your own)").pack(side="left")
+        self.mode_var = tk.StringVar(value=_label(st.MODES, cfg.get("mode", "length")))
+        self.mode_box = ttk.Combobox(self.tgt_row, textvariable=self.mode_var, state="readonly", width=44,
+                                     values=[t for _, t in st.MODES])
+        self.mode_box.pack(side="left", padx=(12, 6))
+        self.mode_box.bind("<<ComboboxSelected>>", lambda e: self.plan_selected())
+        self.audio_var = tk.BooleanVar(value=bool(cfg.get("audio_only", False)))
+        self.audio_chk = tk.Checkbutton(self.tgt_row, text="Sound only (M4A)", variable=self.audio_var, command=self.plan_selected)
+        self.audio_chk.pack(side="left")
+        self.tgt_info = tk.Frame(b)
+        self.plan_label = tk.Label(self.tgt_info, anchor="w", justify="left", wraplength=640, fg="#444444",
+                                   text="Pick a file in the list to see what it will become.")
+        self.plan_label.pack(fill="x")
+        prow = tk.Frame(self.tgt_info)
+        prow.pack(fill="x", pady=(4, 0))
+        self.preview_btn = tk.Button(prow, text="Preview before / after", command=self.start_preview)
+        self.preview_btn.pack(side="left")
+        self.before_img = tk.Label(prow, text="")
+        self.before_img.pack(side="left", padx=(10, 4))
+        self.after_img = tk.Label(prow, text="")
+        self.after_img.pack(side="left", padx=4)
+        self._preview_dir = None
+        self._photos = []
+        self._plan_token = 0
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.plan_selected(), add="+")
+
         self.where_row = tk.Frame(b)
         self.where_row.pack(fill="x", padx=10, pady=(8, 0))
         tk.Label(self.where_row, text="Save:").pack(side="left")
@@ -167,30 +209,41 @@ class CompressTab(JobHost, tk.Frame):
         save_config({SETTINGS_KEY: {
             "kind": self.kind(), "effort": _key(ce.EFFORTS, self.effort_var.get(), 1), "keep_meta": bool(self.meta_var.get()),
             "webp": bool(self.webp_var.get()), "archive": _key(ce.ARCHIVES, self.arc_var.get()),
-            "reencode": bool(self.reenc_var.get()), "where": self.where_var.get(), "folder": self.dest_var.get()}})
+            "reencode": bool(self.reenc_var.get()), "where": self.where_var.get(), "folder": self.dest_var.get(),
+            "target_mb": self.target_mb() or 10, "mode": _key(st.MODES, self.mode_var.get()),
+            "audio_only": bool(self.audio_var.get())}})
 
     def update_state(self):
         kind = self.kind()
         pics = kind in ("pictures", "media")                 # these keep the file's own format (so "replace" works)
         idle = "disabled" if self.busy else "normal"
         ro = "disabled" if self.busy else "readonly"
-        if pics:
-            self.arc_row.pack_forget()
-            if not self.pic_row.winfo_ismapped():
-                self.pic_row.pack(fill="x", padx=10, pady=(10, 0), before=self.where_row)
+        rows = {"pictures": self.pic_row, "media": self.pic_row, "archive": self.arc_row, "target": self.tgt_row}
+        for row in {self.pic_row, self.arc_row, self.tgt_row}:
+            if row is not rows[kind]:
+                row.pack_forget()
+        if not rows[kind].winfo_ismapped():
+            rows[kind].pack(fill="x", padx=10, pady=(10, 0), before=self.where_row)
+        if kind == "target":
+            if not self.tgt_info.winfo_ismapped():
+                self.tgt_info.pack(fill="x", padx=10, pady=(6, 0), before=self.where_row)
         else:
-            self.pic_row.pack_forget()
-            if not self.arc_row.winfo_ismapped():
-                self.arc_row.pack(fill="x", padx=10, pady=(10, 0), before=self.where_row)
-            if self.where_var.get() == "replace":          # nothing to replace when packing files into an archive
-                self.where_var.set("suffix")
+            self.tgt_info.pack_forget()
+        if not pics and self.where_var.get() == "replace":      # nothing to replace when packing files / fitting a size
+            self.where_var.set("suffix")
         for key, radio in self.where_radios:
             text = {"suffix": "Next to the originals" if not pics else WHERE[0][1],
                     "replace": WHERE[1][1], "folder": WHERE[2][1]}[key]
+            if kind == "target" and key == "suffix":
+                text = "Next to the original, ending in the size (like _10MB)"
             radio.config(text=text, state="disabled" if self.busy or (key == "replace" and not pics) else "normal")
         self.effort_box.config(state=ro)
         self.arc_box.config(state=ro)
         self.kind_box.config(state=ro)
+        self.mode_box.config(state=ro)
+        self.mb_box.config(state="disabled" if self.busy else "normal")
+        self.audio_chk.config(state=idle)
+        self.preview_btn.config(state=idle)
         self.meta_chk.config(state=idle)
         self.webp_chk.config(state=idle)
         self.reenc_chk.config(state=idle)
@@ -207,6 +260,8 @@ class CompressTab(JobHost, tk.Frame):
         folder = "normal" if self.where_var.get() == "folder" and not self.busy else "disabled"
         self.dest_entry.config(state=folder)
         self.dest_btn.config(state=folder)
+        if kind == "target":
+            self.plan_selected()
 
     def set_busy(self, busy):
         self.busy = busy
@@ -218,8 +273,8 @@ class CompressTab(JobHost, tk.Frame):
     def add_paths(self, paths):
         have = {i["path"] for i in self.items}
         kind = self.kind()
-        pics = kind in ("pictures", "media")
-        exts = ce.MEDIA_EXTS if kind == "media" else ce.PIC_EXTS
+        pics = kind in PICKY
+        exts = ce.MEDIA_EXTS if kind == "media" else st.ALL_EXTS if kind == "target" else ce.PIC_EXTS
         for p in paths:
             p = Path(p)
             if p in have or not (p.is_file() or (p.is_dir() and not pics)):
@@ -241,7 +296,7 @@ class CompressTab(JobHost, tk.Frame):
         before = len(self.items)
         self.open_file(paths[0])
         kind = self.kind()
-        exts = ce.MEDIA_EXTS if kind == "media" else ce.PIC_EXTS if kind == "pictures" else None
+        exts = ce.MEDIA_EXTS if kind == "media" else ce.PIC_EXTS if kind == "pictures" else st.ALL_EXTS if kind == "target" else None
         rest = [p for p in paths[1:] if exts is None or Path(str(p)).suffix.lower() in exts]
         self.add_paths(rest)
         return len(self.items) > before
@@ -259,7 +314,11 @@ class CompressTab(JobHost, tk.Frame):
         return len(self.items) > before
 
     def add_files(self):
-        if self.kind() == "media":
+        if self.kind() == "target":
+            exts = " ".join(f"*{e}" for e in st.ALL_EXTS)
+            paths = filedialog.askopenfilenames(parent=self, title="Choose videos, GIFs or sounds",
+                                                filetypes=[("Videos, GIFs and sounds", exts), ("All files", "*.*")])
+        elif self.kind() == "media":
             exts = " ".join(f"*{e}" for e in ce.MEDIA_EXTS)
             paths = filedialog.askopenfilenames(parent=self, title="Choose GIFs or MP4s",
                                                 filetypes=[("GIFs and MP4s", exts), ("All files", "*.*")])
@@ -275,7 +334,9 @@ class CompressTab(JobHost, tk.Frame):
         folder = filedialog.askdirectory(parent=self, title="Choose a folder")
         if not folder:
             return
-        if self.kind() == "media":
+        if self.kind() == "target":
+            self.add_paths(sorted(p for p in Path(folder).rglob("*") if p.is_file() and p.suffix.lower() in st.ALL_EXTS))
+        elif self.kind() == "media":
             self.add_paths(ce.list_media(folder))
         elif self.kind() == "pictures":
             self.add_paths(ce.list_pictures(folder))
@@ -348,10 +409,15 @@ class CompressTab(JobHost, tk.Frame):
                 ("A re-encoded video is not identical to the original. " if kind == "media" and self.reenc_var.get() else
                  "The picture stays identical, but ") + "the old files are gone. Continue?", parent=self):
             return
+        mb = self.target_mb() if kind == "target" else None
+        if kind == "target" and mb is None:
+            messagebox.showinfo("Lossless compress", "Type a size between 0.1 and 5000 MB.", parent=self)
+            return
         self.save_settings()
         opts = {"where": where, "out_dir": out_dir, "effort": _key(ce.EFFORTS, self.effort_var.get(), 1),
                 "keep_meta": bool(self.meta_var.get()), "webp": bool(self.webp_var.get()),
-                "reencode": bool(self.reenc_var.get()), "archive": _key(ce.ARCHIVES, self.arc_var.get())}
+                "reencode": bool(self.reenc_var.get()), "archive": _key(ce.ARCHIVES, self.arc_var.get()),
+                "target_mb": mb, "mode": _key(st.MODES, self.mode_var.get()), "audio_only": bool(self.audio_var.get())}
         jobs = list(self.items)
         for it in jobs:
             self.set_row(it["id"], now="", status="Waiting")
@@ -360,7 +426,8 @@ class CompressTab(JobHost, tk.Frame):
             self.set_busy(True)
             self.progress.config(value=0)
             self.status.config(text="Working...")
-        target = self._work_media if kind == "media" else self._work_pictures if pics else self._work_archive
+        target = (self._work_target if kind == "target" else self._work_media if kind == "media"
+                  else self._work_pictures if pics else self._work_archive)
         self.start_job("Compress %s" % (jobs[0]["path"].name if len(jobs) == 1 else "%d files" % len(jobs)), target, jobs, opts,
                        result_path=str(out_dir) if out_dir else "", start_at=when)
         if when is not None:
@@ -442,6 +509,121 @@ class CompressTab(JobHost, tk.Frame):
             log_error()
             self.post("failed", f"{exc.__class__.__name__}: {exc}")
 
+    def _work_target(self, jobs, o):
+        """Videos, GIFs and sounds made to fit under a size: each one on its own, a failure doesn't stop the rest."""
+        before = after = done = 0
+        total = len(jobs)
+        try:
+            for it in jobs:
+                if self.cancel.is_set():
+                    raise Cancelled()
+                self.post("row", it["id"], None, "Working...")
+                try:
+                    r = st.fit(it["path"], o["target_mb"], mode=o["mode"], audio_only=o["audio_only"], where=o["where"],
+                               out_dir=o["out_dir"], cancel=self.cancel,
+                               progress=lambda f, n=done: self.post("progress", 100 * (n + f) / total))
+                except ce.CompressError as exc:
+                    self.post("row", it["id"], "", str(exc))
+                    self.post("log", f"{it['path'].name}: {exc}")
+                else:
+                    before += r["before"]
+                    if r["status"] == "ok":
+                        after += r["after"]
+                        self.post("row", it["id"], ce.human(r["after"]), "Fits" + (f" ({r['note']})" if r["note"] else ""))
+                        self.post("log", f"{it['path'].name}: {ce.human(r['before'])} -> {ce.human(r['after'])}  ->  {r['dst'].name}")
+                        self.post("dir", str(r["dst"].parent))
+                    elif r["status"] == "failed":
+                        after += r["before"]
+                        self.post("row", it["id"], ce.human(r["before"]), f"Didn't fit: {r['note']}")
+                        self.post("log", f"{it['path'].name}: {r['note']}")
+                    else:
+                        after += r["before"]
+                        self.post("row", it["id"], ce.human(r["before"]), f"Left alone: {r['note']}")
+                done += 1
+                self.post("progress", 100 * done / total)
+            self.post("done_pics", total, before, after)
+        except Cancelled:
+            self.post("cancelled")
+        except Exception as exc:          # noqa: BLE001
+            log_error()
+            self.post("failed", f"{exc.__class__.__name__}: {exc}")
+
+    # ---------- the size limit: plan and preview ----------
+    def target_mb(self):
+        try:
+            v = float(self.mb_var.get().replace(",", ".").strip())
+        except ValueError:
+            return None
+        return v if 0.1 <= v <= 5000 else None
+
+    def selected_item(self):
+        sel = self.tree.selection()
+        return next((i for i in self.items if sel and i["id"] == sel[0]), None) or (self.items[0] if len(self.items) == 1 else None)
+
+    def plan_selected(self):
+        """Show what the picked file becomes at the chosen size (the maths only: nothing is encoded)."""
+        if self.kind() != "target":
+            return
+        self._plan_token += 1
+        token = self._plan_token
+        it, mb = self.selected_item(), self.target_mb()
+        if mb is None:
+            self.plan_label.config(text="Type a size between 0.1 and 5000 MB.")
+            return
+        if it is None:
+            self.plan_label.config(text="Pick a file in the list to see what it will become.")
+            return
+        mode, audio = _key(st.MODES, self.mode_var.get()), bool(self.audio_var.get())
+        path = it["path"]
+
+        def work():
+            try:
+                info = st.probe(path)
+                text = st.describe(info, st.plan(info, mb, mode, audio_only=audio or info["kind"] == "audio"))
+                if info["size"] <= st.budget_bytes(mb):
+                    text = f"Already under {mb:g} MB ({ce.human(info['size'])}): it is left as it is."
+            except ce.CompressError as exc:
+                text = str(exc)
+            except Exception:                                      # noqa: BLE001
+                log_error()
+                text = "I couldn't read that file."
+            self.q.put(("plan", token, text))
+
+        self.plan_label.config(text="Looking...")
+        threading.Thread(target=work, daemon=True).start()
+
+    def start_preview(self):
+        it, mb = self.selected_item(), self.target_mb()
+        if it is None or mb is None:
+            messagebox.showinfo("Lossless compress", "Pick a file in the list and a size first.", parent=self)
+            return False
+        self._clear_preview()
+        self.before_img.config(image="", text="Making the preview...")
+        mode, path = _key(st.MODES, self.mode_var.get()), it["path"]
+        workdir = Path(tempfile.mkdtemp(prefix="tbprev_"))
+        self._preview_dir = workdir
+
+        def work():
+            try:
+                b, a, p = st.preview(path, mb, mode=mode, workdir=workdir, width=300)
+                self.q.put(("preview", str(b), str(a), f"{p['width']}x{p['height']}, {p['video_kbps']} kbps"))
+            except ce.CompressError as exc:
+                self.q.put(("preview_fail", str(exc)))
+            except Exception:                                      # noqa: BLE001
+                log_error()
+                self.q.put(("preview_fail", "The preview couldn't be made."))
+
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _clear_preview(self):
+        self._photos = []
+        for lab in (self.before_img, self.after_img):
+            lab.config(image="", text="")
+        if self._preview_dir is not None:
+            shutil.rmtree(self._preview_dir, ignore_errors=True)
+            self._preview_dir = None
+
     def _work_archive(self, jobs, o):
         entries = [it["path"] for it in jobs]
         kind = o["archive"]
@@ -489,7 +671,25 @@ class CompressTab(JobHost, tk.Frame):
 
     def handle_message(self, msg):
         kind = msg[0]
-        if kind == "row":
+        if kind == "plan":
+            if msg[1] == self._plan_token and self.kind() == "target":
+                self.plan_label.config(text=msg[2])
+        elif kind == "preview":
+            try:
+                a, b = tk.PhotoImage(file=msg[1]), tk.PhotoImage(file=msg[2])
+            except tk.TclError:
+                self.before_img.config(text="The preview couldn't be shown.")
+                return
+            self._photos = [a, b]
+            self.before_img.config(image=a, text="")
+            self.after_img.config(image=b, text="")
+            self.plan_label.config(text=self.plan_label.cget("text") + f"\nLeft: the original. Right: at {msg[3]}.")
+            if self._preview_dir is not None:
+                shutil.rmtree(self._preview_dir, ignore_errors=True)
+                self._preview_dir = None
+        elif kind == "preview_fail":
+            self.before_img.config(image="", text=msg[1])
+        elif kind == "row":
             self.set_row(msg[1], now=msg[2], status=msg[3])
         elif kind == "log":
             self.write(msg[1])
@@ -523,6 +723,8 @@ class CompressTab(JobHost, tk.Frame):
             self.set_busy(False)
 
     def destroy(self):
+        if self._preview_dir is not None:
+            shutil.rmtree(self._preview_dir, ignore_errors=True)
         self.stop_work()
         self.alive = False
         if self._after_id:

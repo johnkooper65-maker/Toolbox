@@ -49,22 +49,22 @@ def drive(pw):
         try: go()
         except BaseException: traceback.print_exc(); sys.stdout.flush(); os._exit(3)
     def go():
-        d = [w for w in find(root, tk.Toplevel) if w.title() == "Admin"][0]
+        d = [w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"][0]
         assert not [l for l in find(d, tk.Label) if "password" in str(l.cget("text")).lower() and "not" in str(l.cget("text")).lower()]
         find(d, tk.Entry)[0].insert(0, pw); find(d, tk.Button, "OK")[0].invoke()
     root.after(400, run)
 shown.clear(); drive("wrong"); triple(); pump(1.2)
-assert not [w for w in find(root, tk.Toplevel) if w.title() == "Admin"], "prompt still open"
+assert not [w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"], "prompt still open"
 assert getattr(app, "_admin", None) is None and testers.winfo_exists() and not shown     # nothing else happened, no message
 for _ in range(2): drive("wrong2"); app.open_admin(); pump(.5)           # (the third wrong try locks the prompt: still silent)
-drive("30032004"); app.open_admin(); pump(.5); assert not [w for w in find(root, tk.Toplevel) if w.title() == "Admin"]
+app.open_admin(); pump(.5); assert not [w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"], "a locked prompt must not open"
 assert getattr(app, "_admin", None) is None, "locked out should still be silent and closed"
-ks._attempts.update(count=0, locked_until=0)
+ks.reset_lock()
 drive("30032004"); app.open_admin(); pump(1.5)
 adm = app._admin; assert adm.dlg.winfo_exists() and not testers.winfo_exists(), "testers window should have closed"
 os.system("import -window root /home/claude/t/v151_admin.png")
 # Esc/Cancel just closes too
-root.after(300, lambda: find([w for w in find(root, tk.Toplevel) if w.title() == "Admin"][0], tk.Button, "Cancel")[0].invoke()) if False else None
+root.after(300, lambda: find([w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"][0], tk.Button, "Cancel")[0].invoke()) if False else None
 # ---- 2. publish only Map art; the same PC must keep it even if GitHub hands back the OLD file for a while
 adm.rows[f"{eid(mc)}::mapart"][0].set(True); adm.rows[f"{eid(mc)}::mapart"][1].set("Fixing it")
 STORE["stale"] = b'{"disabled": {}}'                           # GitHub's cache still has the old file

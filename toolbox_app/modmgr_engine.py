@@ -660,7 +660,7 @@ def _move_tree(src, dst):
 _NOT_ARCHIVE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".dds", ".tga", ".ico", ".lua", ".txt", ".json", ".toml", ".md", ".ini",
                      ".cfg", ".ogg", ".wav", ".mp3", ".flac", ".mp4", ".webm", ".mkv", ".ttf", ".otf", ".fnt", ".glsl", ".fs", ".vs", ".dll",
                      ".pdf", ".html", ".htm", ".xml", ".yml", ".yaml", ".csv", ".log", ".vpk", ".pak", ".ucas", ".utoc", ".sig", ".uasset",
-                     ".uexp", ".ubulk", ".pyc", ".py", ".cs", ".js", ".bat", ".lnk", ".url", ".rtf", ".nfo", ".atlas", ".psd", ".svg"}
+                     ".uexp", ".ubulk", ".jar", ".pyc", ".py", ".cs", ".js", ".bat", ".lnk", ".url", ".rtf", ".nfo", ".atlas", ".psd", ".svg"}
 
 
 def _plausible_archive(p):
@@ -2670,6 +2670,11 @@ def fetch_mod_info(entry):
     Network work: call it from a worker thread."""
     entry = entry or {}
     try:
+        if entry.get("source") == "modrinth" and entry.get("project_id"):
+            from toolbox_app import mc_engine
+            d = mc_engine.mr_project(entry["project_id"])
+            return {"text": d["description"], "images": d["images"], "downloads": d["downloads"], "likes": d["likes"], "url": d["url"],
+                    "thumb": d["icon"]}
         if entry.get("source") == "gamebanana" and str(entry.get("gb_id") or "").isdigit():
             d = gb_details(entry["gb_id"])
             return {"author": d["author"], "text": d["text"], "images": d["images"], "downloads": d["downloads"], "likes": d["likes"],
@@ -2763,6 +2768,9 @@ def check_update(entry, ll_text=None):
             else:
                 state = "unknown"
             return {"state": state, "latest": latest or (date_label(d["updated"]) if d.get("updated") else ""), "url": d.get("url", "")}
+        if src == "modrinth":
+            from toolbox_app import mc_engine
+            return mc_engine.check_update(entry)
         if src == "loverslab":
             if ll_text is None or not entry.get("url"):
                 return {"state": "unknown", "latest": "", "url": entry.get("url", "")}
@@ -2795,7 +2803,7 @@ def date_label(ts):
 
 # ================================================================== modpacks: a list of mods that can be shared as a file or as a code
 PACK_PREFIX = "TBMP1:"
-PACK_KINDS = ("deadlock", "crossworlds", "thunderstore")
+PACK_KINDS = ("deadlock", "crossworlds", "thunderstore", "modrinth")
 MAX_PACK_BYTES = 2 * 1024 * 1024
 _NUM = re.compile(r"^\d{1,12}$")
 _TS_PART = re.compile(r"^[A-Za-z0-9_.]{1,100}$")
@@ -2811,6 +2819,9 @@ def make_pack(kind, name, mods, game_id="", game_name="", mgr=None):
     the options a person picked in a mod and its settings files go into the pack too."""
     if kind not in PACK_KINDS:
         raise ModError("Unknown kind of modpack.")
+    if kind == "modrinth":
+        from toolbox_app import mc_engine
+        return mc_engine.make_pack(name, mods, mgr)
     out = []
     for m in mods:
         if m.get("missing"):
@@ -2970,6 +2981,12 @@ def validate_pack(data):
     mods = data.get("mods")
     if not isinstance(mods, list) or len(mods) > 500:
         raise ModError("This modpack has no mod list, or an unreasonably long one.")
+    if kind == "modrinth":                                      # Minecraft: mods named by Modrinth / CurseForge id (mc_engine checks them)
+        from toolbox_app import mc_engine
+        return {"toolbox_modpack": 1, "kind": kind, "name": _clean_text(data.get("name"), 80) or "Modpack",
+                "game_id": "minecraft", "game_name": "Minecraft",
+                "created": int(data.get("created") or 0) if str(data.get("created") or 0).isdigit() else 0,
+                "mods": mc_engine.validate_entries(mods), **mc_engine.pack_fields(data)}
     clean = []
     for m in mods:
         if not isinstance(m, dict):
@@ -3075,6 +3092,9 @@ def install_pack(pack, mgr, cache_dir, say=None, progress=None):
     """Download and install every mod of a pack into `mgr` (a Deadlock, CrossWorlds or R2Profile). One mod that fails (taken
     down, no file...) does not stop the rest. Returns [{"name", "ok", "message"}]."""
     pack = validate_pack(pack)
+    if pack["kind"] == "modrinth":
+        from toolbox_app import mc_engine
+        return mc_engine.install_pack(pack, mgr, cache_dir, say, progress)
     cache = Path(cache_dir)
     report = []
     seen_ts = set(mgr.installed_names()) if hasattr(mgr, "installed_names") else set()

@@ -33,7 +33,7 @@ me.check_update = lambda entry, ll_text=None: {"state": "ok", "latest": "", "url
 app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
-D, R, C = tool.tab_objs
+D, R, C = tool.tab_objs[:3]
 pump(2, lambda: R.games_loaded and not R._busy); pump(.3)
 check("only Deadlock has a load order", D.can_reorder() and not C.can_reorder() and not R.can_reorder())
 dl = tmp / "DL"; (dl / "game/citadel").mkdir(parents=True)

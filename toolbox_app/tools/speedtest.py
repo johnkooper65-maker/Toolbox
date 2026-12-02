@@ -1,5 +1,7 @@
-"""Speed Test: measures ping, download and upload against speedtest.net (Ookla), or Cloudflare if that is unreachable."""
+"""Speed test: measures ping, download and upload against speedtest.net (Ookla), or Cloudflare if that is unreachable.
+It is the 'Speed test' tab of Network Tools (it used to be a tool of its own)."""
 import math
+import queue
 import threading
 import time
 import tkinter as tk
@@ -7,7 +9,7 @@ from tkinter import messagebox, ttk
 
 from toolbox_app import resizer
 from toolbox_app import speedtest_engine as se
-from toolbox_app.core import BaseTool, load_config, save_config
+from toolbox_app.core import load_config, log_error, save_config
 
 SETTINGS_KEY = "speedtest"
 HISTORY_MAX = 30
@@ -34,12 +36,18 @@ def _card(parent):
     return inner
 
 
-class SpeedTestTool(BaseTool):
+class SpeedTestTab(tk.Frame):
+    """Own frame with its own message queue so it can live inside another tool's notebook."""
     TITLE = "Speed Test"
     runner = staticmethod(se.run)           # replaced in tests so no real network is needed
 
-    def __init__(self, parent, on_back):
-        super().__init__(parent, on_back)
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.q = queue.Queue()
+        self.alive = True
+        self.keep_alive = False             # the tool that holds this tab sets it when it stays open in the background
+        self._after_id = None
+        self.body = self
         cfg = load_config().get(SETTINGS_KEY, {})
         cfg = cfg if isinstance(cfg, dict) else {}
         self.unit = cfg.get("unit") if cfg.get("unit") in se.UNITS else "Mbps"
@@ -107,6 +115,59 @@ class SpeedTestTool(BaseTool):
         self.fill_history()
         self.draw()
         self.start_polling()
+
+    # ---------------------------------------------------------------- the little a tab needs on its own
+    def start_polling(self):
+        self._after_id = self.after(100, self._poll)
+
+    def _poll(self):
+        if not self.alive:
+            return
+        while True:
+            try:
+                msg = self.q.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                self.handle_message(msg)
+            except Exception:                                  # noqa: BLE001 - one bad message must not stop the tab
+                log_error()
+        try:
+            self._after_id = self.after(100, self._poll)
+        except tk.TclError:
+            pass
+
+    def post(self, *msg):
+        self.q.put(msg)
+
+    def background(self, work, done):
+        """Run work() in a thread; done(result, error) is called on the window's thread (not when the tab is gone)."""
+        box = {}
+
+        def runner():
+            try:
+                box["result"] = work()
+            except Exception as e:                             # noqa: BLE001 - handed to done()
+                box["error"] = e
+            box["finished"] = True
+
+        threading.Thread(target=runner, daemon=True).start()
+
+        def poll():
+            try:
+                if not box.get("finished"):
+                    if self.alive:
+                        self.after(25, poll)
+                    return
+                if not self.alive or not self.winfo_exists():
+                    return
+                done(box.get("result"), box.get("error"))
+            except tk.TclError:
+                pass
+            except Exception:                                  # noqa: BLE001 - never let a callback kill the loop
+                log_error()
+
+        self.after(25, poll)
 
     # ---------------------------------------------------------------- the gauge
     def set_unit(self, unit):
@@ -310,12 +371,23 @@ class SpeedTestTool(BaseTool):
         self.pal = pal
         self.draw()
 
-    def go_back(self):
+    def leave(self):
+        """The tool holding this tab is left: a test in progress stops, unless the tool stays open in the background."""
         if self.running and not self.keep_alive:
             self.stop()
-        super().go_back()
 
     def destroy(self):
+        self.alive = False
         if self.thread_cancel is not None:
             self.thread_cancel.set()
+        if self._after_id:
+            try:
+                self.after_cancel(self._after_id)
+            except tk.TclError:
+                pass
+        if self._anim:
+            try:
+                self.after_cancel(self._anim)
+            except tk.TclError:
+                pass
         super().destroy()

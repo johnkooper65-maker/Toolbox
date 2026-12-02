@@ -25,6 +25,7 @@ class MacroPanel(tk.Frame):
     NOUN = "macro"
     NOUN_TITLE = "Macro"
     LIST_TITLE = "Your macros"
+    HUB_RUN = True                 # the Automation Hub can run macros (not the Click recorder's recordings)
     INTRO = ("A macro is a list of steps: key presses, clicks, text and pauses. Record one by doing it "
              "yourself, or add steps by hand, then play it with its hotkey - once, a number of times, "
              "or until you stop it.")
@@ -199,6 +200,9 @@ class MacroPanel(tk.Frame):
         self.play_state.pack(side="left", padx=(16, 0))
         self.round_lbl = tk.Label(prow, text="", fg="#666666")
         self.round_lbl.pack(side="left", padx=(12, 0))
+        if self.HUB_RUN:
+            self.when_btn = tk.Button(prow, text="Run when...", command=self.run_when)
+            self.when_btn.pack(side="right")
         self.status = tk.Label(self, text="", anchor="w", justify="left", wraplength=740, fg="#444444")
         self.status.pack(fill="x", padx=12, pady=(8, 10))
         self.update_key_buttons()
@@ -707,6 +711,13 @@ class MacroPanel(tk.Frame):
         pal = getattr(self.tool, "pal", None)
         return pal["fg"] if pal else "#1f2328"
 
+    def run_when(self):
+        """Open the Automation Hub with a rule that plays this macro (the person picks what starts it)."""
+        from toolbox_app import automation
+        if not automation.open_hub_with(self, "run_macro", {"name": self.macro["name"]}, "Play " + self.macro["name"]):
+            from tkinter import messagebox
+            messagebox.showinfo("Run when...", "Open the Automation Hub from the menu to make a rule for this macro.", parent=self)
+
     def toggle_play(self):
         if self.playing:
             self.stop_event.set()
@@ -870,6 +881,7 @@ class ClickPanel(MacroPanel):
              "where you clicked and how long you waited between the clicks. Press Play to repeat it - once, a number "
              "of times, or until you stop it.")
     ADD_CHOICES = CLICK_CHOICES
+    HUB_RUN = False
     RECORD_KEYS = False
     RECORD_SCROLL = False
 

@@ -30,8 +30,8 @@ def pump(t=.3):
     end = time.time() + t
     while time.time() < end: root.update(); time.sleep(.01)
 pump(.6)
-entry = [t for t in TOOLS if t["name"] == "GIF creator"][0]
-app.open_entry(entry); pump(.5); tool = app.tool
+entry = [t for t in TOOLS if t.get("id") == "GIF creator"][0]
+app.open_entry(entry); pump(.5); capture = app.tool; tool = capture.gif; capture.nb.select(tool)
 # a full-screen 4K recording: 3840 x 2160, 10 fps, 20 s, full size -> ~4.7 GB? use a size between 600 MB and 2.4 GB
 tool.region = (0, 0, 1920, 1080); tool.v_seconds.set("20"); tool.v_fps.set("10"); tool.v_size.set("Full size")
 est = ge.estimate_bytes(1920, 1080, 10, 20)

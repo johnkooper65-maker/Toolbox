@@ -143,6 +143,8 @@ class SchedulerTool(BaseTool):
         self.toggle_btn.pack(side="left", padx=8)
         self.del_btn = tk.Button(row3, text="Delete", command=self.delete_selected)
         self.del_btn.pack(side="left")
+        self.when_btn = tk.Button(row3, text="Run when...", command=self.run_when)
+        self.when_btn.pack(side="left", padx=8)
         tk.Button(row3, text="Open Windows' Task Scheduler", command=self.open_windows).pack(side="right")
         self.status = tk.Label(tab, text="", anchor="w", justify="left", wraplength=720)
         self.status.pack(fill="x", padx=12, pady=(8, 0))
@@ -393,6 +395,18 @@ class SchedulerTool(BaseTool):
             return False
         return self._do(f"Starting {t['name']}", lambda admin: self.sched.run_now(t["path"], admin),
                         f"Started {t['name']}. It runs in the background.")
+
+    def run_when(self):
+        """Open the Automation Hub with a rule that starts the picked task (a USB stick, a program, a hotkey... as the trigger)."""
+        t = self.selected()
+        if t is None:
+            self.info("Run when...", "Pick a task in the list first.", self)
+            return False
+        from toolbox_app import automation
+        if not automation.open_hub_with(self, "run_task", {"name": t["name"]}, "Start " + t["name"]):
+            self.info("Run when...", "Open the Automation Hub from the menu to make a rule for this task.", self)
+            return False
+        return True
 
     def toggle_selected(self):
         t = self.selected()

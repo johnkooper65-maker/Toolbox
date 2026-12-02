@@ -100,7 +100,7 @@ def triple():
         try: lab.event_generate("<ButtonPress-1>", x=3, y=3); lab.event_generate("<ButtonRelease-1>", x=3, y=3)
         except tk.TclError: break
 def drive():
-    d = [w for w in find(root, tk.Toplevel) if w.title() == "Admin"][0]; find(d, tk.Entry)[0].insert(0, "30032004"); find(d, tk.Button, "OK")[0].invoke()
+    d = [w for w in find(root, tk.Toplevel) if w.title() == "Secret code input"][0]; find(d, tk.Entry)[0].insert(0, "30032004"); find(d, tk.Button, "OK")[0].invoke()
 root.after(400, drive); triple(); pump(1.5)
 adm = app._admin; keys = list(adm.rows)
 print([k for k in keys if "::" in k][:6], len(keys))

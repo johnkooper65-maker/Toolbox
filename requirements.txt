@@ -33,3 +33,4 @@ hidapi
 pyvirtualcam
 pywin32; sys_platform == 'win32'
 tkwry; sys_platform == 'win32'
+onnxruntime

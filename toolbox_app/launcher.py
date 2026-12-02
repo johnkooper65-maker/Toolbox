@@ -13,15 +13,17 @@ from toolbox_app import core
 from toolbox_app import fx
 from toolbox_app.core import COMBINE_KEY, delete_config_keys, load_config, log_error, save_config
 from toolbox_app import dpi, palette, pictures, portable, rgbmode
+from toolbox_app import menulayout as ml
+from toolbox_app import menuwidgets, menupanels
 from toolbox_app import windowstate
 from toolbox_app import pagedl
 from toolbox_app import workspace
 from toolbox_app import i18n
-from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime
+from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime, automation
 from toolbox_app.about import VERSION, show_testers
 from toolbox_app.clock import ClockBox, StopwatchWindow, count_open
 from toolbox_app.menu import (REORDER_TIP, WidgetTip, ICON_PX, IMAGE_FILETYPES, ReorderDialog, ToolGrid, ask_name, delete_quietly, make_tool_icon,
-                              popup, render_icon_image, run_task, store_background, store_custom_icon, themed_menu,
+                              popup, render_folder_icon, render_icon_image, run_task, store_background, store_custom_icon, themed_menu,
                               MAX_NAME_CHARS)
 from toolbox_app.registry import MOVED_TOOLS, TOOLS, entry_parent, expand_tab_entries, saved_data, settings_keys
 from toolbox_app import theme
@@ -31,7 +33,11 @@ WORKSPACE_HINT = ("Press \uFF0B Open tool (or double-click the desktop)  \u2022 
                   "screen edge or corner to snap it  \u2022  right-click a title bar or a dock button for more")
 HINT = ("Click a tool to open it  •  hover for details  •  "
         "right-click for favorite, hide, rename, picture, desktop shortcut  •  "
-        "Ctrl+click to select several  •  Shift+drag to rearrange (or to move the search bar)")
+        "Ctrl+click to select several  •  Shift+drag to move an app, drop it on another to make a folder")
+CLASSIC_HINT = ("Click a tool to open it  •  hover for details  •  "
+                "right-click for favorite, hide, rename, picture, desktop shortcut  •  "
+                "Ctrl+click to select several  •  Shift+drag to rearrange (or to move the search bar)")
+CLASSIC_KEY = "classic_view"
 FEEDBACK_URL = "https://forms.gle/8xXm4DoH7Z2srMbS6"
 SWAP_SHOWN = 3                      # quick-swap buttons in the top right: the last three tools used
 SWAP_KEEP = 8                       # how many earlier tools are remembered for them
@@ -40,6 +46,9 @@ TRAY_FAVORITES_MAX = 15
 
 
 GAME_LAUNCHER_ID = "RPG Maker save editor"       # the id of the Game launcher's tile
+CAPTURE_ID = "GIF creator"                       # the id of the Capture Tool's tile (it was the GIF creator)
+VIDEO_TRIMMER_ID = "Video trimmer"
+CAPTURE_MERGE_KEY = "capture_merge"
 
 
 def entry_id(entry):
@@ -91,12 +100,16 @@ class Launcher:
         self._load_user_state(load_config())
         self.rgb_sync()
         self.query = ""                     # what the floating search box is looking for
+        self.stopwatch = menuwidgets.Stopwatch()                  # the clock widget's stopwatch
+        self.task_cache = menuwidgets.TaskCache(menuwidgets.scheduler_loader())
+        self._panels = []                   # folder / "+" / App screen windows that are open over the menu
         self.kept = {}                      # tools left running behind the menu: {tool id: tool screen}
         self.recent_hold = {}               # tools kept by the "Recently used tools" setting: {id: close time, None = on screen}
         self.recent_saving = set()          # of those, the ones that were asked to save and are not finished yet
         self._pick = None                   # a tool waiting for a song chosen in the MP3 Player
         core.mp3_picker = self.pick_from_mp3
         core.mp3_sender = self.send_to_mp3
+        core.paint_sender = self.send_to_paint
         self.size_listeners = []            # called when menu size / text size change (the Settings sliders)
         access.apply()                      # Settings > Accessibility: motion, contrast, keyboard rings
         theme.set_text_scale(self.text_scale * access.text_boost())
@@ -124,6 +137,9 @@ class Launcher:
         self.mailwatch = mailwatch.Watcher(root, on_change=self.refresh_badges)
         self.dlwatch = dlwatch.Watcher(root, on_warn=self.show_download_warning)
         self.workflow_runtime = workflow_runtime.Runtime(root, open_tool=lambda eid, path: self.open_file_in_tool(eid, path))
+        self.automation = automation.Hub(root, hooks={"notify": lambda t, b: notify.send(t, b),
+                                                      "open_tool": lambda eid, path: self.open_file_in_tool(eid, path)})
+        automation.set_hub(self.automation)
         self.warning_window = None
         self.show_menu()
         self.poll_requests()
@@ -137,6 +153,7 @@ class Launcher:
         if not quiet:
             root.after(6000, self.dlwatch.start)
             root.after(8000, self.workflow_runtime.start)
+            root.after(9000, self.automation.start)
         root.after(safemode.HEALTHY_AFTER_S * 1000, safemode.mark_healthy)   # it ran fine: a normal start next time
         root.after(WARM_UP_MS, core.warm_up)         # load the heavy libraries while the menu is idle
         for seq, step in (("<Control-plus>", 1), ("<Control-equal>", 1), ("<Control-KP_Add>", 1),
@@ -262,6 +279,7 @@ class Launcher:
                 self.custom[key] = []
         self.apply_keep_open_defaults()
         self.fav_only = bool(self.custom.get("fav_only")) and bool(self.custom["favorites"])
+        self.plugins_refresh(redraw=False)
 
     def apply_keep_open_defaults(self):
         """Switch 'keep open' on - once - for the tools that should start that way (Reminders). 'Once' is
@@ -888,6 +906,8 @@ class Launcher:
         if eid in MOVED_TOOLS:                       # a tool that is a tab of another tool now
             return self.open_tool_tab(*MOVED_TOOLS[eid])
         entry = self.entry_by_id(eid)
+        if eid == VIDEO_TRIMMER_ID and self.capture_merged():
+            return self.open_tool_tab(CAPTURE_ID, "trim")          # the Video trimmer is a tab of the Capture Tool now
         if entry is not None and self.combine_enabled() and entry_parent(entry) == "EmuTool":
             # EmuTool is a tab of the Game launcher now: a shortcut or tray entry for it opens that tab
             tab = entry.get("tab") or eid.partition(killswitch.TAB_SEP)[2]          # "EmuTool::ra" works in either layout
@@ -969,6 +989,15 @@ class Launcher:
         fn = getattr(self.tool, "receive_files", None)
         return bool(fn and fn(list(paths)))
 
+    def send_to_paint(self, path):
+        """Open Paint with a picture from another tool (the background remover, the collage maker)."""
+        if getattr(self, "_pick", None):
+            self._abandon_pick()
+        if not os.path.isfile(path) or not self.open_by_id("Paint"):
+            return False
+        fn = getattr(self._opened_tool, "import_cutout", None)
+        return bool(fn and fn(path))
+
     def open_tool_tab(self, eid, tab_id):
         """Open a tool and jump to one of its tabs (the other tabs stay available)."""
         if not self.open_by_id(eid):
@@ -1005,6 +1034,16 @@ class Launcher:
             messagebox.showinfo("Toolbox", "That file could not be opened here.", parent=self.root)
             return False
         palette.remember_file(f"{eid}#{tab}" if tab else eid, path)
+        return True
+
+    def open_automation_with(self, action_id, params=None, name=""):
+        """A tool's "Run when..." button: open the Automation Hub with a new rule that already has that step."""
+        if not self.open_by_id("Automation Hub"):
+            return False
+        fn = getattr(self._opened_tool, "add_rule_with", None)
+        if fn is None:
+            return False
+        fn(action_id, params or {}, name)
         return True
 
     def open_files_in_tool(self, eid, paths):
@@ -1280,7 +1319,17 @@ class Launcher:
 
     # ---------- customization data ----------
     def _save_custom(self):
+        self._clean_places()
         save_config({"menu": self.custom})
+
+    def _clean_places(self):
+        """Forget the spots of folders, widgets and tools that no longer exist."""
+        if not isinstance(self.custom.get("place"), dict):
+            return
+        valid = {entry_id(e) for e in TOOLS} | {entry_id(e) for e in expand_tab_entries(TOOLS)}
+        valid |= {ml.FOLDER + f["id"] for f in ml.folders(self.custom)}
+        valid |= {ml.WIDGET + w["id"] for w in ml.widgets(self.custom)}
+        ml.clean_places(self.custom, valid)
 
     def label_for(self, entry):
         return self.custom["names"].get(entry_id(entry)) or i18n.tr(entry.get("short", entry["name"]))
@@ -1299,6 +1348,8 @@ class Launcher:
 
     def tool_icon(self, entry, size=ICON_PX):
         eid = entry_id(entry)
+        if entry.get("folder"):
+            return self._folder_icon(entry, size)
         path = self.custom["icons"].get(eid)
         key = (eid, path, size)
         if key not in self._icons:
@@ -1463,7 +1514,7 @@ class Launcher:
 
     def update_layout_button(self):
         nxt = self.next_layout()
-        text = {"grid": "\u25A6  Grid view", "list": "\u2630  List view", "workspace": "\U0001F5D4  Workspace"}[nxt]
+        text = {"grid": "\u25A6  Android view", "list": "\u2630  List view", "workspace": "\U0001F5D4  Workspace"}[nxt]
         for name in ("_layout_button", "_tb_layout"):
             btn = getattr(self, name, None)
             if btn is not None:
@@ -1497,11 +1548,14 @@ class Launcher:
         self._tb_tutorial = tk.Button(right, text="\U0001F6E0  Build a tool", font=("Segoe UI", 9), padx=6, pady=1,
                                       command=self.open_tutorial)
         self._tb_tutorial.pack(side="right", padx=(0, 6))
+        self._tb_import = tk.Button(right, text="\U0001F4E5  Import new tools", font=("Segoe UI", 9), padx=6, pady=1,
+                                    command=self.open_import_panel)
         self._tb_jobs = tk.Button(right, text="\u23F3", font=("Segoe UI Symbol", 10), padx=6, pady=0, command=self.open_jobs)   # icon only: the slim bar is tight
         # (shown only while jobs are running, see update_jobs_button: the slim bar has no room to spare)
         self.tb_clock_box = ClockBox(right, on_click=self.open_stopwatch, compact=True)
         self.tb_clock_box.repack(side="right", padx=(0, 8))
         self._tb_left, self._tb_right = left, right
+        self.update_import_button()
         self.update_layout_button()
 
     def _pack_taskbar(self, on):
@@ -1542,12 +1596,13 @@ class Launcher:
         self._layout_button.pack(side="left", padx=(0, 8))
         if not ws:
             self._search_button.pack(side="left", padx=(0, 8))
-            self._reorder_button.pack(side="left", padx=(0, 8))
+            if self.classic_view():
+                self._reorder_button.pack(side="left", padx=(0, 8))
         self.update_fav_button()
         self.update_hidden_button()
         hint = getattr(self, "_hint_label", None)
         if hint is not None:
-            hint.config(text=HINT)
+            hint.config(text=CLASSIC_HINT if self.classic_view() else HINT)
         if ws:
             self._pack_taskbar(True)
 
@@ -1577,9 +1632,20 @@ class Launcher:
         Game launcher and EmuTool has no tile of its own."""
         return bool(system.get_setting(COMBINE_KEY, False))
 
+    @staticmethod
+    def capture_merged():
+        """'Put the Video trimmer into the Capture Tool' (Settings > Content): the Video trimmer is a tab of the Capture
+        Tool and has no tile of its own."""
+        return bool(system.get_setting(CAPTURE_MERGE_KEY, False))
+
     def adult_allowed(self, entry):
         if self.combine_enabled() and entry_parent(entry) == "EmuTool":
             return False                                         # it lives inside the Game launcher now
+        eid = entry_id(entry)
+        if eid == VIDEO_TRIMMER_ID and self.capture_merged():
+            return False                                         # it lives inside the Capture Tool now
+        if eid == CAPTURE_ID + killswitch.TAB_SEP + "trim" and not self.capture_merged():
+            return False                                         # the Capture Tool has no trim tab unless they are merged
         if entry.get("secret") and not system.get_setting(entry["secret"], False):
             return False                                         # a hidden tool that its code hasn't opened yet
         return self.adult_enabled() or not entry.get("adult")
@@ -1626,6 +1692,15 @@ class Launcher:
             self.drop_kept(eid, ask=True)
         self._after_hide_change()
 
+    def capture_merge_changed(self):
+        """'Put the Video trimmer into the Capture Tool' was switched: a Capture Tool or Video trimmer left running in
+        the background has the old layout, so it is closed (it asks first when there is unsaved work); the menu is
+        redrawn with or without the Video trimmer tile."""
+        for eid in [k for k in self.kept if k.split(killswitch.TAB_SEP)[0] in (CAPTURE_ID, VIDEO_TRIMMER_ID)
+                    and self.kept[k] is not self.tool]:
+            self.drop_kept(eid, ask=True)
+        self._after_hide_change()
+
     def tabs_setting_changed(self):
         """'Show tabs as separate tools' was switched: tools running in the background under the other layout
         are closed (they would have no tile any more), then the menu is redrawn."""
@@ -1654,7 +1729,7 @@ class Launcher:
         if btn is None:
             return
         n = len(self.hidden_tools())
-        if n and self.layout != "workspace":
+        if n and self.layout != "workspace" and self.classic_view():
             btn.config(text=f"\U0001F441  Hidden apps ({n}) ▾")
             if not btn.winfo_ismapped():
                 btn.pack(side="left", padx=(0, 8))
@@ -1677,6 +1752,252 @@ class Launcher:
             win.dlg.lift()
             return
         self._reorder = ReorderDialog(self)
+
+    # ---------- Android view: folders, widgets, the "+" button and the App screen ----------
+    @staticmethod
+    def classic_view():
+        """Settings > Content > 'Classic view': no widgets, no folders, the Reorder and hidden-apps buttons are back."""
+        return bool(system.get_setting(CLASSIC_KEY, False))
+
+    def android_active(self):
+        """Free placement with empty cells (and widgets): the Android view, unless something is being searched for or only
+        the favorites are shown (then the matching tools simply fill the grid)."""
+        return self.layout == "grid" and not self.classic_view() and not self.query and not self.fav_only
+
+    def plus_visible(self):
+        return self.layout in ("grid", "list") and not self.classic_view()
+
+    def classic_changed(self):
+        """'Classic view' was switched: the menu is rebuilt (header buttons, widgets, folders), open panels are closed."""
+        self.close_panels()
+        if self.grid_widget is not None:
+            self.apply_layout_controls()
+            self.update_hidden_button()
+            self.refresh_grid()
+
+    def close_panels(self):
+        for win in list(self._panels):
+            try:
+                win.close()
+            except tk.TclError:
+                pass
+        self._panels = []
+
+    def folder_entry(self, f):
+        kids = self.folder_children(f["id"])
+        n = len(kids)
+        return {"id": ml.FOLDER + f["id"], "name": f["name"], "short": f["name"], "folder": f["id"], "icon": "folder",
+                "colors": ("#94a3b8", "#475569"), "keywords": f["name"],
+                "desc": f"A folder with {n} app{'s' if n != 1 else ''}. Click to open it, drag an app onto it to add it."}
+
+    def widget_entry(self, w):
+        title, _size, desc = ml.WIDGET_KINDS[w["kind"]]
+        return {"id": ml.WIDGET + w["id"], "name": title, "short": title, "widget": w["kind"], "wid": w["id"], "desc": desc,
+                "icon": "widget", "colors": ("#64748b", "#334155")}
+
+    def folder_children(self, fid):
+        """The tools of a folder that may be shown (not hidden, not switched off in Settings), in the folder's order."""
+        f = ml.folder_by_id(self.custom, fid)
+        if f is None:
+            return []
+        by_key = {entry_id(e): e for e in self.visible_pool()}
+        return [by_key[k] for k in f["keys"] if k in by_key]
+
+    def menu_entries(self):
+        """What the menu draws: the tools, with the folders in place of the tools inside them and (Android view) the
+        widgets. Searching, 'favorites only', the Workspace view and the classic view show the plain list of tools."""
+        tools = self.visible_tools()
+        if self.classic_view() or self.layout == "workspace" or self.query or self.fav_only:
+            return tools
+        flds = ml.folders(self.custom)
+        out, done = [], set()
+        member = {k: f for f in flds for k in f["keys"]}
+        listing = self.layout == "list"
+        for e in tools:
+            f = member.get(entry_id(e))
+            if f is None:
+                out.append(e)
+            elif f["id"] not in done:
+                done.add(f["id"])
+                out.append(self.folder_entry(f))
+                if listing and f["open"]:
+                    out.extend(dict(k, _indent=1) for k in self.folder_children(f["id"]))
+        if not listing:
+            out.extend(self.widget_entry(w) for w in ml.widgets(self.custom))
+        return out
+
+    def _folder_icon(self, entry, size):
+        f = ml.folder_by_id(self.custom, entry["folder"])
+        path = (f or {}).get("icon") or ""
+        kids = [(e, self.custom["icons"].get(entry_id(e))) for e in self.folder_children(entry["folder"])][:4]
+        key = (entry_id(entry), path, size, tuple((entry_id(e), p) for e, p in kids))
+        if key not in self._icons:
+            icon = None
+            if path and os.path.isfile(path):
+                icon = make_tool_icon(entry, path, size)
+            if icon is None:
+                try:
+                    from PIL import ImageTk
+                    icon = ImageTk.PhotoImage(render_folder_icon(kids, size, entry["colors"]))
+                except Exception:                                  # noqa: BLE001 - the tile shows a letter instead
+                    icon = None
+            self._icons[key] = icon
+        return self._icons[key]
+
+    def default_folder_name(self):
+        taken = {f["name"] for f in ml.folders(self.custom)}
+        name, n = ml.DEFAULT_FOLDER_NAME, 1
+        while name in taken:
+            n += 1
+            name = f"{ml.DEFAULT_FOLDER_NAME} {n}"
+        return name
+
+    def android_drop(self, key, target):
+        """A tile was dropped in the Android view: ('cell', row, col) moves it there, ('swap', other) trades places,
+        ('merge', other) makes a folder of the two (or adds the tile to the folder it was dropped on)."""
+        grid = self.grid_widget
+        if grid is None:
+            return
+        resolved = grid.resolved_places()
+        ml.freeze(self.custom, resolved)                     # the first move pins everything, so nothing else jumps
+        kind = target[0]
+        if kind == "cell":
+            ml.move(self.custom, key, target[1], target[2])
+        elif kind == "swap":
+            ml.swap(self.custom, key, target[1], resolved)
+        elif kind == "merge":
+            other = target[1]
+            if ml.is_folder_key(other):
+                ml.add_to_folder(self.custom, ml.folder_id(other), key)
+            else:
+                ml.make_folder(self.custom, key, other, self.default_folder_name())
+        self._save_custom()
+        self.refresh_grid(animate=True)
+
+    # -- folders
+    def open_folder(self, fid, origin=None):
+        for win in self._panels:
+            if isinstance(win, menupanels.FolderWindow) and win.fid == fid:
+                win.lift()
+                return
+        if ml.folder_by_id(self.custom, fid) is None:
+            return
+        self._panels.append(menupanels.FolderWindow(self, fid, origin=origin))
+
+    def toggle_folder(self, fid):
+        """List view: a folder row opens / closes its tools."""
+        f = ml.folder_by_id(self.custom, fid)
+        if f is None:
+            return
+        ml.set_folder_open(self.custom, fid, not f["open"])
+        self._save_custom()
+        self.refresh_grid(animate=True)
+
+    def rename_folder(self, fid, name):
+        if ml.rename_folder(self.custom, fid, name):
+            self._save_custom()
+            self.refresh_grid()
+
+    def change_folder_icon(self, fid):
+        f = ml.folder_by_id(self.custom, fid)
+        if f is None:
+            return
+        path = filedialog.askopenfilename(parent=self.root, title="Choose a picture, GIF or video for this folder",
+                                          filetypes=IMAGE_FILETYPES)
+        if not path:
+            return
+        entry = self.folder_entry(f)
+
+        def work():
+            stored = store_custom_icon(path, "folder_" + fid)
+            render_icon_image(entry, stored)                # make sure it can actually be shown
+            return stored
+
+        def done(stored, err):
+            if err is not None:
+                messagebox.showerror("Picture", f"Couldn't use that file as a picture:\n{err}", parent=self.root)
+                return
+            old = (ml.folder_by_id(self.custom, fid) or {}).get("icon")
+            ml.set_folder_icon(self.custom, fid, stored)
+            if old:
+                delete_quietly(old)
+            self._save_custom()
+            self._icons.clear()
+            self.refresh_grid()
+
+        if media.is_animated_file(path):
+            run_task(self.root, "Preparing your animated picture...", work, done, self.apply_theme)
+        else:
+            try:
+                done(work(), None)
+            except Exception as e:                          # noqa: BLE001
+                done(None, e)
+
+    def reset_folder_icon(self, fid):
+        old = (ml.folder_by_id(self.custom, fid) or {}).get("icon")
+        ml.set_folder_icon(self.custom, fid, "")
+        if old:
+            delete_quietly(old)
+        self._save_custom()
+        self._icons.clear()
+        self.refresh_grid()
+
+    def disband_folder(self, fid):
+        ml.disband(self.custom, fid)
+        self._save_custom()
+        self.close_folder_windows(fid)
+        self.refresh_grid(animate=True)
+
+    def close_folder_windows(self, fid=None):
+        for win in list(self._panels):
+            if isinstance(win, menupanels.FolderWindow) and (fid is None or win.fid == fid):
+                win.close()
+
+    def take_out_of_folder(self, key):
+        ml.remove_from_folder(self.custom, key)
+        self._save_custom()
+        for win in list(self._panels):
+            if isinstance(win, menupanels.FolderWindow) and ml.folder_by_id(self.custom, win.fid) is None:
+                win.close()
+        self.refresh_grid(animate=True)
+
+    # -- widgets
+    def widget_content(self, entry):
+        return menuwidgets.content(self, entry["widget"])
+
+    def widget_act(self, entry, action):
+        return menuwidgets.act(self, entry["widget"], action)
+
+    def widget_open(self, entry):
+        menuwidgets.open_related(self, entry["widget"])
+
+    def add_widget(self, kind):
+        if ml.add_widget(self.custom, kind) is None:
+            messagebox.showinfo("Widgets", f"You can have up to {ml.MAX_WIDGETS} widgets.", parent=self.root)
+            return False
+        self._save_custom()
+        self.refresh_grid(animate=True)
+        return True
+
+    def remove_widget(self, wid):
+        if ml.remove_widget(self.custom, wid):
+            self._save_custom()
+            self.refresh_grid(animate=True)
+
+    # -- the "+" button
+    def open_add_panel(self):
+        for win in self._panels:
+            if isinstance(win, menupanels.AddPanel):
+                win.lift()
+                return
+        self._panels.append(menupanels.AddPanel(self))
+
+    def open_app_screen(self):
+        for win in self._panels:
+            if isinstance(win, menupanels.AppScreen):
+                win.lift()
+                return
+        self._panels.append(menupanels.AppScreen(self))
 
     # ---------- favorites ----------
     def is_favorite(self, entry):
@@ -1785,12 +2106,24 @@ class Launcher:
         """Repaint the menu. With animate=True, tiles that move (favorite, hide, reorder, search) glide there."""
         if self.grid_widget is not None:
             self.grid_widget.redraw(animate=animate)
+        for win in list(self._panels):
+            try:
+                if win.winfo_exists() and hasattr(win, "redraw"):
+                    win.redraw()
+            except tk.TclError:
+                pass
 
     # ---------- right-click menu ----------
-    def context_menu(self, entry, x, y):
+    def context_menu(self, entry, x, y, folder=None):
+        if entry.get("folder"):
+            return self._folder_context(entry, x, y)
+        if entry.get("widget"):
+            return self._widget_context(entry, x, y)
         eid = entry_id(entry)
         m = themed_menu(self.root, self.pal)
         m.add_command(label="Open", command=lambda: self.open_entry(entry))
+        if ml.folder_of(self.custom, eid) is not None:
+            m.add_command(label="Take out of the folder", command=lambda: self.take_out_of_folder(eid))
         if self.is_open(entry):                              # running behind the menu: it can be closed from here
             m.add_command(label="\u23FB Close background process", command=lambda: self.close_background(entry))
         m.add_command(label="\u2606 Remove from favorites" if self.is_favorite(entry)
@@ -1810,6 +2143,40 @@ class Launcher:
                       state="normal" if eid in self.custom["names"] else "disabled")
         m.add_command(label="Reset picture", command=lambda: self.reset_picture(entry),
                       state="normal" if eid in self.custom["icons"] else "disabled")
+        popup(m, x, y)
+
+    def _folder_context(self, entry, x, y):
+        fid = entry["folder"]
+        f = ml.folder_by_id(self.custom, fid)
+        m = themed_menu(self.root, self.pal)
+        m.add_command(label="Open" if self.layout != "list" else ("Close" if f and f["open"] else "Open"),
+                      command=lambda: self.open_entry(entry))
+        m.add_separator()
+        m.add_command(label="Rename\u2026", command=lambda: self.rename_folder_dialog(fid))
+        m.add_command(label="Change picture\u2026", command=lambda: self.change_folder_icon(fid))
+        m.add_command(label="Reset picture", command=lambda: self.reset_folder_icon(fid),
+                      state="normal" if f and f.get("icon") else "disabled")
+        m.add_separator()
+        m.add_command(label="Break up the folder", command=lambda: self.disband_folder(fid))
+        popup(m, x, y)
+
+    def rename_folder_dialog(self, fid):
+        f = ml.folder_by_id(self.custom, fid)
+        if f is None:
+            return
+        new = ask_name(self.root, "Rename", f'New name for the folder "{f["name"]}":', f["name"], self.apply_theme)
+        if new:
+            self.rename_folder(fid, new)
+            for win in self._panels:
+                if isinstance(win, menupanels.FolderWindow) and win.fid == fid:
+                    win.name_var.set(ml.folder_by_id(self.custom, fid)["name"])
+                    win.title(win.name_var.get())
+
+    def _widget_context(self, entry, x, y):
+        m = themed_menu(self.root, self.pal)
+        m.add_command(label="Open", command=lambda: self.widget_open(entry))
+        m.add_separator()
+        m.add_command(label="Remove widget", command=lambda: self.remove_widget(entry["wid"]))
         popup(m, x, y)
 
     # ---------- right-click menu: several tools selected at once (Ctrl+click) ----------
@@ -2453,6 +2820,99 @@ class Launcher:
         from toolbox_app.tutorial import TutorialWindow
         self._tutorial = TutorialWindow(self)
 
+    # ---------- plugins ----------
+    plugins, plugin_problems = (), ()
+
+    def plugins_refresh(self, redraw=True):
+        """Read the plugins folder again and put its tools into the menu (a switched-off plugin system adds none)."""
+        from toolbox_app import plugin_engine, pluginui
+        try:
+            self.plugins, self.plugin_problems = plugin_engine.refresh(TOOLS, pluginui.factory)
+        except Exception:                                    # noqa: BLE001 - a broken folder must never stop the menu
+            log_error()
+            self.plugins, self.plugin_problems = [], []
+        self.update_import_button()
+        if redraw and getattr(self, "container", None) is not None:
+            shown = {entry_id(e) for e in TOOLS}
+            for eid in [k for k in self.kept if k.startswith("plugin:") and k not in shown and self.kept[k] is not self.tool]:
+                self.drop_kept(eid, ask=True)                # a plugin that was removed or switched off stops running
+            self._after_hide_change()
+
+    def show_import(self):
+        """The Import button takes the tutorial button's place once the tutorial has been read, or a plugin has been found."""
+        return bool(system.get_setting("tutorial_read", False)) or bool(self.plugins) or bool(self.plugin_problems)
+
+    def update_import_button(self):
+        for tut, imp, after in (("_tb_tutorial", "_tb_import", "_tb_feedback"), ("_tutorial_btn", "_import_btn", "_feedback_btn")):
+            t, i, a = getattr(self, tut, None), getattr(self, imp, None), getattr(self, after, None)
+            if t is None or i is None or a is None:
+                continue
+            try:
+                if not (t.winfo_exists() and i.winfo_exists() and a.winfo_exists()):
+                    continue
+                want = i if self.show_import() else t
+                other = t if want is i else i
+                if other.winfo_manager():
+                    other.pack_forget()
+                if not want.winfo_manager():
+                    want.pack(side="right", padx=(0, 6 if tut == "_tb_tutorial" else 8), after=a)
+            except tk.TclError:
+                pass
+
+    def open_import_panel(self):
+        win = getattr(self, "_import_panel", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        from toolbox_app.pluginui import ImportPanel
+        self._import_panel = ImportPanel(self)
+        return self._import_panel
+
+    def open_plugins_window(self):
+        win = getattr(self, "_plugins_window", None)
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return win
+        from toolbox_app.pluginui import PluginsWindow
+        self._plugins_window = PluginsWindow(self)
+        return self._plugins_window
+
+    def import_plugin_dialog(self):
+        from tkinter import filedialog
+        from toolbox_app import plugin_engine
+        path = filedialog.askopenfilename(parent=self.root, title="Import a plugin",
+                                          filetypes=[("Toolbox plugin", "*" + plugin_engine.EXT), ("All files", "*.*")])
+        if path:
+            self.import_plugin_file(path)
+
+    def import_plugin_file(self, path, parent=None):
+        """Put a .tbxplugin file into the plugins folder. It is not run until the person allows it when they open it."""
+        from toolbox_app import plugin_engine
+        parent = parent or self.root
+        if not plugin_engine.enabled():
+            messagebox.showinfo("Plugins", "Plugins are switched off. Switch them on in Settings > Content first.", parent=parent)
+            return None
+        try:
+            manifest, _code = plugin_engine.read_shared(path)
+        except plugin_engine.PluginError as e:
+            messagebox.showwarning("Plugins", str(e), parent=parent)
+            return None
+        known = {p.id for p in self.plugins}
+        again = manifest["id"] in known
+        who = manifest["author"] or "someone"
+        if not messagebox.askyesno("Plugins", f"Add the plugin \"{manifest['name']}\" (version {manifest['version']}, from {who})?"
+                                   + ("\n\nIt replaces the plugin you have with the same id." if again else "")
+                                   + "\n\nIt is not run now: it asks you once before it runs for the first time.", parent=parent):
+            return None
+        try:
+            plugin = plugin_engine.import_file(path, replace=again)
+        except (plugin_engine.PluginError, OSError) as e:
+            messagebox.showwarning("Plugins", str(e), parent=parent)
+            return None
+        self.plugins_refresh()
+        messagebox.showinfo("Plugins", f"\"{plugin.name}\" is in your menu now.", parent=parent)
+        return plugin
+
     # ---------- the opening animation ----------
     def play_intro(self):
         """The short start-up animation with its jingle (Settings > Start-up can switch it off)."""
@@ -2601,6 +3061,7 @@ class Launcher:
         self._abandon_pick()
         self.clear()
         self.query = ""
+        self.plugins_refresh(redraw=False)                     # a plugin dropped into the folder shows up
         self.root.title("Toolbox")
         if killswitch.configured():
             killswitch.check_async()        # start-up and every return to the home screen
@@ -2621,9 +3082,12 @@ class Launcher:
         self._tutorial_btn = tk.Button(bar, text="\U0001F6E0  Build a tool", font=("Segoe UI", 10), padx=8, pady=2,
                                        command=self.open_tutorial)
         self._tutorial_btn.pack(side="right", padx=(0, 8))
+        self._import_btn = tk.Button(bar, text="\U0001F4E5  Import new tools", font=("Segoe UI", 10), padx=8, pady=2,
+                                     command=self.open_import_panel)
         self._jobs_btn = tk.Button(bar, text="\u23F3  Jobs", font=("Segoe UI", 10), padx=8, pady=2, command=self.open_jobs)
         self._jobs_btn.pack(side="right", padx=(0, 8))
         self.update_jobs_button()
+        self.update_import_button()
         self.clock_box = ClockBox(bar, on_click=self.open_stopwatch)       # fills the gap in the middle
         self.clock_label = self.clock_box.clock
         controls = tk.Frame(self.container)             # second row: view / arrange / background buttons
@@ -2705,6 +3169,16 @@ class Launcher:
             self._admin = killswitch.AdminWindow(self)
 
     def open_entry(self, entry):
+        if entry.get("folder"):
+            if self.layout == "list":
+                self.toggle_folder(entry["folder"])
+            else:
+                grid = self.grid_widget
+                self.open_folder(entry["folder"], origin=grid.tile_origin(entry_id(entry)) if grid is not None else None)
+            return
+        if entry.get("widget"):
+            self.widget_open(entry)
+            return
         if not self.adult_allowed(entry):
             return
         if self.is_disabled(entry):

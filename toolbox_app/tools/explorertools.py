@@ -17,6 +17,8 @@ from toolbox_app import quarantine_engine as qe
 from toolbox_app import system
 from toolbox_app import unlock_engine as ue
 from toolbox_app.core import BaseTool, load_config, open_folder, save_config
+from toolbox_app.tools.cleanuptab import CleanupTab
+from toolbox_app.tools.diskanalyzer import DiskAnalyzerTab
 
 SETTINGS_KEY = "explorertools"
 SHOW_LIMIT = 5000
@@ -48,7 +50,8 @@ def _when(t):
 class ExplorerTools(BaseTool):
     TITLE = "Explorer Tools"
     TABS = [("unlocker", "File Unlocker"), ("search", "Advanced Search"), ("encryptor", "File Encryptor"),
-            ("duplicates", "Duplicate Finder"), ("sorter", "Downloads Sorter")]
+            ("duplicates", "Duplicate Finder"), ("sorter", "Downloads Sorter"), ("diskanalyzer", "Disk analyzer"),
+            ("cleanup", "Cleanup")]
     # the parts that touch Windows or the disk: tests replace these
     finder = staticmethod(ue.find_lockers)
     closer = staticmethod(ue.close_program)
@@ -89,7 +92,10 @@ class ExplorerTools(BaseTool):
     def _build_ui(self):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=6, pady=6)
-        tabs = [tk.Frame(nb) for _ in self.TABS]
+        self.disk_tab = DiskAnalyzerTab(nb)
+        self.cleanup_tab = CleanupTab(nb)
+        panels = {"diskanalyzer": self.disk_tab, "cleanup": self.cleanup_tab}
+        tabs = [panels.get(tid) or tk.Frame(nb) for tid, _t in self.TABS]
         for (tid, text), frame in zip(self.TABS, tabs):
             nb.add(frame, text=f"  {text}  ")
         self.notebook = nb
@@ -1307,7 +1313,14 @@ class ExplorerTools(BaseTool):
         except Exception:                                   # noqa: BLE001
             pass
 
+    def apply_theme_extras(self, pal):
+        self.pal = pal
+        self.disk_tab.apply_theme_extras(pal)
+
     def _stop_all(self):
+        for panel in (self.disk_tab, self.cleanup_tab):
+            panel.keep_alive = self.keep_alive
+            panel.leave()
         for ev in (self.search_cancel, self.work_cancel, self.dup_cancel):
             if ev is not None:
                 ev.set()

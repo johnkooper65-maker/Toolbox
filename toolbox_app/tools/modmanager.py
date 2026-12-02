@@ -16,7 +16,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from toolbox_app import extbridge, ll_engine
+from toolbox_app import extbridge, ll_engine, mc_engine as mc
 from toolbox_app import modmgr_engine as me
 from toolbox_app import modmgr_extras as mx
 from toolbox_app import system, theme
@@ -147,7 +147,7 @@ class ModInfoWindow(tk.Toplevel):
     page in the background; what was kept when the mod was installed is shown at once."""
     BIG = (460, 270)
     THUMB = (92, 56)
-    SOURCES = {"gamebanana": "GameBanana", "loverslab": "LoversLab", "imported": "Imported by you", "found": "Found in the game folder"}
+    SOURCES = {"modrinth": "Modrinth", "curseforge": "CurseForge", "gamebanana": "GameBanana", "loverslab": "LoversLab", "imported": "Imported by you", "found": "Found in the game folder"}
 
     def __init__(self, tab, entry):
         super().__init__(tab)
@@ -2418,7 +2418,7 @@ class ModTab(tk.Frame):
         if m.get("foreign"):
             return False
         src, full = m.get("source") or "", str(m.get("id", ""))
-        return src in ("gamebanana", "loverslab") or (not src and "-" in full and not full.startswith(("import-", "found-")))
+        return src in ("gamebanana", "loverslab", "modrinth") or (not src and "-" in full and not full.startswith(("import-", "found-")))
 
     def check_updates(self, auto=False):
         """Look at the page every installed mod came from and see if its version is newer than the installed one."""
@@ -3489,20 +3489,395 @@ class R2ModmanTab(ModTab):
         return True
 
 
+class MinecraftTab(ModTab):
+    """Minecraft mods from Modrinth. Every profile is a folder with its own mods folder, mod loader (Fabric, Forge, NeoForge or
+    Quilt) and game version; only mods that fit the profile are shown and installed, with the mods they need."""
+    SITE = "Modrinth"
+    KEY = "minecraft"
+    GAME_NAME = "Minecraft"
+    SORTS = mc.MR_SORTS
+    PACK_KIND = "modrinth"
+    IMPORT_TYPES = [("Minecraft mods", "*.jar *.zip"), ("All files", "*.*")]
+    NOTE = ("Make a profile for the loader and Minecraft version you play (New profile). Mods and the mods they need are put into "
+            "that profile's own mods folder, so different versions never mix. Use the folder as the game folder of your launcher "
+            "(Open mods folder shows where it is), or copy the switched-on mods to the launcher's mods folder with Copy mods to... "
+            "(nothing there is deleted). Modpacks go out as a file or a code; Modrinth (.mrpack) and CurseForge packs can be "
+            "imported (CurseForge needs your free API key).")
+
+    def build_header(self, parent):
+        row = tk.Frame(parent)
+        row.pack(fill="x")
+        tk.Label(row, text="Profile:").pack(side="left")
+        self.profile_box = ttk.Combobox(row, state="readonly", width=26)
+        self.profile_box.pack(side="left", padx=6)
+        self.profile_box.bind("<<ComboboxSelected>>", lambda e: self.profile_changed())
+        tk.Button(row, text="New profile...", command=self.new_profile).pack(side="left")
+        self.delete_btn = tk.Button(row, text="Delete profile", command=self.delete_profile)
+        self.delete_btn.pack(side="left", padx=4)
+        row2 = tk.Frame(parent)
+        row2.pack(fill="x", pady=(6, 0))
+        self.where_label = tk.Label(row2, text="", anchor="w")
+        self.where_label.pack(side="left")
+        tk.Button(row2, text="Open mods folder", command=self.open_profile).pack(side="left", padx=8)
+        tk.Button(row2, text="Copy mods to...", command=self.copy_to_folder).pack(side="left")
+        tk.Button(row2, text="CurseForge key...", command=self.curseforge_key).pack(side="left", padx=8)
+        self.fill_profiles(_cfg().get("mc_profile", ""))
+
+    # ---- profiles
+    @staticmethod
+    def profiles_root():
+        return CACHE / "minecraft"
+
+    def fill_profiles(self, keep=""):
+        names = [d.name for d in mc.profile_dirs(self.profiles_root())]
+        self.profile_box.configure(values=names)
+        if names:
+            self.profile_box.set(keep if keep in names else names[0])
+        else:
+            self.profile_box.set("")
+        self.manager = None
+        self.show_where()
+
+    def show_where(self):
+        mgr = self.current_manager()
+        self.where_label.configure(text=f"{mgr.label()}   ({len(mgr.store.mods)} mods)" if mgr else "No profile yet: press New profile.")
+        self.delete_btn.configure(state="normal" if mgr else "disabled")
+
+    def profile_changed(self):
+        _set_cfg(mc_profile=self.profile_box.get())
+        self.manager = None
+        self.updates = {}
+        self.show_where()
+        self.refresh_installed()
+        self.reload_browse()
+
+    def profile_dir(self):
+        name = self.profile_box.get()
+        return str(self.profiles_root() / name) if name else None
+
+    def current_manager(self):
+        d = self.profile_dir()
+        if not d or not os.path.isdir(d):
+            return None
+        if self.manager is None or str(self.manager.root) != d:
+            self.manager = self.q_mgrs.get(d) or mc.MCProfile(d)
+        return self.manager if self.manager.valid() else None
+
+    def ask_new_profile(self):
+        """The window for a new profile: name, loader, Minecraft version. Returns (name, loader key, version) or None."""
+        win = tk.Toplevel(self)
+        win.title("New profile")
+        win.transient(self.winfo_toplevel())
+        win.resizable(False, False)
+        out = {}
+        body = tk.Frame(win)
+        body.pack(padx=14, pady=12)
+        tk.Label(body, text="Name:", anchor="w").grid(row=0, column=0, sticky="w", pady=3)
+        name = tk.Entry(body, width=28)
+        name.grid(row=0, column=1, pady=3, padx=(8, 0))
+        tk.Label(body, text="Mod loader:", anchor="w").grid(row=1, column=0, sticky="w", pady=3)
+        loader = ttk.Combobox(body, state="readonly", width=26, values=[n for n, _k in mc.LOADERS])
+        loader.current(0)
+        loader.grid(row=1, column=1, pady=3, padx=(8, 0))
+        tk.Label(body, text="Minecraft version:", anchor="w").grid(row=2, column=0, sticky="w", pady=3)
+        ver = ttk.Combobox(body, width=26, values=list(_cfg().get("mc_versions", [])))
+        if ver["values"]:
+            ver.current(0)
+        ver.grid(row=2, column=1, pady=3, padx=(8, 0))
+        hint = tk.Label(body, text="Loading the list of versions...", anchor="w", fg="#888888")
+        hint.grid(row=3, column=0, columnspan=2, sticky="w")
+
+        def got(result, error):
+            try:
+                if not win.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            if error is None and result:
+                _set_cfg(mc_versions=result[:80])
+                keep = ver.get()
+                ver.configure(values=result[:80])
+                if not keep:
+                    ver.current(0)
+                hint.configure(text="")
+            else:
+                hint.configure(text="The list could not be loaded: type the version, for example 1.20.1.")
+        self.tool.background(mc.mr_game_versions, got)
+
+        def ok():
+            out["r"] = (name.get(), mc.LOADERS[loader.current()][1] if loader.current() >= 0 else "", ver.get().strip())
+            win.destroy()
+        row = tk.Frame(win)
+        row.pack(fill="x", padx=14, pady=(0, 12))
+        tk.Button(row, text="Create", command=ok).pack(side="right")
+        tk.Button(row, text="Cancel", command=win.destroy).pack(side="right", padx=6)
+        theme.apply_theme_tree(win, theme.LAST_PAL)
+        name.focus_set()
+        win.grab_set()
+        self.wait_window(win)
+        return out.get("r")
+
+    def new_profile(self):
+        got = self.ask_new_profile()
+        if not got:
+            return
+        try:
+            root = mc.create_profile(self.profiles_root(), *got)
+        except me.ModError as e:
+            self.say(str(e), True)
+            return
+        self.fill_profiles(root.name)
+        self.profile_changed()
+        self.say(f"Profile {root.name} was created ({mc.loader_label(got[1])} {got[2]}).")
+
+    def delete_profile(self):
+        mgr = self.current_manager()
+        if mgr is None or self.busy:
+            return
+        if not messagebox.askyesno("Delete profile", f"Delete the profile {mgr.name} and its {len(mgr.store.mods)} mods?\n\n"
+                                   "The mods in it are removed from this computer. This cannot be undone.", parent=self):
+            return
+        try:
+            shutil.rmtree(mgr.root)
+        except OSError:
+            self.say("The profile folder could not be deleted. Close the game and try again.", True)
+            return
+        self.fill_profiles()
+        self.profile_changed()
+        self.say(f"Profile {mgr.name} was deleted.")
+
+    def open_profile(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first.", True)
+        elif not open_folder(str(mgr.mods_dir)):
+            self.say("The folder could not be opened.", True)
+
+    def copy_to_folder(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first.", True)
+            return
+        folder = filedialog.askdirectory(parent=self, title="Pick the mods folder of your launcher or game")
+        if not folder:
+            return
+        try:
+            copied, skipped = mgr.copy_enabled_to(folder)
+        except OSError:
+            self.say("The files could not be copied there.", True)
+            return
+        self.say(f"{copied} mod{'s' if copied != 1 else ''} copied" + (f", {skipped} already there were left as they are" if skipped else "") + ".")
+
+    def curseforge_key(self):
+        from tkinter import simpledialog
+        v = simpledialog.askstring("CurseForge API key", "Paste your free CurseForge API key (needed to install CurseForge modpacks).\n"
+                                   "Get one at console.curseforge.com.", initialvalue=mc.cf_key(), show="*", parent=self)
+        if v is not None:
+            save_config({"curseforge_key": v.strip()})
+            self.say("The CurseForge key was saved." if v.strip() else "The CurseForge key was cleared.")
+
+    def shown(self):
+        if not self.profile_box.get():
+            self.say("Press New profile to start: pick the loader and the Minecraft version you play.")
+        self.refresh_installed()
+
+    # ---- browsing
+    def go(self, page):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return
+        self.cur = (mgr.loader, mgr.mc_version)
+        super().go(page)
+
+    def fetch_page(self, page, query, sort):
+        c = getattr(self, "cur", None)
+        if not c:
+            raise me.ModError("Make a profile first (New profile).")
+        return mc.mr_browse(c[0], c[1], page, query, sort)
+
+    def fetch_detail(self, item):                                  # worker thread
+        d = mc.mr_project(item["id"])
+        loader, ver = getattr(self, "cur", None) or ("", "")
+        version, note = "", ""
+        try:
+            version = mc.mr_best(item["id"], loader, ver)["version"]
+        except me.ModError as e:
+            note = str(e)
+        text = d["description"] + (f"\n\n{note}" if note else "") + (
+            f"\n\nWorks with: {', '.join(mc.loader_label(x) for x in d['loaders'] if x in mc.LOADER_KEYS)}" if d["loaders"] else "")
+        return {"id": item["id"], "name": d["name"], "author": item.get("author", ""), "version": version, "downloads": d["downloads"],
+                "text": text, "url": d["url"], "files": [], "thumb": d["icon"] or item.get("thumb", ""), "images": d["images"], "warn": note}
+
+    def show_files(self, d):
+        self.set_multi(False)
+        self.file_box.configure(values=[f"latest version {d['version']}" if d.get("version") else "no version for this profile"], state="readonly")
+        self.file_box.current(0)
+
+    def ready(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return None
+        return mgr
+
+    def install(self):
+        """Before a mod is queued: the mods it needs that the profile does not have are named, and the person agrees."""
+        d, mgr = self.detail, self.current_manager()
+        if not d or mgr is None or self._busy:
+            return super().install()
+        queued = {str(j["detail"]["id"]) for j in self.q_jobs}
+        if self.q_current:
+            queued.add(str(self.q_current["detail"]["id"]))
+        if str(d["id"]) in queued:
+            return super().install()
+        have = set(mgr.project_ids()) | queued
+        self.set_busy(True)
+        self.say("Looking at what it needs...")
+        self.tool.background(lambda: mc.missing_needs(d["id"], mgr.loader, mgr.mc_version, have=have), lambda r, e: self.needs_known(d, r, e))
+
+    def needs_known(self, d, need, error):
+        self.set_busy(False)
+        if error is not None:
+            self.say(str(error) if isinstance(error, me.ModError) else "The mod could not be looked up. Try again.", True)
+            return
+        if self.detail is not d:
+            return                                                     # another mod was picked meanwhile
+        if need and not messagebox.askyesno(
+                "This mod needs other mods",
+                f"{d['name']} needs {len(need)} other mod{'s' if len(need) != 1 else ''} that {'are' if len(need) != 1 else 'is'} not in this "
+                f"profile yet:\n\n" + "\n".join("- " + n for _i, n in need[:12]) + (f"\n... and {len(need) - 12} more" if len(need) > 12 else "") +
+                f"\n\nInstall {'them' if len(need) != 1 else 'it'} too? Without {'them' if len(need) != 1 else 'it'} the mod will not work.",
+                parent=self):
+            self.say(f"{d['name']} was not installed.")
+            return
+        super().install()
+
+    def do_install(self, mgr, detail, choice, progress):          # worker thread
+        names = mc.install_mod(mgr, detail["id"], CACHE, progress, say=lambda t: self.post_ui("say", t))
+        extra = f" (and {len(names) - 1} it needs)" if len(names) > 1 else ""
+        return f"{detail['name']} was installed in the {mgr.name} profile{extra}."
+
+    def do_update(self, mgr, m, progress):                         # worker thread
+        if m.get("source") != "modrinth" or not m.get("project_id"):
+            return super().do_update(mgr, m, progress)
+        mc.install_mod(mgr, m["project_id"], CACHE, progress, say=lambda t: self.post_ui("say", t), enabled=m.get("enabled", True))
+
+    def detect_existing(self):
+        mgr = self.current_manager()
+        if mgr is not None:
+            try:
+                mgr.adopt_existing()
+            except (me.ModError, OSError):
+                pass
+
+    def ready_import(self):
+        return self.ready()
+
+    # ---- modpacks
+    def pack_game(self):
+        return ("minecraft", "Minecraft")
+
+    def current_pack(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return None
+        try:
+            return mc.make_pack(mgr.name, [m for m in mgr.installed() if not m.get("missing")], mgr)
+        except me.ModError as e:
+            self.say(str(e), True)
+            return None
+
+    def import_file(self):
+        path = filedialog.askopenfilename(parent=self, title="Open modpack",
+                                          filetypes=[("Modpacks", "*.toolboxpack *.mrpack *.zip *.json *.txt"), ("All files", "*.*")])
+        if not path:
+            return
+
+        def load():                                                # worker thread
+            low = path.lower()
+            if low.endswith(".mrpack"):
+                return me.validate_pack(mc.parse_mrpack(path))
+            if low.endswith(".zip"):
+                return me.validate_pack(mc.parse_curseforge_zip(path))
+            return me.pack_from_file(path)
+        self.begin_import(load)
+
+    def pack_for(self, pack):
+        """The profile a pack is installed into: the open one when it fits, else a new one (after asking). None when it is not installed."""
+        cur = self.current_manager()
+        want_l, want_v = pack.get("loader") or "", pack.get("mc_version") or ""
+        fits = cur is not None and (not want_l or want_l in mc.compatible_loaders(cur.loader)) and (not want_v or want_v == cur.mc_version)
+        if fits:
+            return cur
+        if not (want_l and want_v):
+            if cur is not None:
+                return cur
+            self.say("Make a profile first (New profile).", True)
+            return None
+        here = f"The profile you have open is {cur.label()}. " if cur is not None else ""
+        if not messagebox.askyesno("Import modpack", f"This modpack is for {mc.loader_label(want_l)} {want_v}. {here}\n\nMake a new profile for it?", parent=self):
+            return None
+        try:
+            root = mc.create_profile(self.profiles_root(), mc.unique_profile_name(self.profiles_root(), pack["name"]), want_l, want_v)
+        except me.ModError as e:
+            self.say(str(e), True)
+            return None
+        self.fill_profiles(root.name)
+        self.profile_changed()
+        return self.current_manager()
+
+    def pack_loaded(self, pack, error):
+        self.set_busy(False)
+        if error is not None:
+            self.say(str(error) if isinstance(error, me.ModError) else "That modpack could not be read.", True)
+            return
+        if pack["kind"] != self.PACK_KIND:
+            self.say(f"This modpack is for another tab ({pack['kind']}).", True)
+            return
+        if any(m["source"] == "curseforge" for m in pack["mods"]) and not mc.cf_key():
+            if messagebox.askyesno("CurseForge key needed", "This modpack has mods from CurseForge. CurseForge only lets programs "
+                                   "download them with a free API key (console.curseforge.com).\n\nPut your key in now?", parent=self):
+                self.curseforge_key()
+            if not mc.cf_key():
+                self.say("The modpack was not installed: it needs your CurseForge key.", True)
+                return
+        mgr = self.pack_for(pack)
+        if mgr is None:
+            return
+        names = "\n".join("- " + mc.pack_label(m) for m in pack["mods"][:15])
+        more = f"\n... and {len(pack['mods']) - 15} more" if len(pack["mods"]) > 15 else ""
+        if not messagebox.askyesno("Import modpack", f"{pack['name']}: {len(pack['mods'])} mods, into the profile {mgr.name} "
+                                   f"({mgr.label()})\n\n{names}{more}\n\nDownload and install them now?", parent=self):
+            return
+        self.manager = mgr
+        self.q_mgrs[str(mgr.root)] = mgr
+        self.set_busy(True)
+        self.bar.configure(value=0)
+
+        def progress(done, total):
+            if total:
+                self.post_ui("bar", min(100, done * 100 // total))
+        self.tool.background(lambda: me.install_pack(pack, mgr, CACHE, lambda t: self.post_ui("say", t), progress), self.pack_done)
+
+
 class ModManagerTool(BaseTool):
     TITLE = "Mod manager"
-    TABS = [("deadlock", "Deadlock"), ("r2modman", "r2modman (Thunderstore)"), ("crossworlds", "CrossWorlds")]
+    TABS = [("deadlock", "Deadlock"), ("r2modman", "r2modman (Thunderstore)"), ("crossworlds", "CrossWorlds"), ("minecraft", "Minecraft (Modrinth)")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
         self.tabs = ttk.Notebook(self.body)
         self.tabs.pack(fill="both", expand=True)
         self.tab_objs = []
-        for text, cls in (("Deadlock", DeadlockTab), ("r2modman (Thunderstore)", R2ModmanTab), ("CrossWorlds", CrossWorldsTab)):
+        for text, cls in (("Deadlock", DeadlockTab), ("r2modman (Thunderstore)", R2ModmanTab), ("CrossWorlds", CrossWorldsTab),
+                          ("Minecraft (Modrinth)", MinecraftTab)):
             tab = cls(self.tabs, self)
             self.tabs.add(tab, text=text)
             self.tab_objs.append(tab)
-        self.register_tabs(self.tabs, [("deadlock", self.tab_objs[0]), ("r2modman", self.tab_objs[1]), ("crossworlds", self.tab_objs[2])])
+        self.register_tabs(self.tabs, [("deadlock", self.tab_objs[0]), ("r2modman", self.tab_objs[1]), ("crossworlds", self.tab_objs[2]),
+                                    ("minecraft", self.tab_objs[3])])
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.after(50, self.current_shown), add="+")
         self.start_polling()
         self.after(150, self.current_shown)
@@ -3523,6 +3898,8 @@ class ModManagerTool(BaseTool):
                 tab = None
         except tk.TclError:
             tab = None
+        if kind in ("bar", "say") and tab and not tab.busy:
+            return                                     # a progress message that arrives after its job finished must not replace the result
         if kind == "bar" and tab:
             tab.bar_tick(value)
         elif kind == "say" and tab:

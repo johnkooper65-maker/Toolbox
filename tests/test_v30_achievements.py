@@ -111,7 +111,7 @@ app.ach.reset(); n_before = len(app.ach.done)
 import threading
 def type_code():
     for w in root.winfo_children():
-        if isinstance(w, tk.Toplevel) and w.title() == "Admin":
+        if isinstance(w, tk.Toplevel) and w.title() == "Secret code input":
             entry = [c for c in walk(w) if isinstance(c, tk.Entry)][0]
             entry.insert(0, "1PoundFish"); entry.event_generate("<Return>"); return
     root.after(50, type_code)
