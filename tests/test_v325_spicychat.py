@@ -104,7 +104,7 @@ tab.destroy(); check("closing the tab closes the login store", "session closed" 
 # ---- the engine can't start
 for why, exc in (("no runtime", RuntimeError("WebView2 runtime is missing")), ("no library", ImportError("No module named tkwry"))):
     FakeWebView.fail_with = exc
-    if why == "no library": sys.modules.pop("tkwry")
+    if why == "no library": sys.modules["tkwry"] = None            # makes "import tkwry" fail, even when it is installed
     t2 = sp.SpicyChatTab(root); t2.pack(fill="both", expand=True); t2.start(); pump(.1)
     texts = [c.cget("text") for c in t2.fail_box.winfo_children()] if t2.fail_box else []
     check(f"{why}: the tab explains it and offers the browser", t2.failed and t2.web is None and any("could not start" in x for x in texts) and any("Open SpicyChat in my browser" in x for x in texts), texts)
@@ -157,9 +157,64 @@ if sys.platform == "win32":
             r2.update(); time.sleep(.05)
         if failed:
             print("note: WebView2 could not start on this machine:", failed[0][:200])
+            check("real WebView: it started (only checked on the test runner, where the runtime is installed)", not os.environ.get("CI"), failed[0][:200])
+        elif not loaded and not titles:
+            check("real WebView: the page loaded within 40 seconds", not os.environ.get("CI"), loaded)
         else:
             check("real WebView: the page loaded in the engine", any("Finished" in x for x in loaded), loaded)
             check("real WebView: the page title came through", "toolbox-ok" in titles, titles)
         sess.close(); r2.destroy()
+        if os.environ.get("CI"):                                 # the runner flags programs a test leaves behind: let the engine's helper programs go
+            import subprocess
+            time.sleep(2)
+            subprocess.run(["taskkill", "/F", "/IM", "msedgewebview2.exe"], capture_output=True)
+# ---- Windows: the real tab with the real engine against a local web server
+if sys.platform == "win32":
+    sys.modules.pop("tkwry", None)
+    try:
+        import tkwry, http.server, threading
+    except Exception as e:
+        print("note: the real-tab test is skipped:", e)
+    else:
+        PAGES = {"/": "Page A", "/b": "Page B"}
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                t = PAGES.get(self.path.split("?")[0])
+                body = ("<html><head><title>%s</title></head><body><a href='/b'>b</a></body></html>" % t).encode() if t else b"no"
+                self.send_response(200 if t else 404); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+            def log_message(self, *a): pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % srv.server_port
+        sp.HOME = base + "/"
+        r3 = tk.Tk(); r3.geometry("900x600"); e3 = []; r3.report_callback_exception = lambda *a: e3.append(a)
+        nb = ttk.Notebook(r3); nb.pack(fill="both", expand=True)
+        other = tk.Frame(nb); page = tk.Frame(nb); nb.add(other, text="x"); nb.add(page, text="SpicyChat")
+        real = sp.SpicyChatTab(page); real.pack(fill="both", expand=True)
+        nb.select(page); r3.update(); real.start()
+        def wait(cond, secs=40):
+            end = time.time() + secs
+            while time.time() < end and not cond():
+                r3.update(); time.sleep(.05)
+            return cond()
+        if real.failed:
+            print("note: the real tab could not start:", real.failed[:200])
+            check("real tab: it started (only checked on the test runner)", not os.environ.get("CI"), real.failed[:200])
+        else:
+            check("real tab: the first page loads and its title is shown", wait(lambda: "Page A" in real.status.cget("text")), real.status.cget("text"))
+            check("real tab: the address bar follows the page", wait(lambda: real.address_var.get().rstrip("/") == base), real.address_var.get())
+            real.address_var.set(base + "/b"); real.go_typed()
+            check("real tab: an address typed in the bar loads", wait(lambda: "Page B" in real.status.cget("text")), real.status.cget("text"))
+            check("real tab: Back turns on after a second page", wait(lambda: str(real.back_btn.cget("state")) == "normal"), real.back_btn.cget("state"))
+            real.go_back()
+            check("real tab: Back returns to the first page", wait(lambda: "Page A" in real.status.cget("text")), real.status.cget("text"))
+            check("real tab: the login folder exists", os.path.isdir(real.profile_dir()))
+            nb.select(other); wait(lambda: False, 1); nb.select(page); wait(lambda: False, 1)
+            check("real tab: switching tabs and back keeps the page", "Page A" in real.status.cget("text"))
+        check("real tab: no Tk callback raised", not e3, e3[:2])
+        real.destroy(); r3.destroy(); srv.shutdown()
+        if os.environ.get("CI"):
+            import subprocess
+            time.sleep(2)
+            subprocess.run(["taskkill", "/F", "/IM", "msedgewebview2.exe"], capture_output=True)
 print("ALL OK" if not fails else "FAILS %d" % fails)
 sys.exit(1 if fails else 0)
