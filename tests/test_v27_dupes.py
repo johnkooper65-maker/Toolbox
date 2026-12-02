@@ -27,10 +27,11 @@ except OSError:
 g = de.scan([T], min_size=1)
 sizes = sorted(x["size"] for x in g)
 paths = {Path(f["path"]).name for x in g for f in x["files"]}
+named = lambda x: {("x.txt" if Path(f["path"]).name == "hard.txt" else Path(f["path"]).name) for f in x["files"]}      # (a hard link is one file: whichever of the two names is found first is the one listed)
 check("groups found", len(g) == 3 or len(g) == 2, [Path(f["path"]).name for x in g for f in x["files"]])
-check("three identical texts grouped", any({"x.txt", "y.txt", "z.dat"} == {Path(f["path"]).name for f in x["files"]} for x in g), paths)
+check("three identical texts grouped", any({"x.txt", "y.txt", "z.dat"} == named(x) and len(x["files"]) == 3 for x in g), paths)
 check("identical big files grouped, the one that differs inside is not", any({"big", "big2"} == {Path(f["path"]).name for f in x["files"]} for x in g) and "big3" not in paths, paths)
-check("hard link and symlink are not extra copies", "hard.txt" not in paths and "sym" not in paths)
+check("hard link and symlink are not extra copies", ("hard.txt" in paths) != ("x.txt" in paths) and "sym" not in paths)
 check("hidden skipped by default", ".hid1" not in paths)
 g2 = de.scan([T], min_size=1, hidden=True)
 check("hidden included on request", any(".hid1" in {Path(f["path"]).name for f in x["files"]} for x in g2))

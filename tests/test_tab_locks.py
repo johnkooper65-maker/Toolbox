@@ -41,6 +41,7 @@ for name, entry in E.items():
     if entry.get("secret"): continue
     app.open_entry(entry); pump(.3); tool = app.tool
     declared = [t for t, _ in tool.TABS]
+    if name == "Capture Tool": declared = [t for t in declared if t != "trim"]      # (the trimmer is a tab only when Settings > Content merges it)
     registered = list(tool._tab_frames.keys()) if tool._tab_frames else []
     assert sorted(declared) == sorted(registered), (name, declared, registered)
     if declared: print(name, declared)

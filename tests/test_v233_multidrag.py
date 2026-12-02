@@ -16,6 +16,7 @@ messagebox.showinfo = lambda *a, **k: None
 save_config({"keys_prompt_done": True, "settings": {"intro": False}})
 root = tk.Tk(); root.geometry("1200x900+0+0")
 app = launcher.Launcher(root)
+from toolbox_app import system as _sc; _sc.set_setting("classic_view", True); app.classic_changed(); root.update()
 def pump(t=.25):
     end = time.time() + t
     while time.time() < end: root.update(); time.sleep(.02)

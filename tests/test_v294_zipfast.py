@@ -1,3 +1,6 @@
+import os as _o, sys as _s, shutil as _sh
+if not _sh.which("zip"):
+    print("SKIP needs the zip program to build a password-protected test zip (not on this machine)"); _s.exit(0)
 import os, sys, time, tempfile, shutil, zipfile, hashlib, threading
 os.environ["HOME"] = tempfile.mkdtemp(); sys.path.insert(0, "/home/claude/stage/toolbox")
 from toolbox_app import archive_engine as A

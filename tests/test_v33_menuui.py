@@ -62,7 +62,7 @@ if sb:
     check("the + button does not sit on the search bar", not hits(pb, tuple(sb[:4])), (pb, sb))
 check("the layout button reads Android view after the list view", True)
 app.set_layout("workspace", animate=False); pump(.4)
-check("the layout button offers Android view from the workspace", "Android view" in app._tb_layout.cget("text"), app._tb_layout.cget("text"))
+check("the layout button offers Android view from the workspace", "Android" in app._tb_layout.cget("text"), app._tb_layout.cget("text"))
 app.set_layout("grid", animate=False); pump(.4)
 
 # ============================================================ moving: empty cell

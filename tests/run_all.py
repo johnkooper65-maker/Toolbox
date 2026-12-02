@@ -4,6 +4,8 @@
   python tests/run_all.py --strict       exit 1 when a test fails that is not listed in tests/known_failures.txt
   python tests/run_all.py test_v31_sql   run just the tests whose name contains this
 A test passes when it exits with code 0 and prints no line starting with "FAIL ".
+A test that cannot run on this machine prints a line "SKIP <reason>" (and exits 0): it is counted as skipped, with the reason shown.
+tests/known_failures.txt: one test per line, with a category after the "#":  fix / skip / bug / retry  (see the file's header).
 """
 import json
 import os
@@ -83,11 +85,44 @@ def run_one(path):
     fails = [ln.strip() for ln in out.splitlines() if ln.startswith("FAIL ")]
     lines = out.strip().splitlines()
     tail = "\n".join(lines[-60:] if timed_out else lines[-12:])
+    skips = [ln[5:].strip() for ln in out.splitlines() if ln.startswith("SKIP ")]
     res = {"test": path.name, "rc": rc, "fails": fails, "seconds": round(time.time() - start, 1),
            "ok": rc == 0 and not fails, "tail": tail}
+    if skips:
+        res["skipped"] = skips
     if leftovers:
         res["left_running"] = leftovers
     return res
+
+
+RETRY = set()
+
+
+def run_checked(path):
+    """Runs a test; one that is marked 'retry' in known_failures.txt (it depends on timing) gets a second try before it counts as failed."""
+    res = run_one(path)
+    if not res["ok"] and path.name in RETRY:
+        again = run_one(path)
+        again["retried"] = True
+        again["first_try"] = (res["fails"] or [res["tail"]])[:3]
+        return again
+    return res
+
+
+def read_known(kf):
+    """known_failures.txt -> (set of names that may fail, set of names that are retried, {name: category text})."""
+    known, retry, why = set(), set(), {}
+    for ln in kf.read_text(encoding="utf-8").splitlines():
+        name, _, note = ln.partition("#")
+        name = name.strip()
+        if not name:
+            continue
+        why[name] = note.strip()
+        if note.strip().startswith("retry"):
+            retry.add(name)                                        # (a retried test is NOT allowed to fail twice)
+        else:
+            known.add(name)
+    return known, retry, why
 
 
 def main(argv):
@@ -98,16 +133,20 @@ def main(argv):
     strict = "--strict" in argv
     words = [a for a in argv if not a.startswith("--")]
     tests = sorted(p for p in HERE.glob("test*.py") if not words or any(w in p.name for w in words))
-    known = set()
+    known, why = set(), {}
     kf = HERE / "known_failures.txt"
     if kf.exists():
-        known = {ln.split("#")[0].strip() for ln in kf.read_text(encoding="utf-8").splitlines() if ln.split("#")[0].strip()}
+        known, retry, why = read_known(kf)
+        RETRY.update(retry)
     print(f"Running {len(tests)} tests with {WORKERS} workers ...", flush=True)
     results = []
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        for res in pool.map(run_one, tests):
+        for res in pool.map(run_checked, tests):
             results.append(res)
-            print(("ok    " if res["ok"] else "FAIL  ") + res["test"] + f"  ({res['seconds']}s)", flush=True)
+            tag = "ok    " if res["ok"] else "FAIL  "
+            if res["ok"] and res.get("skipped"):
+                tag = "skip  "
+            print(tag + res["test"] + f"  ({res['seconds']}s)" + ("  (passed on the second try)" if res.get("retried") and res["ok"] else ""), flush=True)
     bad = [r for r in results if not r["ok"]]
     new = [r for r in bad if r["test"] not in known]
     fixed = sorted(known - {r["test"] for r in bad})
@@ -119,6 +158,24 @@ def main(argv):
             lines += [f"**{r['test']}** (exit {r['rc']})", "```", *(r["fails"][:6] or [r["tail"]]), "```"]
     if bad and not new:
         lines += ["Every failure is one that is already listed in `known_failures.txt`.", ""]
+    skipped = [r for r in results if r["ok"] and r.get("skipped")]
+    if skipped:
+        lines += [f"### Skipped on this machine, with the reason ({len(skipped)})", ""]
+        for r in skipped:
+            lines += [f"- {r['test']}: " + "; ".join(r["skipped"][:2])]
+        lines += [""]
+    flaky = [r for r in results if r.get("retried") and r["ok"]]
+    if flaky:
+        lines += ["### Passed only on the second try (timing)", "", *[f"- {r['test']}" for r in flaky], ""]
+    listed = [r for r in bad if r["test"] in known]
+    if listed:
+        lines += [f"### Listed failures that still fail ({len(listed)}), by category", ""]
+        cats = {}
+        for r in listed:
+            cats.setdefault((why.get(r["test"]) or "unsorted").split(":")[0].strip() or "unsorted", []).append(r["test"])
+        for c, names in sorted(cats.items()):
+            lines += [f"- {c}: {len(names)}"]
+        lines += [""]
     left = [r for r in results if r.get("left_running")]
     if left:
         lines += ["### Tests that left a program running (it was closed by the run)", ""]

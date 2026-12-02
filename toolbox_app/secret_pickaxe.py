@@ -772,9 +772,10 @@ class PickaxeSecret:
             return
         if mode in ("breaking", "cells", "scene", "sign"):
             self._anchor()
-            for it in self.c.find_withtag("search"):         # a redraw of the menu may have shown the search box again
-                if self.c.itemcget(it, "state") != "hidden":
-                    self.c.itemconfigure(it, state="hidden")
+            for tag in ("search", "plus"):                   # a redraw of the menu may have shown the search box (or the "+" button) again
+                for it in self.c.find_withtag(tag):
+                    if self.c.itemcget(it, "state") != "hidden":
+                        self.c.itemconfigure(it, state="hidden")
         if mode == "falling":
             f = self.fall
             w, h = self._size()

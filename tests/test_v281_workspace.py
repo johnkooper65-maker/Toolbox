@@ -52,7 +52,7 @@ app.set_layout("workspace", animate=False); pump(.6)
 v = app.workspace_view
 check("workspace view exists and is on screen", v is not None and v.winfo_ismapped() and app.grid_widget is v and app.layout == "workspace")
 check("tabs switched on by workspace mode", app.tabs_separate() and app.custom.get("tabs_auto") is True)
-check("button offers grid next", "Grid" in app._layout_button.cget("text"))
+check("button offers grid next", "Grid" in app._layout_button.cget("text") or "Android" in app._layout_button.cget("text"))
 check("fav/search/reorder hidden in workspace", not app._search_button.winfo_ismapped() and not app._reorder_button.winfo_ismapped() and not app._bg_button.winfo_ismapped())
 check("desktop is ready", v._ready and v.desk_size()[0] > 300, v.desk_size())
 check("one workspace to begin with: General", [s.name for s in v.spaces] == ["General"] and v.current.name == "General")

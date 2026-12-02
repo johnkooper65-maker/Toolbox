@@ -146,12 +146,12 @@ code = ("import sys; sys.path.insert(0, '/home/claude/stage/toolbox')\n"
         "print(core.PORTABLE, core.DATA_DIR, core.CONFIG_PATH)\n"
         "core.save_config({'zz': 1}); print(core.load_config().get('zz'))\n")
 env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), TOOLBOX_PORTABLE_DIR=str(base), DISPLAY=":99")
-out = subprocess.run(["/usr/bin/python3.12", "-c", code], env=env, capture_output=True, text=True).stdout.split("\n")
+out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split("\n")
 pdata, pcfg = pt.portable_paths(base)
 check("core: portable place", out[0] == f"True {pdata} {pcfg}", out)
 check("core: saving goes next to the program", out[1] == "1" and json.loads(pcfg.read_text()).get("zz") == 1 and "zz" not in json.loads((home / ".toolbox_config.json").read_text()))
 pt.disable(base, home)
-out = subprocess.run(["/usr/bin/python3.12", "-c", code], env=env, capture_output=True, text=True).stdout.split("\n")
+out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True).stdout.split("\n")
 check("core: switch off -> user folder", out[0].startswith("False ") and str(home) in out[0], out)
 
 print("ALL OK" if not fails else "FAILS: %s" % fails)

@@ -75,7 +75,10 @@ class Scan:
     def find_dir(self, path):
         """The Dir at `path` (None when it is not part of this scan)."""
         node = self.root
-        rel = os.path.relpath(os.path.abspath(path), os.path.abspath(self.root.path))
+        try:
+            rel = os.path.relpath(os.path.abspath(path), os.path.abspath(self.root.path))
+        except ValueError:                 # Windows: the path is on another drive than the scan
+            return None
         if rel == ".":
             return node
         if rel.startswith(".."):

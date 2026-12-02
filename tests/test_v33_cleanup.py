@@ -84,5 +84,5 @@ except ce.Cancelled: pass
 # unknown ids ignored
 check(ce.clean(["nothing"], env=env)["removed"] == 0, "unknown id")
 check(ce.by_id("thumbs", env).patterns and ce.by_id("zz", env) is None, "by_id")
-check(ce.recycle_bin_size() is None and ce.empty_recycle_bin() is False, "recycle bin calls are Windows only")
+if sys.platform != "win32": check(ce.recycle_bin_size() is None and ce.empty_recycle_bin() is False, "recycle bin calls are Windows only")
 print("FAILED" if fails else "OK cleanup", len(fails)); sys.exit(1 if fails else 0)

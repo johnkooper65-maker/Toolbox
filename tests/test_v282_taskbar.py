@@ -29,7 +29,7 @@ check("desktop is taller than the grid body", app.body_area.winfo_height() > gri
 check("taskbar is slim", app.taskbar.winfo_height() <= 44)
 check("clock, buttons and title are in the taskbar", all(w.winfo_ismapped() for w in (app.tb_clock_box, app._tb_gear, app._tb_feedback, app._tb_tutorial, app._tb_layout, app._tb_version)))
 check("clock is compact", app.tb_clock_box.clock.cget("font") and app.tb_clock_box.hint.winfo_manager() == "")
-check("layout button names the next view", "Grid" in app._tb_layout.cget("text") or "List" in app._tb_layout.cget("text") or "Workspace" in app._tb_layout.cget("text"))
+check("layout button names the next view", "Grid" in app._tb_layout.cget("text") or "Android" in app._tb_layout.cget("text") or "List" in app._tb_layout.cget("text") or "Workspace" in app._tb_layout.cget("text"))
 w = app.open_by_id("Paint"); pump(.5)
 check("dock lists the window", any(i["text"] == "Paint" for i in v.dock.items))
 check("Open tool chip stays whole", any(i.get("keep") for i in v.dock.items))

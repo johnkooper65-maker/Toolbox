@@ -55,7 +55,7 @@ check("MZ is zlib", json.loads(zlib.decompress(blob))["party"]["_gold"] == 1234)
 js = f"""const LZ=require('/home/claude/t/lzref/node_modules/lz-string');
 const t=require('fs').readFileSync({json.dumps(str(mv))},'utf8');
 const o=JSON.parse(LZ.decompressFromBase64(t)); console.log(o.party._items["9"], o.actors._data["@a"][1]._name);"""
-out = subprocess.run(["/opt/node22/bin/node", "-e", js], capture_output=True, text=True)
+out = subprocess.run([__import__("shutil").which("node") or "/opt/node22/bin/node", "-e", js], capture_output=True, text=True)
 check("node reads our MV save", out.stdout.split() == ["12", "Eric"], out.stdout + out.stderr)
 
 # ---- helpers

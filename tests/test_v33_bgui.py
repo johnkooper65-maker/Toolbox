@@ -1,3 +1,6 @@
+import os as _o, sys as _s
+if not _o.path.exists("/tmp/models/u2netp.onnx"):
+    print("SKIP needs the background-removal models in /tmp/models (they are not on this machine)"); _s.exit(0)
 """33.0: the Background remover tool."""
 import os, sys, tempfile, time, shutil
 os.environ["HOME"] = tempfile.mkdtemp(); os.environ["USERPROFILE"] = os.environ["HOME"]

@@ -62,7 +62,7 @@ def lan_addresses():
 
 def safe_name(name):
     """A file name that is safe to create: no folders, no odd characters, never empty, not too long."""
-    name = os.path.basename(str(name or "").replace("\\", "/")).strip().strip(".")
+    name = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip().strip(".")        # (not os.path.basename: on Windows it would cut "a:b.txt" at the colon)
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
     name = name.strip()[:150]
     base = name.split(".")[0].upper()
@@ -121,6 +121,21 @@ next()};
 </script>"""
 
 
+class _Server(ThreadingHTTPServer):
+    """On Windows SO_REUSEADDR lets two programs listen on one port, so a chosen port that another program already uses would
+    still "start": the port is exclusive there (and a port in use raises, as it does everywhere else)."""
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def server_bind(self):
+        if os.name == "nt":
+            try:
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            except (AttributeError, OSError):
+                pass
+        super().server_bind()
+
+
 class FileServer:
     """Serves `folder` at http://<address>:<port>/<token>/ until stop() or until the time is up.
     can_download / can_upload may be changed at any time while it runs."""
@@ -144,7 +159,7 @@ class FileServer:
         if not os.path.isdir(self.root):
             raise OSError("That folder doesn't exist.")
         server = self
-        self.httpd = ThreadingHTTPServer((self.host, self.port_wanted), _make_handler(server))
+        self.httpd = _Server((self.host, self.port_wanted), _make_handler(server))
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
         self.thread = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2}, daemon=True)

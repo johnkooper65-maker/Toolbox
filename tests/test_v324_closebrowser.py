@@ -1,3 +1,6 @@
+import os as _o, sys as _s, shutil as _sh
+if not _o.path.exists("/bin/sleep"):
+    print("SKIP copies /bin/sleep to make a fake browser program"); _s.exit(0)
 import os, shutil, subprocess, sys, tempfile, time
 os.environ["HOME"] = tempfile.mkdtemp(); os.environ["TOOLBOX_NO_KEYS_WINDOW"] = "1"
 sys.path.insert(0, "/home/claude/stage/toolbox")

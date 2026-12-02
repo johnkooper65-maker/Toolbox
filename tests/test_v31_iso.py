@@ -1,3 +1,6 @@
+import os as _o, sys as _s, shutil as _sh
+if not _sh.which("genisoimage"):
+    print("SKIP needs the genisoimage program to build test disc images (not on this machine)"); _s.exit(0)
 import os, sys, tempfile, subprocess, hashlib, shutil, io
 os.environ["HOME"] = tempfile.mkdtemp(); sys.path.insert(0, "/home/claude/stage/toolbox")
 from toolbox_app import archive_engine as ae, iso_engine as ie

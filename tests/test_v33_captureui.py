@@ -167,7 +167,7 @@ class FakeBackend:
     def loopback_of(self, d): return ae.Device(2, "Speakers [Loopback]", 2, 48000, loopback=True)
     def default_input(self): return ae.Device(3, "Mic", 1, 44100)
     def open_capture(self, dev, cb, frames): h = H(cb, dev); FakeBackend.opened.append(h); return h
-check("on Linux the sound boxes are off and explained", str(video.chk_system.cget("state")) == "disabled" and "Windows" in video.sound_note.cget("text"))
+if sys.platform != "win32": check("on Linux the sound boxes are off and explained", str(video.chk_system.cget("state")) == "disabled" and "Windows" in video.sound_note.cget("text"))
 video.start_recording(); check("recording without an area explains what to do", log[-1][0] == "info" and "Select area" in log[-1][1][1])
 tool.pick_region = lambda cb, hint: cb((20, 20, 220, 140), False, (1.0, 1.0))
 video.select_area(); check("the area is remembered", wait(lambda: video.region == (20, 20, 220, 140), 3) and "220" in video.area_label.cget("text"), video.area_label.cget("text"))

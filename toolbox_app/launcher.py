@@ -1515,11 +1515,12 @@ class Launcher:
     def update_layout_button(self):
         nxt = self.next_layout()
         text = {"grid": "\u25A6  Android view", "list": "\u2630  List view", "workspace": "\U0001F5D4  Workspace"}[nxt]
+        short = {"grid": "\u25A6  Android"}.get(nxt, text)          # (the slim bar of the workspace mode has little room)
         for name in ("_layout_button", "_tb_layout"):
             btn = getattr(self, name, None)
             if btn is not None:
                 try:
-                    btn.config(text=text)
+                    btn.config(text=short if name == "_tb_layout" else text)
                 except tk.TclError:                  # that menu / bar has been rebuilt since
                     setattr(self, name, None)
 

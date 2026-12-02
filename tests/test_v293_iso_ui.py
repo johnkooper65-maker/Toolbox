@@ -1,3 +1,6 @@
+import os as _o, sys as _s, shutil as _sh
+if not _sh.which("genisoimage"):
+    print("SKIP needs the genisoimage program to build a test disc image (not on this machine)"); _s.exit(0)
 import os,sys,tempfile,time,zipfile,threading,shutil
 os.environ["HOME"]=tempfile.mkdtemp()
 sys.path.insert(0,"/home/claude/stage/toolbox")

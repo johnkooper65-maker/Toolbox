@@ -1,67 +1,67 @@
-# Tests that fail on the Windows machine of the test run for reasons that are in the test, not in Toolbox (they were written on Linux:
-# a program that is not there, /tmp paths, a Linux-only check...). --strict only complains about tests that are NOT in this list.
-# When a test is fixed it shows up under "Listed as failing but passing now" in the run summary: delete its line here.
-# (the tray icon's thread no longer keeps the program alive since 32.4: killswitch, v231_menu, v231_rgb, v26_mp3link, wheel now end normally. v23_delete, v291_archive, v291_viewer, v31_pickaxe still time out waiting on a dialog/worker on the runner. v324_closebrowser uses /bin/sleep, v32_ext2 gets a reset on an oversized POST: both test-side on Windows.)
-test_installer_update.py
-test_sftp_engine.py
-test_upscale.py
-test_upscale_ui.py
-test_v134ui.py
-test_v13b.py
-test_v15ui.py
-test_v175_menu.py
-test_v192.py
-test_v200_macros.py
-test_v205_backup.py
-test_v205_ui.py
-test_v21_core.py
-test_v231_pictures.py
-test_v232_drag.py
-test_v233_fx_menu.py
-test_v23_delete.py
-test_v24_malware_engine.py
-test_v24_malware_ui.py
-test_v24_search.py
-test_v251_admin.py
-test_v25_display_ui.py
-test_v25_emuart.py
-test_v25_filesearch_engine.py
-test_v25_silly_engine.py
-test_v25_silly_ui.py
-test_v25_webcam_ui.py
-test_v27_dupes.py
-test_v27_portable.py
-test_v281_ascii.py
-test_v281_games.py
-test_v281_traypin.py
-test_v281_windowstate.py
-test_v28_dpi.py
-test_v28_keybox.py
-test_v28_quarantine.py
-test_v28_resize.py
-test_v28_sorter.py
-test_v291_archive.py
-test_v291_editor.py
-test_v291_viewer.py
-test_v291_word.py
-test_v292_archive.py
-test_v292_iso_ui.py
-test_v293_iso_ui.py
-test_v293_wordkeys.py
-test_v294_rar.py
-test_v294_zipfast.py
-test_v295_server.py
-test_v295_silly.py
-test_v29_bookreader.py
-test_v30_silly.py
-test_v30_voice_ui.py
-test_v31_contactsheet.py
-test_v31_installer.py
-test_v31_iso.py
-test_v31_ocr.py
-test_v31_voicegrid.py
-test_v321_soundguard.py
-test_v233_multidrag.py
-test_v281_paintdrag.py
-test_v31_pickaxe.py
-test_v324_closebrowser.py
+# Tests that fail on the Windows machine of the test run. Each line: test name, then  # category: reason
+#   fix     - a test that was written for Linux and has been changed; if it still fails the next run it is a real problem
+#   skip    - cannot run on the test machine (a program or file is missing); better as a SKIP line inside the test
+#   bug     - a real Toolbox bug that is known and not fixed yet
+#   retry   - depends on timing: the run tries it a second time and only a second failure counts (these may NOT fail twice)
+#   unsorted- fails on Windows and the cause has not been sorted into one of the above yet
+# A test that prints a line starting with 'SKIP ' and exits 0 is shown under 'Skipped on this machine' with its reason instead.
+# --strict only complains about tests that are NOT listed. When a listed test passes the run says so: delete its line here.
+# Real Toolbox bugs found by this run so far (all fixed in 33.0): disk-usage path on another drive, file server port reuse, file-name colon handling.
+
+test_v231_menu.py  # retry: the 'no jumps while sliding' check measures timing on a busy machine
+test_installer_update.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_sftp_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_upscale.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_upscale_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v134ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v13b.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v15ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v175_menu.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v192.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v200_macros.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v205_backup.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v205_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v21_core.py  # fix: node path made portable, see next run
+test_v231_pictures.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v232_drag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v233_fx_menu.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v23_delete.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
+test_v24_malware_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v24_malware_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v24_search.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v251_admin.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_display_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_emuart.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_filesearch_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_silly_engine.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_silly_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v25_webcam_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v27_dupes.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v27_portable.py  # fix: python path made portable, see next run
+test_v281_ascii.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v281_games.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v281_traypin.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v281_windowstate.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v28_dpi.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v28_keybox.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v28_quarantine.py  # skip: writes an .exe into a folder that the Windows security scan blocks (PermissionError)
+test_v28_resize.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v28_sorter.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v291_archive.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
+test_v291_editor.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v291_viewer.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)
+test_v291_word.py  # skip: needs Word or LibreOffice, neither is on the test machine
+test_v292_archive.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v293_wordkeys.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v295_server.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v295_silly.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v29_bookreader.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v30_silly.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v30_voice_ui.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v31_installer.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v31_ocr.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v31_voicegrid.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v321_soundguard.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v233_multidrag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v281_paintdrag.py  # unsorted: written on Linux, the exact reason on Windows has not been sorted yet
+test_v31_pickaxe.py  # unsorted: runs into the 4-minute limit on Windows (not yet looked at)

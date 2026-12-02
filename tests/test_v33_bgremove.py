@@ -1,3 +1,6 @@
+import os as _o, sys as _s
+if not _o.path.exists("/tmp/models/u2netp.onnx"):
+    print("SKIP needs the background-removal models in /tmp/models (they are not on this machine)"); _s.exit(0)
 import os, sys, tempfile, threading
 os.environ["HOME"] = tempfile.mkdtemp()
 sys.path.insert(0, os.environ.get("TOOLBOX_SRC", "/home/claude/stage/toolbox"))

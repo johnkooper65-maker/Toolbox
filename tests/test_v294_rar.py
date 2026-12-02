@@ -1,3 +1,6 @@
+import os as _o, sys as _s, shutil as _sh
+if not _o.path.isdir("/tmp/rr/rarfile-4.5/test/files"):
+    print("SKIP needs the rarfile test files under /tmp/rr (Linux-side fixtures)"); _s.exit(0)
 import os, sys, tempfile, shutil, glob, hashlib
 os.environ["HOME"] = tempfile.mkdtemp(); sys.path.insert(0, "/home/claude/stage/toolbox")
 os.environ["PATH"] = "/tmp/shim:" + os.environ["PATH"]

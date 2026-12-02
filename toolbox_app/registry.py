@@ -418,6 +418,13 @@ TAB_ENTRIES = {
         "history": {"name": "Task run history", "short": "Run history", "icon": "calendar", "colors": ("#6ee7b7", "#047857"),
                     "desc": "When each scheduled task ran and how it went, with the failed runs marked"},
     },
+    "Automation Hub": {
+        "rules": {"name": "Automation rules", "short": "Automation rules", "icon": "bolt", "colors": ("#fcd34d", "#b45309"),
+                  "desc": "Make and test the rules that start by themselves: a time, a new file, a USB stick, a program, a hotkey, "
+                          "a Discord message, a Steam game or a finished job, then the steps to do"},
+        "activity": {"name": "Automation activity", "short": "Automation activity", "icon": "bolt", "colors": ("#fbbf24", "#78350f"),
+                     "desc": "Every time a rule ran, what it did and what went wrong"},
+    },
     "RPG Maker save editor": {
         "launcher": {"name": "Game launcher", "short": "Game launcher", "icon": "gamepad", "colors": ("#86efac", "#15803d"),
                      "desc": "Your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) as cover tiles: launch "
