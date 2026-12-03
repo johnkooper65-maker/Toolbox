@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 32.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 33.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
@@ -13,7 +13,7 @@
 - **Find anything fast.** Press `Ctrl+K` for the command palette: it jumps to any tool, tab, setting, recent file or running job.
 - **Everything in one place.** Favorites, your own order, a search bar and a background picture, GIF or video of your choice.
 - **Long jobs run in the background.** The Jobs window follows conversions, transfers and indexing, and jobs can be scheduled for later.
-- **Tools that work together.** Workflows chain the converter, compressor, upscaler and more, and can start from a watched folder or the scheduler.
+- **Tools that work together.** Workflows chain the converter, compressor, upscaler and more, and can start from a watched folder or the scheduler, and the Automation Hub starts them (or a sound, a macro, a notification) when a USB stick is plugged in, a program starts, a hotkey is pressed and more.
 - **Quick access from the tray.** Some tools stay one click away even while the window is closed.
 - **Your language.** English, Nederlands, Deutsch, Français, Italiano, Svenska, Dansk, Русский, 中文, 日本語, العربية, picked from your Windows language the first time.
 - **Stays up to date.** Installed copies offer new versions from this page's releases.
@@ -32,17 +32,13 @@
 
 ![The converter handles pictures, audio, video and documents](docs/screenshots/converter.png)
 
-**Slideshow creator, with a video contact sheet tab**
-
-![Slideshow creator, with a video contact sheet tab](docs/screenshots/slideshow.png)
-
 **Soundboard and voice changer**
 
 ![Soundboard and voice changer](docs/screenshots/soundboard.png)
 
-**Workflows chain tools together, started by folder watchers or the scheduler**
+**Automation Hub: rules that start by themselves, with the Workflow editor as a tab**
 
-![Workflows chain tools together, started by folder watchers or the scheduler](docs/screenshots/workflow.png)
+![Automation Hub: rules that start by themselves, with the Workflow editor as a tab](docs/screenshots/workflow.png)
 
 ## The tools
 
@@ -54,9 +50,8 @@
 | **Converter** | Convert documents (PDF, Word, text), pictures, spreadsheets, audio and video into other formats |
 | **AI Upscaler** | Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, single pictures or whole folders |
 | **MP3 Player** | Add music folders or files and browse them with cover art, build your own albums, and play with shuffle, repeat, skip and rewind |
-| **Soundboard** | A grid of sounds you play with one click, like myinstants. Add them from a YouTube or SoundCloud link or an mp3, favorite and search them, and play them into any output - or into your microphone through a virtual cable |
-| **Slideshow creator** | Turn a folder or selection of images into an MP4 slideshow, with optional music |
-| **GIF creator** | Record part of your screen as a GIF: drag a box around the area, choose how long to record and a start delay, then trim, speed up or shrink it and save it straight to your desktop |
+| **Mic tools** | Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, played into any output or into your microphone through a virtual cable |
+| **Capture Tool** | Screenshots and screen recordings in one place. Capture an area (or scroll a whole page) and draw arrows, boxes, blur and text on it, or copy the text out of it. Record the screen as an MP4 with the computer's sound and your microphone, pause it, trim it, or record a GIF. Save as PNG, MP4 or GIF, or make it small enough for a Discord upload |
 | **Video trimmer** | Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the sound, or turn the piece into a GIF |
 | **Audio splitter** | Pick one sound output and have everything it plays come out of a second output too, so two speakers or headphones play at the same time |
 | **Webcam Filters** | Your webcam with 30 fun effects (like the old QuickCam software), brightness / contrast / colour sliders and a save-picture button. The camera stays off until you turn it on |
@@ -66,6 +61,7 @@
 | Tool | What it does |
 | --- | --- |
 | **Paint** | Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files |
+| **Image tools** | Everything for pictures in one place: cut the subject out of a picture (background remover), see and strip what is written inside your pictures (EXIF), put several pictures on one canvas (collage), or crop, resize, convert and compress a whole folder at once, turn pictures into an MP4 slideshow, or make a contact sheet of a video |
 | **File editors** | Open a PDF, a Word file or a text file and change it: PDFs get notes, drawings, pictures and signatures, forms and page tools; Word files a Word-like editor; text files the Toolbox text editor. Because fuck Adobe |
 | **Book reader** | Read EPUB books like a real book: an open book on a desk with two pages, a page that turns when you click or scroll, paper, sepia and night looks, contents, bookmarks and search. It remembers where you stopped in every book |
 | **ASCII Art** | Turn any picture into ASCII art: choose the width and the characters, add colour, then copy it or save it as text, a web page or a picture |
@@ -74,7 +70,7 @@
 
 | Tool | What it does |
 | --- | --- |
-| **Workflow** | Build your own chains of steps by dragging blocks onto a canvas and connecting them: pick files or watch a folder, filter, scan, rename, convert, sort, zip, move, notify... Test with a dry run, then publish it so it runs by itself |
+| **Automation** | Rules that start by themselves: when a time comes, a new file appears, a USB stick is plugged in, a program starts or closes, you press a hotkey, a Discord message arrives, a Steam game starts or a tool finishes a job - then move or convert files, play a sound, show a notification or run a macro, workflow or scheduled task. Dry run first, activity log after |
 | **Event Scheduler** | See every scheduled task on this PC in one plain list, make a new one (run a program every day, every week, when you sign in...), switch one off, run one now or delete it |
 | **Reminders** | Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can open the link in your browser. Reminders you haven't read have a red dot |
 | **Auto Clicker** | Click the mouse automatically at an interval you set, or record a series of clicks and replay it, started and stopped with a hotkey |
@@ -85,8 +81,7 @@
 | Tool | What it does |
 | --- | --- |
 | **File servers** | Connect to a server over SFTP and move files between it and your computer, like FileZilla - browse both sides, upload and download files and whole folders - or share a folder with your phone and other computers on your network with a temporary file server |
-| **Network Tools** | See every active TCP/UDP connection and which program owns it, and find the devices on your local network with their IP address, MAC address and name |
-| **Speed Test** | Measure your internet speed (ping, download and upload) with the speedtest.net servers, and keep a history of your earlier results |
+| **Network Tools** | See every active TCP/UDP connection and which program owns it, find the devices on your local network with their IP address, MAC address and name, and measure your internet speed (ping, download and upload) with a history of your earlier results |
 | **URL Shortener** | Make a short link from a long one, and choose how long it keeps working (an hour, a week, a number of clicks or forever) |
 | **Temp Mail** | Get a throwaway e-mail address with a live inbox - handy for sign-ups and verification codes |
 | **Discord scraper** | Download a user's profile picture and/or banner from their ID |
@@ -110,7 +105,7 @@
 | **Decryptor** | Turn text into - and back out of - Caesar, ROT13, Vigenère, Base64, hex, binary, Morse, Unicode escapes and many more ciphers and encodings, or let Toolbox work out what a mystery text is |
 | **Display Manager** | Change a screen's resolution and refresh rate, and keep favourites so you can jump between the settings you use for different games with one click |
 | **Registry Explorer** | Browse the Windows registry with quick access to the places you use most, change values with undo for every change, and switch common settings (like Bing in Start search) on and off in one click |
-| **Explorer Tools** | Find out which program is keeping a file from being deleted (and close it), search for files by name, type, size, date and what is written inside them, lock files and folders with a password, and find files that exist more than once, and sort your Downloads folder into Images, Videos, Documents and Archives once the files have been scanned |
+| **Explorer Tools** | Find out which program is keeping a file from being deleted (and close it), search for files by name, type, size, date and what is written inside them, lock files and folders with a password, and find files that exist more than once, sort your Downloads folder into Images, Videos, Documents and Archives once the files have been scanned, see which folders and files take the most space on a drive, and clear the temporary files and old update downloads Windows leaves behind |
 | **Barcode & QR** | Read QR codes and barcodes from a picture or live from your camera (which stays off until you turn it on), with Wi-Fi codes and web links understood. Also makes QR codes and barcodes you can save as pictures |
 
 ### More
