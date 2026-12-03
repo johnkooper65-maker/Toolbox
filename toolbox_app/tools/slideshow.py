@@ -281,18 +281,25 @@ class SlideshowTool(BaseTool):
     TITLE = "Slideshow creator"
     TABS = [("slideshow", "Slideshow"), ("contactsheet", "Video contact sheet")]
 
-    def __init__(self, parent, on_back):
+    def __init__(self, parent, on_back, embedded=False):
+        """embedded=True: only the slideshow itself, as one tab of the Image tools (which has the contact sheet as its own tab)."""
         super().__init__(parent, on_back)
         self.busy = False
         self.files = []
         self.out_path = None
-        self.nb = ttk.Notebook(self.body)
-        self.nb.pack(fill="both", expand=True, padx=4, pady=(4, 0))
-        b = self.show_tab = tk.Frame(self.nb)
-        self.nb.add(b, text="  Slideshow  ")
-        self.sheet_tab = ContactSheetTab(self.nb)
-        self.nb.add(self.sheet_tab, text="  Video contact sheet  ")
-        self.register_tabs(self.nb, [("slideshow", self.show_tab), ("contactsheet", self.sheet_tab)])
+        self.owner = None                 # the tool this one is a tab of (the MP3 Player brings the person back to that one)
+        if embedded:
+            self.nb = self.sheet_tab = None
+            b = self.show_tab = tk.Frame(self.body)
+            b.pack(fill="both", expand=True)
+        else:
+            self.nb = ttk.Notebook(self.body)
+            self.nb.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+            b = self.show_tab = tk.Frame(self.nb)
+            self.nb.add(b, text="  Slideshow  ")
+            self.sheet_tab = ContactSheetTab(self.nb)
+            self.nb.add(self.sheet_tab, text="  Video contact sheet  ")
+            self.register_tabs(self.nb, [("slideshow", self.show_tab), ("contactsheet", self.sheet_tab)])
 
         tk.Label(b, text="Images (they play from top to bottom):", anchor="w").pack(
             fill="x", padx=10, pady=(10, 2))
@@ -490,7 +497,7 @@ class SlideshowTool(BaseTool):
 
     def pick_from_player(self):
         """Open the MP3 Player, click a song, and come back here with it as the audio track."""
-        if core.pick_mp3(self, self.audio_var.set, "the slideshow's audio"):
+        if core.pick_mp3(self.owner or self, self.audio_var.set, "the slideshow's audio"):
             return True
         self.pick_audio()
         return False

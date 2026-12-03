@@ -53,7 +53,6 @@ from toolbox_app.tools.capture import CaptureTool
 from toolbox_app.tools.pdfeditor import PdfEditorTool
 from toolbox_app.tools.bookreader import BookReaderTool
 from toolbox_app.tools.sftp import SftpTool
-from toolbox_app.tools.slideshow import SlideshowTool
 from toolbox_app.tools.soundboard import SoundboardTool
 from toolbox_app.tools.steam import SteamWishlistTool
 from toolbox_app.tools.tempmail import TempMailTool
@@ -73,10 +72,6 @@ TOOLS = [
     {"name": "Steam VS Keys", "short": "Steam VS Keys", "id": "Steam Wishlist Prices", "cls": SteamWishlistTool,
      "desc": "Compare your Steam wishlist prices with the lowest key prices",
      "icon": "tag", "colors": ("#56ccf2", "#2f6fdb")},
-    {"name": "Slideshow creator", "short": "Slideshow creator", "id": "Slideshow Maker",
-     "cls": SlideshowTool,
-     "desc": "Turn a folder or selection of images into an MP4 slideshow, with optional music",
-     "icon": "slides", "colors": ("#43e97b", "#0f9b8e")},
     {"name": "Discord scraper", "short": "Discord scraper", "id": "Discord Profile Images", "cls": DiscordTool,
      "desc": "Download a user's profile picture and/or banner from their ID",
      "icon": "person", "colors": ("#9aa7ff", "#5b4bd6")},
@@ -104,10 +99,10 @@ TOOLS = [
      "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1")},
     {"name": "Image tools", "short": "Image tools", "cls": ImageToolsTool,
      "keywords": "image picture photo background remover cutout transparent exif metadata gps collage grid batch resize "
-                 "convert crop ratio compress webp jpeg png shrink bulk montage",
+                 "convert crop ratio compress webp jpeg png shrink bulk montage slideshow video mp4 slides contact sheet",
      "desc": "Everything for pictures in one place: cut the subject out of a picture (background remover), see and strip "
              "what is written inside your pictures (EXIF), put several pictures on one canvas (collage), or crop, resize, "
-             "convert and compress a whole folder at once",
+             "convert and compress a whole folder at once, turn pictures into an MP4 slideshow, or make a contact sheet of a video",
      "icon": "imgbatch", "colors": ("#fb923c", "#9a3412")},
     {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": SftpTool,
      "keywords": "sftp ftp server share",
@@ -259,7 +254,8 @@ TOOLS = [
 # Fields are the same as in TOOLS; the tool's own id and the tab id make up the entry's id ("<tool id>::<tab id>"),
 # which is also what the kill switch uses to switch off one tab.
 # tools that became a tab of another tool: old id -> (the tool's id, the tab), so a desktop shortcut or tray entry still works
-MOVED_TOOLS = {"Video Contact Sheet": ("Slideshow Maker", "contactsheet"), "Speed Test": ("Network Tools", "speedtest"),
+MOVED_TOOLS = {"Video Contact Sheet": ("Image tools", "contactsheet"), "Slideshow Maker": ("Image tools", "slideshow"),
+               "Speed Test": ("Network Tools", "speedtest"),
                "Background remover": ("Image tools", "bgremove"), "EXIF tool": ("Image tools", "exif"),
                "Collage maker": ("Image tools", "collage"), "Batch image tools": ("Image tools", "batch"),
                "Workflow": ("Automation Hub", "workflow")}
@@ -291,8 +287,6 @@ TAB_ENTRIES = {
         "batch": {"name": "Batch image tools", "short": "Batch image tools", "icon": "imgbatch", "colors": ("#fb923c", "#9a3412"),
                   "desc": "Do the same thing to a whole folder of pictures: crop to a ratio, resize, convert between PNG, JPEG, "
                           "WebP, BMP and TIFF, and make the files lighter, even down to a size you set"},
-    },
-    "Slideshow Maker": {
         "slideshow": {"name": "Slideshow creator", "short": "Slideshow creator", "icon": "slides", "colors": ("#fb7185", "#9f1239"),
                       "desc": "Turn a folder or selection of images into an MP4 slideshow, with optional music"},
         "contactsheet": {"name": "Video Contact Sheet", "short": "Contact Sheet", "icon": "slides", "colors": ("#fbbf24", "#b45309"),
@@ -527,7 +521,7 @@ TOOL_SETTINGS = {
     "File Converter": ("converter",),
     "Temp Mail": ("tempmail", "tempmail_state"),
     "AI Upscaler": ("upscaler", "compress"),
-    "Image tools": ("bgremover", "exiftool", "imgbatch", "collage"),
+    "Image tools": ("bgremover", "exiftool", "imgbatch", "collage", "contactsheet"),
     "SFTP": ("sftp", "sftp_server"),
     "PDF Editor": ("pdfeditor",),
     "Book reader": ("bookreader",),
@@ -544,7 +538,6 @@ TOOL_SETTINGS = {
     "ASCII Art Generator": ("asciiart",),
     "URL Shortener": ("urlshortener",),
     "Decryptor": ("decryptor",),
-    "Slideshow Maker": ("contactsheet",),
     "Display Manager": ("displaymanager",),
     "Registry Explorer": ("regexplorer",),
     "Network Tools": ("nettools", "speedtest"),

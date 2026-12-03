@@ -348,11 +348,11 @@ cfg = json.loads(Path(home, ".toolbox_config.json").read_text())
 for eid in list(app.custom["favorites"]): app.toggle_favorite(app.entry_by_id(eid))
 app.custom["recent"] = []
 check("no favourites, nothing opened: tray has no extra lines", app.tray_items() == ("", []))
-for name in ("Paint", "File editors", "File Converter", "Slideshow creator") :
+for name in ("Paint", "File editors", "File Converter", "Image tools") :
     if name in by_name: app.open_entry(by_name[name]); pump(.3); app.tool.go_back() if hasattr(app.tool, "go_back") else None; pump(.2)
 head, items = app.tray_items()
 check("nothing favourite: the last 3 opened tools", head == "Recently opened" and len(items) == 3, (head, items))
-check("most recent first", items[0][1] == "Slideshow creator" or items[0][1] == by_name["Slideshow creator"].get("id"), items)
+check("most recent first", items[0][1] == "Image tools" or items[0][1] == by_name["Image tools"].get("id"), items)
 app.toggle_favorite(by_name["Paint"]); app.toggle_favorite(by_name["File editors"])
 head, items = app.tray_items()
 check("with favourites: they are listed", head == "Favorites" and {i[1] for i in items} == {"Paint", "PDF Editor"}, (head, items))

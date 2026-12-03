@@ -7,7 +7,7 @@ from toolbox_app import launcher, theme, about, settings
 from toolbox_app.core import load_config
 from toolbox_app.registry import TOOLS
 messagebox.showinfo = lambda *a, **k: None
-assert [t["name"] for t in TOOLS if "lideshow" in t["name"]] == ["Slideshow creator"], [t["name"] for t in TOOLS]
+assert [t["name"] for t in TOOLS if "lideshow" in t["name"]] == [], [t["name"] for t in TOOLS]   # (33.2: a tab of Image tools now)
 root = tk.Tk(); root.geometry("820x700+0+0")
 app = launcher.Launcher(root)
 def pump(t=.3):

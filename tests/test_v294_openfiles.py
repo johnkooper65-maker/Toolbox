@@ -26,7 +26,7 @@ t = app._opened_tool
 check("converter opened once with all 25", ok and len(t.files) == 25, len(getattr(t, "files", [])))
 app.go_back() if hasattr(app, "go_back") else None; pump(.3)
 ok = app.open_files_in_tool("Slideshow Maker", pics[:12]); pump(.6)
-check("slideshow has all 12", ok and len(app._opened_tool.files) == 12)
+check("slideshow has all 12", ok and len(app._opened_tool.slideshow.files) == 12)
 ok = app.open_files_in_tool("AI Upscaler", pics[:7]); pump(.6)
 check("upscaler has 7", ok and len(app._opened_tool.items) == 7, len(app._opened_tool.items))
 ok = app.open_files_in_tool("AI Upscaler#compress", pics[:9]); pump(.6)

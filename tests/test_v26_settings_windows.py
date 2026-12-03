@@ -48,7 +48,7 @@ sw.toggle_lock_assoc(); check("lock button sets the association", lockset == [Tr
 opened = []
 from toolbox_app.tools import paint
 for name, eid in (("Paint", "Paint"), ("PDF Editor", "PDF Editor"), ("Converter", "File Converter"), ("Upscaler", "AI Upscaler"),
-                  ("Slideshow", "Slideshow Maker"), ("Malware", "Malware Checker")):
+                  ("Slideshow", "Image tools"), ("Malware", "Malware Checker")):
     check(f"tool id {eid} exists", app.entry_by_id(eid) is not None)
 p = os.path.join(home, "a.txt"); open(p, "w").write("x")
 tool_cls = app.entry_by_id("Malware Checker")["cls"]

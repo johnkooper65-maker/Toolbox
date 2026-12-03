@@ -90,9 +90,9 @@ def until(f, t=40):
 T = tempfile.mkdtemp(); asked = {}
 C.ask_open = staticmethod(lambda **k: LONG); C.ask_save = staticmethod(lambda **k: (asked.update(k), os.path.join(T, "sheet.png"))[1])
 from toolbox_app.tools.slideshow import SlideshowTool
-check("no longer a tool of its own", not any(e["name"] == "Video Contact Sheet" for e in registry.TOOLS) and registry.MOVED_TOOLS["Video Contact Sheet"] == ("Slideshow Maker", "contactsheet"))
-check("it is a tab of the Slideshow creator", ("contactsheet", "Video contact sheet") in SlideshowTool.TABS and "contactsheet" in registry.TAB_ENTRIES["Slideshow Maker"])
-check("its settings are cleared with the Slideshow creator's", registry.TOOL_SETTINGS["Slideshow Maker"] == ("contactsheet",))
+check("no longer a tool of its own", not any(e["name"] == "Video Contact Sheet" for e in registry.TOOLS) and registry.MOVED_TOOLS["Video Contact Sheet"] == ("Image tools", "contactsheet"))
+check("it is a tab of the Image tools", ("contactsheet", "Video contact sheet") in __import__("toolbox_app.tools.imagetools", fromlist=["x"]).ImageToolsTool.TABS and "contactsheet" in registry.TAB_ENTRIES["Image tools"])
+check("its settings are cleared with the Image tools'", "contactsheet" in registry.TOOL_SETTINGS["Image tools"])
 t = C(root); t.pack(fill="both", expand=True); pump(.3)
 check("make is off until a video is open", str(t.make_btn.cget("state")) == "disabled")
 t.choose(); until(lambda: t.path is not None); check("video loaded and described", t.path == LONG and "2:05" in t.info_label.cget("text") and "640x360" in t.info_label.cget("text") and str(t.make_btn.cget("state")) == "normal", t.info_label.cget("text"))

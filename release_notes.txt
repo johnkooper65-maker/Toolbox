@@ -1,3 +1,5 @@
-V33.1: Deadlock mods that the official Deadlock Mod Manager installed now show their names
+V33.2: folders open inside the menu, the menu only scrolls when it has to, the Slideshow creator is a tab of Image tools
 CHANGED
-- Mod manager, Deadlock: mods that were already installed through the official Deadlock Mod Manager are now listed with their real names (read from that manager's own files) instead of "pak01_dir.vpk (already installed)". A mod made of several files is one entry. Entries that were added earlier without a name get their name on the next look. Mods the official manager does not know stay listed by file name, and a name you gave a mod yourself is kept.
+- Folders on the main menu no longer open as a separate window. A folder opens inside the menu itself, growing out of its tile, and a click anywhere else (or Escape, or the Close button) shrinks it back into the tile. Only one folder is open at a time.
+- The main menu only gets a scroll bar when the apps do not fit on the screen. Before, the spare row kept for dropping a tile could make it scroll even when everything was in view.
+- The Slideshow creator is now a tab of Image tools ("Slideshow"), together with the Video contact sheet that was inside it ("Video contact sheet"). The Slideshow creator tile is gone; "Open with Slideshow creator" in the right-click menu, desktop shortcuts and tray entries for it open that tab. Its settings carry over.

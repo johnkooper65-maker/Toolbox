@@ -1607,7 +1607,9 @@ class ToolGrid(tk.Frame):
                 cols = max(1, (avail_w - 16) // cell_w)
                 cells, rows = self._android_cells(cols)
                 x0 = left_room + (avail_w - cols * cell_w) // 2
-                need = (rows + 1) * cell_h + 12 + top_room + bottom_room       # one spare row to drop things into
+                need = rows * cell_h + 12 + top_room + bottom_room
+                if need > height or need + cell_h <= height:
+                    need += cell_h        # one spare row to drop things into (only when it is not what makes the menu scroll)
                 self._geom = (x0, 6 + top_room, cell_w, cell_h, cols, rows)
             else:
                 cols = max(1, min(max(n, 1), (avail_w - 16) // cell_w))

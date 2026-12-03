@@ -1784,7 +1784,10 @@ class Launcher:
     def close_panels(self):
         for win in list(self._panels):
             try:
-                win.close()
+                if isinstance(win, menupanels.FolderWindow):
+                    win.close(animate=False)
+                else:
+                    win.close()
             except tk.TclError:
                 pass
         self._panels = []
@@ -1882,13 +1885,63 @@ class Launcher:
 
     # -- folders
     def open_folder(self, fid, origin=None):
-        for win in self._panels:
+        for win in list(self._panels):
             if isinstance(win, menupanels.FolderWindow) and win.fid == fid:
-                win.lift()
-                return
-        if ml.folder_by_id(self.custom, fid) is None:
+                try:
+                    win.lift()
+                    return
+                except tk.TclError:
+                    self._panels.remove(win)
+        if ml.folder_by_id(self.custom, fid) is None or self.grid_widget is None:
             return
+        self._panel_watch()
+        for win in list(self._panels):                     # one folder open at a time: the others shrink back
+            if isinstance(win, menupanels.FolderWindow):
+                win.close()
         self._panels.append(menupanels.FolderWindow(self, fid, origin=origin))
+
+    def _panel_watch(self):
+        """An opened folder is part of the menu: a click anywhere else, or Escape, shrinks it back into its tile."""
+        if getattr(self, "_panel_watching", False):
+            return
+        self._panel_watching = True
+        self.root.bind_all("<ButtonPress-1>", self._panel_click, add="+")
+        self.root.bind_all("<Escape>", self._panel_escape, add="+")
+
+    def folder_panels(self):
+        out = []
+        for win in list(self._panels):
+            try:
+                if isinstance(win, menupanels.FolderWindow) and win.winfo_exists() and not win.closing:
+                    out.append(win)
+            except tk.TclError:
+                pass
+        return out
+
+    def _panel_click(self, event):
+        wins = self.folder_panels()
+        if not wins:
+            return
+        w = event.widget
+        try:
+            if not isinstance(w, tk.Misc) or w.winfo_toplevel() is not self.root:
+                return                                     # a menu, a dialog or another window: not a click on the menu
+        except tk.TclError:
+            return
+        for win in wins:
+            if not win.fresh and not win.contains(w):
+                win.close()
+
+    def _panel_escape(self, event=None):
+        wins = self.folder_panels()
+        if not wins:
+            return
+        try:
+            if event is not None and isinstance(event.widget, tk.Misc) and event.widget.winfo_toplevel() is not self.root:
+                return
+        except tk.TclError:
+            return
+        wins[-1].close()
 
     def toggle_folder(self, fid):
         """List view: a folder row opens / closes its tools."""
@@ -1957,14 +2010,14 @@ class Launcher:
     def close_folder_windows(self, fid=None):
         for win in list(self._panels):
             if isinstance(win, menupanels.FolderWindow) and (fid is None or win.fid == fid):
-                win.close()
+                win.close(animate=False)
 
     def take_out_of_folder(self, key):
         ml.remove_from_folder(self.custom, key)
         self._save_custom()
         for win in list(self._panels):
             if isinstance(win, menupanels.FolderWindow) and ml.folder_by_id(self.custom, win.fid) is None:
-                win.close()
+                win.close(animate=False)
         self.refresh_grid(animate=True)
 
     # -- widgets

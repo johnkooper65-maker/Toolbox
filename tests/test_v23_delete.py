@@ -206,8 +206,9 @@ check("Soundboard: nothing hovered or selected -> nothing happens", killed == ["
 holder.destroy()
 
 # ======================================================================= Slideshow list, macros list, SFTP saved servers, GIF frame
-app.open_entry(entry("Slideshow creator")); pump(.5)
-t = app.tool
+app.open_entry(entry("Image tools")); pump(.5)
+app.tool.select_tab("slideshow"); pump(.1)
+t = app.tool.slideshow
 t.files[:] = ["/a/one.png", "/a/two.png", "/a/three.png"]; t.refresh(); pump(.1)
 t.listbox.selection_clear(0, "end"); t.listbox.selection_set(1)
 press_delete(t.listbox); pump(.1)

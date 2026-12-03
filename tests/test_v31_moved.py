@@ -17,9 +17,9 @@ def pump(s=.3):
     e = time.time() + s
     while time.time() < e: root.update(); time.sleep(.02)
 pump(.8)
-check("the old id opens the Slideshow creator on the contact sheet tab", app.open_by_id("Video Contact Sheet") is True and app._opened_tool.TITLE == "Slideshow creator" and app._opened_tool.selected_tab_id() == "contactsheet")
+check("the old id opens the Image tools on the contact sheet tab", app.open_by_id("Video Contact Sheet") is True and app._opened_tool.TITLE == "Image tools" and app._opened_tool.selected_tab_id() == "contactsheet")
 app.show_menu(); pump(.3)
-check("opening the Slideshow creator itself starts on the Slideshow tab", app.open_by_id("Slideshow Maker") and app._opened_tool.selected_tab_id() == "slideshow", app._opened_tool.selected_tab_id())
+check("opening the old Slideshow creator id starts on the Slideshow tab of the Image tools", app.open_by_id("Slideshow Maker") and app._opened_tool.TITLE == "Image tools" and app._opened_tool.selected_tab_id() == "slideshow", app._opened_tool.selected_tab_id())
 app.show_menu(); pump(.3)
 names = [e["name"] for e in registry.expand_tab_entries(registry.TOOLS)]
 check("as separate tiles the two tabs are listed, the old tool isn't", "Video Contact Sheet" in names and "Slideshow creator" in names)

@@ -18,7 +18,7 @@ def make(eid):
     t = by[eid]["cls"](root, lambda: None); t.pack(fill="both", expand=True); pump(.5); return t
 t = make("File Converter"); t.open_file(png); check("converter has the file", any(str(p) == png for p in t.files)); t.destroy()
 t = make("AI Upscaler"); t.open_file(png); check("upscaler has the picture", any(str(i["path"]) == png for i in t.items)); t.destroy()
-t = make("Slideshow Maker"); t.open_file(png); check("slideshow has the picture", png in t.files); t.destroy()
+t = make("Image tools"); t.open_file_in_tab(png, "slideshow"); check("slideshow has the picture", png in t.slideshow.files and t.selected_tab_id() == "slideshow"); t.destroy()
 t = make("Malware Checker"); t.open_file(png); check("malware checker has the file", any(str(i["path"]) == png for i in t.items)); t.destroy()
 t = make("Paint"); t.open_file(png); pump(.5); check("paint opened it", getattr(t.doc, "width", 0) == 40 if hasattr(t, "doc") else True); t.destroy()
 import fitz

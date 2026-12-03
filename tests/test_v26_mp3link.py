@@ -94,9 +94,10 @@ d5 = rm.make("NoSound", "", date(2020, 1, 1), None); rm.add(d5); FakePlayer.log.
 check("a reminder without a sound stays silent", not FakePlayer.log)
 check("a missing file stays silent", rm.ALARM.start("x", os.path.join(home, "gone.mp3")) is False)
 # ---- slideshow + soundboard use the same picker
-app.open_by_id("Slideshow Maker"); pump(.6); ssh = app.tool
+app.open_by_id("Slideshow Maker"); pump(.6); own = app.tool; ssh = own.slideshow
+check("the slideshow is a tab of the Image tools", own.TITLE == "Image tools" and ssh.owner is own)
 ssh.pick_from_player(); pump(.6); app.tool.play_from_view(songs[0]); pump(.6)
-check("slideshow gets the audio track", app.tool is ssh and ssh.audio_var.get() == songs[0])
+check("slideshow gets the audio track", app.tool is own and ssh.audio_var.get() == songs[0])
 app.open_by_id("Soundboard"); pump(1.0); sbd = app.tool
 added = []; sbd.start_adding = lambda jobs: added.append(jobs)
 sbd.pick_from_player(); pump(.6); app.tool.play_from_view(songs[1]); pump(.6)

@@ -172,14 +172,110 @@ class GridWindow(tk.Toplevel):
 
 
 # ---------------------------------------------------------------- a folder
-class FolderWindow(GridWindow):
-    def __init__(self, host, fid, origin=None):
-        self.fid = fid
-        self.name_var = tk.StringVar(value=(ml.folder_by_id(host.custom, fid) or {}).get("name", ""))
-        super().__init__(host, name_or(host, fid), self.entries, self.context, self.reorder, self._header, origin=origin,
-                         empty_text="This folder is empty.")
-        self.after(30, self.redraw)
+class FolderWindow(tk.Frame):
+    """An opened folder. It is a panel inside the menu (not a window of its own): it grows out of the folder's tile, shows
+    the folder's tools with the same tile grid as the menu, and shrinks back into the tile when the person clicks anywhere
+    else (or presses Escape, or the Close button)."""
 
+    CLOSE_STEPS = 6
+
+    def __init__(self, host, fid, origin=None):
+        area = host.grid_widget.master                       # the part of the window the menu sits in
+        super().__init__(area, bd=0, highlightthickness=1)
+        self.area = area
+        self.host = host
+        self.fid = fid
+        self._title = name_or(host, fid)
+        self.name_var = tk.StringVar(value=(ml.folder_by_id(host.custom, fid) or {}).get("name", ""))
+        self._anim = None
+        self.closing = False
+        self.fresh = True                                    # made by the click that is still being handled
+        self.empty_text = "This folder is empty."
+        self.proxy = PanelHost(host, self.entries, self._open, self.context, self.reorder)
+        self.head = tk.Frame(self)
+        self.head.pack(fill="x", padx=14, pady=(12, 4))
+        self._header(self.head)
+        self.hint = tk.Label(self, text=self.empty_text, anchor="w", justify="left", wraplength=360)
+        self.grid_view = ToolGrid(self, self.proxy)
+        self.grid_view.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+        host.apply_theme(self)
+        pal = host.pal
+        self.configure(highlightbackground=pal.get("border", "#555555"), highlightcolor=pal.get("border", "#555555"))
+        n = len(self.entries())
+        cols = max(2, min(4, n or 2))
+        rows = max(1, -(-max(n, 1) // cols))
+        cell_w = int((TILE_W + 2 * TILE_PAD) * dpi.SCALE * getattr(host, "menu_scale", 1.0))
+        cell_h = int((TILE_H + 2 * TILE_PAD) * dpi.SCALE * getattr(host, "menu_scale", 1.0))
+        self._size = (max(dpi.px(360), cols * cell_w + 60), min(max(dpi.px(260), rows * cell_h + 110), dpi.px(620)))
+        self._origin = self._to_area(origin)
+        self._place_and_open()
+        self.after(30, self.redraw)
+        self.after_idle(self._settled)
+
+    def _settled(self):
+        self.fresh = False
+
+    def title(self, text=None):
+        if text is not None:
+            self._title = text
+        return self._title
+
+    # -- where it goes: inside the menu area, in the middle, never outside it
+    def _to_area(self, rect):
+        if rect is None:
+            return None
+        try:
+            self.area.update_idletasks()
+            ox, oy, ow, oh = rect
+            return (ox - self.area.winfo_rootx(), oy - self.area.winfo_rooty(), max(1, ow), max(1, oh))
+        except tk.TclError:
+            return None
+
+    def _target(self):
+        self.area.update_idletasks()
+        aw, ah = max(self.area.winfo_width(), 200), max(self.area.winfo_height(), 200)
+        w, h = min(self._size[0], aw - 16), min(self._size[1], ah - 16)
+        return (max(0, (aw - w) // 2), max(0, (ah - h) // 3), w, h)
+
+    def _put(self, x, y, w, h):
+        try:
+            self.place(x=int(x), y=int(y), width=max(1, int(w)), height=max(1, int(h)))
+        except tk.TclError:
+            pass
+
+    def _place_and_open(self):
+        self._final = self._target()
+        self.lift()
+        if self._origin is None:
+            self._put(*self._final)
+            return
+        self._put(*self._origin)
+        self._step = 0
+        self._anim = self.after(8, self._tick, +1)
+
+    def _tick(self, way):
+        self._anim = None
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        steps = OPEN_STEPS if way > 0 else self.CLOSE_STEPS
+        self._step += 1
+        t = min(1.0, self._step / steps)
+        e = 1 - (1 - t) ** 3
+        if way < 0:
+            e = 1 - e
+        ox, oy, ow, oh = self._origin
+        x, y, w, h = self._final
+        cur = [round(a + (b - a) * e) for a, b in ((ox, x), (oy, y), (ow, w), (oh, h))]
+        self._put(*cur)
+        if t < 1.0:
+            self._anim = self.after(max(8, OPEN_MS // OPEN_STEPS), self._tick, way)
+        elif way < 0:
+            self._destroy()
+
+    # -- the tools in it
     def entries(self):
         f = ml.folder_by_id(self.host.custom, self.fid)
         if f is None:
@@ -217,6 +313,90 @@ class FolderWindow(GridWindow):
 
     def context(self, entry, x, y):
         self.host.context_menu(entry, x, y, folder=self.fid)
+
+    def redraw(self):
+        try:
+            self.grid_view.redraw()
+            if len(self.proxy.menu_entries()) == 0:
+                self.hint.pack(fill="x", padx=16, pady=(0, 6), before=self.grid_view)
+            else:
+                self.hint.pack_forget()
+        except tk.TclError:
+            pass
+
+    def contains(self, widget):
+        """Is this widget part of the panel?"""
+        w = widget
+        while w is not None:
+            if w is self:
+                return True
+            w = getattr(w, "master", None)
+        return False
+
+    def _open(self, entry):
+        self.close(animate=False)
+        self.host.open_entry(entry)
+
+    def _forget(self):
+        panels = getattr(self.host, "_panels", None)
+        if panels is not None and self in panels:
+            panels.remove(self)
+
+    def close(self, animate=True):
+        """Shrink back into the folder's tile (animate=False: just go)."""
+        if self.closing:
+            if not animate:
+                self._destroy()
+            return
+        self.closing = True
+        try:
+            if self.name_var.get() != self._title:
+                self.commit_name()
+        except tk.TclError:
+            pass
+        self._forget()
+        try:
+            alive = self.winfo_exists()
+        except tk.TclError:
+            alive = False
+        if not alive:
+            return
+        origin = self._origin
+        if animate and origin is not None:
+            try:
+                tile = self.host.grid_widget.tile_origin(ml.FOLDER + self.fid) if self.host.grid_widget is not None else None
+                origin = self._to_area(tile) or origin
+            except (AttributeError, tk.TclError):
+                pass
+            self._origin = origin
+        if not animate or origin is None:
+            self._destroy()
+            return
+        self._cancel_anim()
+        try:
+            cur = (self.winfo_x(), self.winfo_y(), self.winfo_width(), self.winfo_height())
+        except tk.TclError:
+            self._destroy()
+            return
+        self._final = cur
+        self._step = 0
+        self._tick(-1)
+
+    def _cancel_anim(self):
+        try:
+            if self._anim is not None:
+                self.after_cancel(self._anim)
+        except tk.TclError:
+            pass
+        self._anim = None
+
+    def _destroy(self):
+        self._cancel_anim()
+        self._forget()
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
 
 
 def name_or(host, fid):
