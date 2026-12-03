@@ -909,6 +909,125 @@ def _keep_old_version(mgr, mod_id):
 
 
 # ================================================================== Deadlock
+
+# ---- the names of mods that Deadlock Mod Manager (the official one) put in the addons folder. It keeps them in its own files
+# (a .dmm.json next to the .vpk files, and a state file in its app-data folder). Their layout is not documented well, so they are
+# read loosely: any object that lists .vpk files and has a name is taken, and a name kept apart under the same id is joined to it.
+_NAME_KEYS = ("name", "title", "modname", "mod_name", "displayname", "display_name", "remotename", "_sname")
+_ID_KEYS = ("remoteid", "remote_id", "modid", "mod_id", "submissionid", "id", "gamebananaid", "providerid", "provider_id")
+_SKIP_LIST_KEYS = ("original", "disabled", "parked", "backup")
+_GENERIC_KEYS = ("mods", "localmods", "local_mods", "profiles", "state", "data", "files", "entries", "manifest", "items", "installed", "library")
+
+
+def _vpk_base(text):
+    """'dir\\pak03_dir.vpk(.disabled)' -> 'pak03_dir.vpk'; anything else -> None."""
+    if not isinstance(text, str):
+        return None
+    m = PAK_RE.match(text.replace("\\", "/").rsplit("/", 1)[-1].strip())
+    return f"pak{m.group(1)}_dir.vpk" if m else None
+
+
+def _clean_mod_name(value):
+    if not isinstance(value, str):
+        return ""
+    v = re.sub(r"\s+", " ", value).strip()
+    if not v or len(v) > 200 or v.lower().endswith((".vpk", ".disabled", ".zip", ".7z", ".rar")):
+        return ""
+    return v
+
+
+def read_manager_names(documents):
+    """From parsed JSON documents (in order of trust) -> {pakNN_dir.vpk: (mod name, group number)}. Files that one mod owns share the
+    group number. A file named by two documents keeps the first name. Never raises."""
+    entries, id_names = [], {}
+
+    def walk(node, parent_key, depth):
+        if depth > 14:
+            return
+        if isinstance(node, dict):
+            low = {str(k).lower(): v for k, v in node.items()}
+            name = next((c for c in (_clean_mod_name(low.get(k)) for k in _NAME_KEYS) if c), "")
+            ids = {str(low[k]) for k in _ID_KEYS if isinstance(low.get(k), (str, int)) and not isinstance(low.get(k), bool) and str(low[k])}
+            if isinstance(parent_key, str) and parent_key and parent_key.lower() not in _GENERIC_KEYS:
+                ids.add(parent_key)
+            files = []
+            for k, v in node.items():
+                if any(w in str(k).lower() for w in _SKIP_LIST_KEYS):
+                    continue
+                if isinstance(v, list):
+                    files += [b for b in (_vpk_base(x) for x in v) if b]
+                elif isinstance(v, dict) and v and all(_vpk_base(x) for x in v):      # {"pak01_dir.vpk": {...}}
+                    files += [_vpk_base(x) for x in v]
+            if name:
+                for i in ids:
+                    id_names.setdefault(i, name)
+            if files:
+                entries.append({"files": files, "name": name, "ids": ids})
+            for k, v in node.items():
+                if isinstance(v, str) and len(v) > 2 and v[0] in "{[" and v[-1] in "}]":      # (a stored value that is JSON text itself)
+                    try:
+                        v = json.loads(v)
+                    except ValueError:
+                        continue
+                if isinstance(v, (dict, list)):
+                    walk(v, k if isinstance(k, str) else None, depth + 1)
+        elif isinstance(node, list):
+            for v in node:
+                if isinstance(v, (dict, list)):
+                    walk(v, None, depth + 1)
+
+    found = []
+    for doc in documents:
+        try:
+            walk(doc, None, 0)
+        except RecursionError:
+            continue
+        found.append(list(entries))
+        entries.clear()
+    out, gid = {}, 0
+    for doc_entries in found:                                  # (a name kept in one document can belong to a file list in another)
+        for e in doc_entries:
+            name = e["name"] or next((id_names[i] for i in sorted(e["ids"]) if i in id_names), "")
+            if not name:
+                continue
+            gid += 1
+            for f in e["files"]:
+                out.setdefault(f, (name, gid))
+    return out
+
+
+def _json_documents(paths, limit=12, max_bytes=24 << 20):
+    docs = []
+    for p in paths:
+        if len(docs) >= limit:
+            break
+        try:
+            if p.is_file() and p.stat().st_size <= max_bytes:
+                docs.append(json.loads(p.read_text(encoding="utf-8-sig", errors="replace")))
+        except (OSError, ValueError):
+            continue
+    return docs
+
+
+def manager_data_dirs():
+    """Folders where Deadlock Mod Manager keeps its own data (Windows app data, or the Linux user folders)."""
+    roots = []
+    for var in ("APPDATA", "LOCALAPPDATA"):
+        if os.environ.get(var):
+            roots.append(Path(os.environ[var]))
+    home = Path(os.path.expanduser("~"))
+    roots += [home / ".local" / "share", home / ".config"]
+    out = []
+    for r in roots:
+        try:
+            for d in r.iterdir():
+                n = d.name.lower().replace("_", "-")
+                if d.is_dir() and ("deadlock" in n and "mod" in n and "manager" in n or "stormix" in n):
+                    out.append(d)
+        except OSError:
+            continue
+    return out
+
 GAMEINFO_LINE = "Game\t\t\t\tcitadel/addons"
 _ADDONS_RE = re.compile(r"^\s*Game\s+citadel/addons\s*$", re.I | re.M)
 _CORE_RE = re.compile(r"^([ \t]*)Game[ \t]+citadel[ \t]*\r?$", re.I | re.M)
@@ -1021,9 +1140,33 @@ class Deadlock:
         owned = {str(f).replace("\\", "/") for m in self.store.mods for f in m.get("files", [])}
         return self.addons, owned
 
+    def official_names(self):
+        """{pakNN_dir.vpk: (mod name, group)} for mods that the official Deadlock Mod Manager installed: read from its .dmm.json files
+        in the addons folder first, then from its own data folder. {} when nothing could be read."""
+        try:
+            paths = []
+            try:
+                for f in sorted(os.listdir(self.addons)):                 # (only the main folder: other profile folders hold other files)
+                    if f.lower().endswith(".json") and "dmm" in f.lower() and "conflict" not in f.lower():
+                        paths.append(self.addons / f)
+            except OSError:
+                pass
+            data = []
+            for d in manager_data_dirs():
+                try:
+                    data += sorted(d.glob("*.json")) + sorted(d.glob("*/*.json"))
+                except OSError:
+                    continue
+            names = read_manager_names(_json_documents(paths) + _json_documents(data))      # (one reading: a name may sit in another file)
+            return names
+        except Exception as e:                                           # (a name is a nicety: never let it stop the list)
+            mm_log(f"official manager names: {e}")
+            return {}
+
     def adopt_existing(self):
         """Mods already in the addons folder that this manager did not put there (copied by hand, or by another tool) are added to
-        the list, so they can be switched off and removed here. Returns how many were added."""
+        the list, so they can be switched off and removed here. Mods that Deadlock Mod Manager installed come with its names.
+        Returns how many were added."""
         if not self.valid() or not self.addons.is_dir():
             return 0
         from toolbox_app import modmgr_extras
@@ -1045,16 +1188,33 @@ class Deadlock:
             if base in known:
                 continue
             found[base] = found.get(base, False) or not m.group(2)
-        for base, on in found.items():
+        labels = self.official_names() if (found or any(m.get("source") == "found" for m in self.store.mods)) else {}
+        renamed = False
+        for m in self.store.mods:                                          # (added earlier without a name: give it one now)
+            if m.get("source") == "found" and str(m.get("name", "")).endswith("(already installed)"):
+                lab = [labels[f] for f in m.get("files", []) if f in labels]
+                if lab and len(lab) == len(m.get("files", [])) and len({g for _, g in lab}) == 1:
+                    m["name"] = lab[0][0]
+                    renamed = True
+        groups, order = {}, []
+        for base in found:
+            key = labels[base][1] if base in labels else ("file", base)
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append(base)
+        for key in order:
+            files = groups[key]
             try:
-                when = int((self.addons / base).stat().st_mtime) if (self.addons / base).exists() else int(time.time())
+                when = max(int((self.addons / f).stat().st_mtime) if (self.addons / f).exists() else int(time.time()) for f in files)
             except OSError:
                 when = int(time.time())
-            self.store.mods.append({"id": f"found-{base}", "name": f"{base} (already installed)", "version": "", "url": "", "files": [base],
-                                    "enabled": on, "source": "found", "installed": when})
-        if found:
+            name = labels[files[0]][0] if files[0] in labels else f"{files[0]} (already installed)"
+            self.store.mods.append({"id": f"found-{files[0]}", "name": name, "version": "", "url": "", "files": files,
+                                    "enabled": any(found[f] for f in files), "source": "found", "installed": when})
+        if found or renamed:
             self.store.save()
-        return len(found)
+        return len(order)
 
     def installed(self):
         out = []
