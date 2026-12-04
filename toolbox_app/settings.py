@@ -2255,6 +2255,12 @@ class SettingsWindow:
             "On by default. A tool that is running behind the menu without being set to stay open for good closes by itself "
             "after 30 minutes with no task going on in it (a download, conversion, music, ... keeps it open). If it has work that "
             "isn't saved, Toolbox asks first.", self.app.idle_close_enabled(), lambda on: self.app.set_idle_close(on))
+        startup = _card(body, "Loading tools")
+        self.lazy_switch = _switch_row(
+            startup, "Load tools only when they are opened",
+            "Off by default: every tool is loaded while Toolbox starts, so opening a big tool is instant. Switch this on for a "
+            "faster start; then each tool is loaded the first time you open it, which can take a few seconds for big ones. "
+            "Takes effect the next time Toolbox starts.", self.app.lazy_loading_enabled(), lambda on: self.app.set_lazy_loading(on))
         mods = _card(body, "Mod manager")
         self.mod_link_switches = {}
         for scheme, title, hint in (

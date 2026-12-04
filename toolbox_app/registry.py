@@ -269,6 +269,22 @@ TOOLS = [
 TOOLS = [LazyEntry(_e) for _e in TOOLS]
 
 
+def load_all():
+    """The 'old way': every tool's code is loaded right now, so nothing has to wait when a tool is opened. Used at start-up
+    unless Settings > Tools > "Load tools only when they are opened" is on. A tool that fails to load is skipped here (it
+    shows its error when somebody opens it). Returns how many tools were loaded."""
+    count = 0
+    for entry in TOOLS:
+        value = dict.get(entry, "cls")
+        if isinstance(value, LazyClass) and not value.loaded():
+            try:
+                value.resolve()
+                count += 1
+            except Exception:                                   # noqa: BLE001
+                pass
+    return count
+
+
 # ---- "Show tabs as separate tools" (Settings > Content) ---------------------------------------------------
 # For every tool that has tabs: how each tab looks in the menu when the tabs are shown as tools of their own.
 # Fields are the same as in TOOLS; the tool's own id and the tab id make up the entry's id ("<tool id>::<tab id>"),

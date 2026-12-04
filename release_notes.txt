@@ -22,7 +22,7 @@ ADDED
 CHANGED
 - The updater can go straight to the newest version: next to the small update file there is a button, "Download the full newest version instead", that downloads the whole app of the latest version, so a PC that is several versions behind does not need to go one version at a time.
 - The installer is two files: a small setup program and the app payload. The update file for a version holds only the files that changed since the last one.
-- Tools are loaded when you open them instead of all at once at the start.
+- Settings > Tools > Loading tools: "Load tools only when they are opened" (off by default). Off: every tool is loaded while Toolbox starts, so a big tool opens at once. On: Toolbox starts faster and each tool is loaded the first time it is opened.
 - Folders on the main menu: a colour for each folder (right-click it), dropping a tool outside an open folder takes it out, and a folder with more than four tools shows a 3 x 3 preview.
 - Widgets on the main menu (the clock, for example) can be made larger or smaller (right-click > Size).
 - The Mod manager has two more tabs (Stardew Valley, Palworld) and the Conflicts button next to Profiles on every game.

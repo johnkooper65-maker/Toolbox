@@ -2809,6 +2809,14 @@ class Launcher:
         return ok
 
     @staticmethod
+    def lazy_loading_enabled():
+        return bool(system.get_setting("lazy_loading", False))
+
+    @staticmethod
+    def set_lazy_loading(on):
+        system.set_setting("lazy_loading", bool(on))
+
+    @staticmethod
     def mod_watch_enabled():
         return bool(system.get_setting("mod_update_watch", True))
 
@@ -3800,6 +3808,9 @@ def main():
     if not system.become_only_instance(wake=not autostart, open_id=open_id, tool_file=tool_file):
         return                              # Toolbox is already running (it has been brought to the front)
     safemode.init(sys.argv)                 # --safe-mode, "Restart in Safe Mode", or after failed starts
+    if not system.get_setting("lazy_loading", False):
+        from toolbox_app import registry
+        registry.load_all()                 # the normal way: all tools are loaded now, so opening one never waits
     system.refresh_autostart()
     firstrun.migrate()                      # someone who used an older version doesn't get the first-run window
     system.refresh_icon_cache_once(VERSION)           # stale icons in the taskbar / shortcuts after an update
