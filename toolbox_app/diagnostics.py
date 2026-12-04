@@ -146,6 +146,12 @@ def collect(launcher=None, config=None):
         out.append(f"RVC engine: {'installed' if Path(marker).is_file() else 'not installed'}")
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from toolbox_app import spotify
+        if os.name == "nt":
+            out.append(spotify.debug_text())
+    except Exception:  # noqa: BLE001
+        pass
     if launcher is not None:
         try:
             auto = sorted((launcher.custom.get("autolaunch") or {}))

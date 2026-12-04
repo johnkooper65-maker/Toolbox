@@ -1397,10 +1397,10 @@ class WorkspaceView(tk.Frame):
 
     def random_wallpaper(self, space):
         from toolbox_app import pictures
-        folder = pictures.pictures_folder()
+        folder = self.launcher.random_folder() if hasattr(self.launcher, "random_folder") else pictures.pictures_folder()
         path = pictures.pick_random(folder) if folder else None
         if path is None:
-            messagebox.showinfo("Wallpaper", "I couldn't find any pictures in your Pictures folder.", parent=self.root)
+            messagebox.showinfo("Wallpaper", "I couldn't find any pictures in the folder Surprise me picks from.", parent=self.root)
             return
         self._try_wallpaper(space, path)
 
@@ -1414,7 +1414,7 @@ class WorkspaceView(tk.Frame):
         from toolbox_app.menu import themed_menu
         sub = themed_menu(parent_menu, self.launcher.pal)
         sub.add_command(label="Choose picture…", command=lambda: self.choose_wallpaper(space))
-        sub.add_command(label="\U0001F3B2 Surprise me - a random picture from my Pictures", command=lambda: self.random_wallpaper(space))
+        sub.add_command(label="\U0001F3B2 Surprise me - a random picture", command=lambda: self.random_wallpaper(space))
         sub.add_command(label="Use this wallpaper in every workspace", command=lambda: self.share_wallpaper(space),
                         state="normal" if space.bg and len(self.spaces) > 1 else "disabled")
         sub.add_command(label="Remove wallpaper", command=lambda: self.remove_wallpaper(space),

@@ -1,41 +1,14 @@
-V34.0: Transcriber (speech to subtitles), Mod manager links and conflicts, Stardew Valley and Palworld mods, Image tools watermark / caption / PDF tabs, lyrics in the MP3 Player, translated OCR, EmuTool BIOS check and save states, themes with snow, updater that goes straight to the newest version
+V34.1: Fidget spinner customizing, copy the browser extension's path, Surprise me with a folder of your choice and GIFs / videos, more things the useless button reacts to, webcam check at start, Spotify in the Now playing widget seen better, steady snow
 ADDED
-- New: Transcriber, a tab of Mic tools. Turns the speech in an audio or video file (or a link) into subtitles on your PC: no account, nothing is sent anywhere. The first use downloads the speech engine and the model you pick (tiny, base, small or medium; bigger is slower and better). Pick the spoken language or let it detect it, or translate the speech into English. Edit the text in the window, then save .srt, .vtt or plain text, copy it, or burn the subtitles into a copy of the video.
-- Video trimmer: a Subtitles row. Load an .srt and the trimmed clip either has the subtitles burned in or gets a matching .srt next to it, cut and shifted to the clip. A subtitle file with the same name next to the video is found by itself.
-- Mod manager, links: the Install button on Thunderstore and the green Mod Manager Download button on Nexus Mods can open the Toolbox. A Thunderstore mod goes into the right game and profile (with what it needs, at the version of the link); a Nexus mod goes into the Stardew Valley or Palworld tab. The Toolbox always asks before installing. Both are switches under Settings > Tools > Mod manager, and turning one off gives the links back to the program that had them before. Nexus downloads need your Nexus personal API key (Settings > Your data).
-- Mod manager, Stardew Valley tab: mods go in the game's Mods folder (each folder can be switched off and on), the game starts through SMAPI, mods you already have are found, and mods that name a GitHub page get update checks.
-- Mod manager, Palworld tab: .pak mods go to the ~mods folder and script mods to the UE4SS Mods folder; switch them off and on, remove them, find the ones you put there yourself.
-- Mod manager, Conflicts window (every game): lists the mods that change the same thing and which one wins. For Deadlock one press makes the other mod win.
-- Mod manager, notes (the "Notes..." button in a mod's window): your own note, tags, 1 to 5 stars and your own pictures for the mod. The search box also finds mods by their notes and tags. A Changelog button shows the mod's version history where the site has one.
-- Mod manager: when the Toolbox starts it looks at the mods of the games you used (at most every 12 hours) and a notification names the ones that have a newer version. Switch under Settings > Tools > Mod manager.
-- Mod manager: when a game does not start, or closes within two minutes, the window reads the game's log and says what it found (a missing dependency, a mod built for another version, a crash, ...) with a button that switches the suspect mods off.
-- Mod manager: Copy link next to Copy code. The link opens the modpack on another PC that has the Toolbox.
-- Image tools: three new tabs. Watermark (text or a logo on many pictures at once), Caption (a text bar or meme text on a picture) and PDF (pictures to one PDF, and the pages of a PDF to pictures).
-- MP3 Player: a Lyrics panel (synced lyrics highlight the sung line and a click on a line jumps there; lyrics come from a .lrc or .txt next to the song or from the internet, which can be switched off), an equalizer with presets, and a More menu for the extras.
-- OCR: Translate. The text read from a picture can be translated into another language from the same tab, and a small window can show the translation next to the place on the screen the text was read from.
-- EmuTool: a BIOS check (which consoles are missing their BIOS or keys, and where the Toolbox looked), save states (back up and restore with a safety copy of the one that gets replaced) and cover pictures from IGDB when no other cover is found (needs the optional IGDB key).
-- Main menu: themes can be saved to and loaded from a file, the colour mode can follow the time of day (dark at night, light by day), and snow can fall.
-- Reminders and the Automation Hub: a "Start when Toolbox starts" switch inside each tool.
-- Silly: the Useless button reacts to milestones and mashing (it can go on strike), Random GIF has more kinds, there are more facts from six live sources, and more achievements.
-- Settings: "Close background tools that have nothing to do" (on by default). A tool that runs behind the menu without being set to stay open for good closes by itself after 30 minutes with no task going on in it. If it has unsaved work, Toolbox asks first.
-- Copy diagnostics (Settings): puts a short report on the clipboard for a bug report, without passwords, keys or your name in it.
-- Mod manager, Minecraft tab: a Start game button. The Toolbox starts Minecraft itself with the profile loaded (Fabric, Quilt, Forge and NeoForge), like CurseForge does, and does not add anything to the official launcher. Worlds, settings and logs all stay in the profile's own folder. The game, its Java and the loader are downloaded the first time.
-- Mod manager, Minecraft tab: Play settings. Sign in with Microsoft in your browser (it needs a Microsoft app id that Mojang has approved; the help text in the window says how to get one), a player name for playing offline, memory for the game and extra Java options for each profile.
-- Mod manager, Minecraft tab: a Loader version button and a loader version list in New profile. A profile can use an older or a newer Forge, NeoForge, Fabric or Quilt version at any time, and the tab says when a newer one is out.
-- Mod manager: Ctrl-click and Shift-click pick several mods in the Installed list (Ctrl+A picks all). Switch off / on, Remove and Update then work on all picked mods at once.
-- Random GIF: fields for a Giphy key and a Klipy key, with a Save keys button.
-- Main menu, the Now playing widget: it detects Spotify (Windows). While Spotify plays it shows Spotify's song with previous, play / pause and next; the MP3 buttons come back when Spotify pauses or closes. The widget shows the album picture too (also for MP3 files that have a cover).
+- Fidget spinner: a Customize button. Put your own picture on the middle of the spinner or let only the picture (a round disc) spin, and pick the colour of the spinner.
+- Browser extension: "Copy path" buttons (one for each browser and two general ones, Firefox and Chrome / Edge). They copy the place where the extension is saved, to paste into the browser's file window when you load it as a temporary add-on.
+- Main menu, Background button: "Change the folder Surprise me picks from" and "Go back to my Pictures folder".
+- Useless button: it now reacts to hovering for a while, a mouse that comes too close, the mouse wheel, middle click, Shift / Ctrl / Alt clicks, being dragged around and dropped, being held for six seconds, being left alone for a while (it falls asleep), and pressing it in the small hours. There are also 17 more counts with their own small show.
+- Settings > Content: "Always show Webcam Filters".
+- Copy diagnostics: a short line about what the Toolbox sees of the Spotify program.
 CHANGED
-- The updater can go straight to the newest version: next to the small update file there is a button, "Download the full newest version instead", that downloads the whole app of the latest version, so a PC that is several versions behind does not need to go one version at a time.
-- The installer is two files: a small setup program and the app payload. The update file for a version holds only the files that changed since the last one.
-- Settings > Tools > Loading tools: "Load tools only when they are opened" (off by default). Off: every tool is loaded while Toolbox starts, so a big tool opens at once. On: Toolbox starts faster and each tool is loaded the first time it is opened.
-- Folders on the main menu: a colour for each folder (right-click it), dropping a tool outside an open folder takes it out, and a folder with more than four tools shows a 3 x 3 preview.
-- Widgets on the main menu (the clock, for example) can be made larger or smaller (right-click > Size).
-- The Mod manager has two more tabs (Stardew Valley, Palworld) and the Conflicts button next to Profiles on every game.
-- Mod manager, r2modman tab: BepInEx for IL2CPP games (for example Megabonk) is recognised, and those games start with the profile's own dotnet folder.
-- Random GIF: the duck kind works again.
-- Settings > Appearance: the snow setting is in the Theme card next to Dark mode.
-
-REMOVED
-- Settings: the card "A colour scheme for each season".
-- The separate Transcriber entry on the main menu (it is a tab of Mic tools now).
+- Surprise me (random background) can pick GIFs and MP4 / WebM / MOV videos as well as pictures.
+- Webcam Filters: when Toolbox starts it looks for a connected webcam; with none, the tile is left out of the menu. The switch in Settings > Content keeps it.
+- Main menu, Now playing widget: Spotify is seen in more cases (another window name, and Windows' own "now playing" as a second way).
+- Snow on the main menu no longer starts over, and no longer changes, when you click or select something.
+- Useless button: the message for a double click is gone, so the other messages stay on screen.

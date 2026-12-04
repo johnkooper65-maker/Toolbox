@@ -1,5 +1,6 @@
 """The main window: header, icon grid, and the customization (rename / picture / background)."""
 import os
+from pathlib import Path
 import queue
 import subprocess
 import sys
@@ -56,6 +57,10 @@ CAPTURE_MERGE_KEY = "capture_merge"
 
 def entry_id(entry):
     return entry.get("id", entry["name"])
+
+
+WEBCAM_ID = "Webcam Filters"
+WEBCAM_ALWAYS_KEY = "webcam_always"
 
 
 # tools that start out with "Keep open when I go back to the menu" switched on (the person can switch it off)
@@ -135,6 +140,7 @@ class Launcher:
         self.pending_update = None          # an update found while the window was hidden
         self.update_report = None           # where "Check now" in Settings wants its answer
         self.killed = killswitch.cached()   # tools the maintainer has switched off: {id: message}
+        self.webcam_found = None            # None = not looked yet / could not look, True / False = cameras were / were not found at start
         self.current_entry = None
         root.toolbox_launcher = self            # tools reach the launcher through the window (notifications switch, dots)
         self.autolaunch_listeners = []          # called (no arguments) when "Launch when Toolbox launches" changed for any tool
@@ -1747,7 +1753,55 @@ class Launcher:
         Tool and has no tile of its own."""
         return bool(system.get_setting(CAPTURE_MERGE_KEY, False))
 
+    @staticmethod
+    def webcam_always():
+        """'Always show Webcam Filters' (Settings > Content): the tool stays in the menu even when no camera was found."""
+        return bool(system.get_setting(WEBCAM_ALWAYS_KEY, False))
+
+    def webcam_wanted(self):
+        return self.webcam_always() or self.webcam_found is not False
+
+    def start_webcam_check(self, lister=None):
+        """When Toolbox starts: look (in the background, no camera is opened) for connected webcams. With none, the Webcam Filters
+        tile is taken out of the menu. A switch in Settings > Content puts it back if the detection was wrong."""
+        if self.webcam_always() or safemode.active():
+            return None
+
+        box = {}
+
+        def work():
+            try:
+                from toolbox_app import camera_engine
+                box["found"] = bool(camera_engine.list_cameras() if lister is None else lister())
+            except Exception:                                    # noqa: BLE001 - could not look (no ffmpeg, not Windows...): the tool stays
+                box["found"] = None
+            box["done"] = True
+
+        def poll():                                              # the answer is taken over here, in the window's own thread
+            if not box.get("done"):
+                self.root.after(200, poll)
+                return
+            self.webcam_checked(box["found"])
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        self.root.after(200, poll)
+        return t
+
+    def webcam_checked(self, found):
+        before = self.webcam_wanted()
+        self.webcam_found = found
+        if self.webcam_wanted() != before:
+            self._after_hide_change()
+
+    def webcam_always_changed(self):
+        """The 'Always show Webcam Filters' switch was changed: the tile comes or goes at once (a new look is taken when it is off)."""
+        if not self.webcam_always() and self.webcam_found is None:
+            self.start_webcam_check()
+        self._after_hide_change()
+
     def adult_allowed(self, entry):
+        if entry_parent(entry) == WEBCAM_ID and not self.webcam_wanted():
+            return False                                         # no webcam is plugged in
         if self.combine_enabled() and entry_parent(entry) == "EmuTool":
             return False                                         # it lives inside the Game launcher now
         eid = entry_id(entry)
@@ -2527,18 +2581,48 @@ class Launcher:
             except Exception as e:                          # noqa: BLE001
                 done(None, e)
 
+    def random_folder(self):
+        """The folder 'Surprise me' picks from: the one chosen with 'Change the folder...', else the Pictures library."""
+        chosen = self.custom.get("random_folder")
+        if chosen and os.path.isdir(str(chosen)):
+            return Path(chosen)
+        return pictures.pictures_folder()
+
+    def choose_random_folder(self):
+        start = self.custom.get("random_folder")
+        folder = filedialog.askdirectory(parent=self.root, title="Folder the random background is picked from",
+                                         initialdir=start if start and os.path.isdir(str(start)) else str(pictures.pictures_folder() or Path.home()),
+                                         mustexist=True)
+        if not folder:
+            return False
+        self.custom["random_folder"] = os.path.normpath(folder)
+        self._save_custom()
+        return True
+
+    def reset_random_folder(self):
+        if self.custom.pop("random_folder", None) is not None:
+            self._save_custom()
+
     def random_background(self):
-        """'Surprise me': a random picture from the Pictures library Windows has selected."""
-        folder = pictures.pictures_folder()
+        """'Surprise me': a random picture, GIF or video from the chosen folder (Pictures by default)."""
+        folder = self.random_folder()
         if folder is None:
-            messagebox.showinfo("Background", "I couldn't find your Pictures folder.", parent=self.root)
+            messagebox.showinfo("Background", "I couldn't find your Pictures folder. Use \"Change the folder\" to pick one.", parent=self.root)
             return
 
         def work():
-            path = pictures.pick_random(folder)
-            if path is None:
-                raise FileNotFoundError(f"There are no pictures in {folder}.")
-            return store_background(path)
+            last = None
+            for attempt in range(4):             # a GIF or video that cannot be used (broken, or no ffmpeg) is skipped for another pick
+                path = pictures.pick_random(folder, animated=attempt < 3)
+                if path is None:
+                    break
+                try:
+                    return store_background(path)
+                except Exception as e:           # noqa: BLE001
+                    last = e
+            if last is not None:
+                raise last
+            raise FileNotFoundError(f"There are no pictures, GIFs or videos in {folder}.")
 
         def done(stored, err):
             if err is not None:
@@ -2553,7 +2637,7 @@ class Launcher:
             self._save_custom()
             self.refresh_grid()
 
-        run_task(self.root, f"Picking a random picture from\n{folder}...", work, done, self.apply_theme)
+        run_task(self.root, f"Picking a random picture, GIF or video from\n{folder}...", work, done, self.apply_theme)
 
     def remove_background(self):
         old = self.custom.pop("background", None)
@@ -2567,8 +2651,12 @@ class Launcher:
         btn = self._bg_button
         m = themed_menu(self.root, self.pal)
         m.add_command(label="Choose picture, GIF or video\u2026", command=self.choose_background)
-        m.add_command(label="\U0001F3B2 Surprise me - a random picture from my Pictures",
+        chosen = self.custom.get("random_folder")
+        m.add_command(label="\U0001F3B2 Surprise me - a random picture, GIF or video" + ("" if chosen else " from my Pictures"),
                       command=self.random_background)
+        m.add_command(label="\U0001F4C1 Change the folder Surprise me picks from\u2026", command=self.choose_random_folder)
+        if chosen:
+            m.add_command(label="Go back to my Pictures folder", command=self.reset_random_folder)
         m.add_command(label="Remove background", command=self.remove_background,
                       state="normal" if self.custom.get("background") else "disabled")
         popup(m, btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
@@ -3832,6 +3920,7 @@ def main():
     if not safemode.active():
         root.after(2500, app.ensure_context_menu)
         root.after(1200, app.launch_at_start)
+    root.after(1500, app.start_webcam_check)                                # no webcam plugged in: the Webcam Filters tile is left out
     threading.Thread(target=update.cleanup_temp, daemon=True).start()     # installers left in %TEMP% by earlier updates
     threading.Thread(target=lambda: __import__("toolbox_app.silly_more", fromlist=["x"]).purge_stale(), daemon=True).start()  # Silly videos a crash left in %TEMP%
     app.admin_bypass = bypass

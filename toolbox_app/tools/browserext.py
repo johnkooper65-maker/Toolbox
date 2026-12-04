@@ -73,6 +73,8 @@ class BrowserExtensionTool(BaseTool):
         bottom = tk.Frame(ci)
         bottom.pack(fill="x", pady=(6, 0))
         tk.Button(bottom, text="Open the extension folder", command=self.open_ext_folder).pack(side="left")
+        tk.Button(bottom, text="Copy path (Firefox)", command=lambda: self.copy_path("firefox")).pack(side="left", padx=6)
+        tk.Button(bottom, text="Copy path (Chrome, Edge...)", command=lambda: self.copy_path("chrome")).pack(side="left")
         tk.Button(bottom, text="Refresh the browser list", command=self.fill_browsers).pack(side="left", padx=6)
         self.fill_browsers()
         self.refresh_status()
@@ -186,6 +188,7 @@ class BrowserExtensionTool(BaseTool):
             tk.Button(row, text=f"Install in {name}", command=lambda n=name, f=family, p=page, e=exe: self.auto_install(n, f, p, e)).pack(side="left")
             tk.Button(row, text="Show the steps", command=lambda n=name, f=family, p=page, e=exe: self.add_to(n, f, p, e)).pack(side="left", padx=6)
             tk.Button(row, text=f"Close {name}", command=lambda n=name, e=exe: self.close_browser(n, e)).pack(side="left")
+            tk.Button(row, text="Copy path", command=lambda n=name, f=family: self.copy_path(f, n)).pack(side="left", padx=6)
         theme.apply_theme_tree(self.list, theme.LAST_PAL)
 
     def close_browser(self, name, exe):
@@ -264,6 +267,29 @@ class BrowserExtensionTool(BaseTool):
         if not opened:
             text = f"{name} could not be started. Open its extensions page yourself ({page}).\n\n" + text
         self.set_steps(f"For {name}:\n\n" + text)
+
+    def extension_path(self, family):
+        """Where the extension of this kind of browser is saved: the manifest.json for Firefox-type browsers (their 'Load Temporary
+        Add-on' window asks for that file), the folder for Chrome-type ones ('Load unpacked' asks for the folder). The files are
+        written there first, so the path always exists."""
+        fam = "firefox" if family == "firefox" else "chrome"
+        folder = extfiles.build(FOLDER / fam, fam, self.pair_code())
+        return str(folder / "manifest.json") if fam == "firefox" else str(folder)
+
+    def copy_path(self, family, name=None):
+        """Put the path of the saved extension on the clipboard, to paste into the browser's file window when loading it as a
+        temporary add-on (Firefox: about:debugging > This Firefox > Load Temporary Add-on; Chrome: chrome://extensions > Load unpacked)."""
+        path = self.extension_path(family)
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(path)
+            self.update()
+        except tk.TclError:
+            pass
+        where = ("In the file window that opens after Load Temporary Add-on, paste it into the file name box."
+                 if family == "firefox" else "After Load unpacked, paste it into the folder box of the window that opens.")
+        self.set_steps(f"{'Path of the ' + name + ' extension' if name else 'Path of the extension'} copied:\n\n{path}\n\n{where}")
+        return path
 
     def set_steps(self, text):
         self.steps.configure(state="normal")

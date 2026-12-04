@@ -770,7 +770,16 @@ class SpinnerApp(App):
         row.pack(pady=6)
         tk.Button(row, text="Flick", width=10, command=lambda: self.spin.flick(random.choice((-1, 1)) * random.uniform(22, 34))).pack(side="left", padx=4)
         tk.Button(row, text="Stop", width=10, command=self.spin.grab).pack(side="left", padx=4)
+        self.custom_btn = tk.Button(row, text="Customize...", width=12, command=self.customize)
+        self.custom_btn.pack(side="left", padx=4)
         tk.Label(self.frame, text="Drag it round with the mouse and let go.", fg="#888888").pack()
+        saved = tool.cfg.get("spinner")
+        saved = saved if isinstance(saved, dict) else {}
+        self.picture = saved.get("image") if saved.get("image") and os.path.isfile(str(saved.get("image"))) else ""
+        self.mode = saved.get("mode") if saved.get("mode") in se.SPINNER_MODES else "middle"
+        self.color = saved.get("color") if isinstance(saved.get("color"), str) and len(saved.get("color")) == 7 and saved.get("color").startswith("#") else ""
+        self._disc = (None, None)                              # (path, diameter) -> the round picture that is turned
+        self._photo = None
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<B1-Motion>", self.motion)
         self.canvas.bind("<ButtonRelease-1>", self.release)
@@ -827,7 +836,7 @@ class SpinnerApp(App):
     def draw(self):
         """A three-armed fidget spinner: a body in the theme colour, three weights with a see-through hole, a bearing."""
         pal = self.tool.palette()
-        bg, body = pal["surface"], pal["accent"]
+        bg, body = pal["surface"], (self.color or pal["accent"])
         edge = _mix(body, "#000000", 0.45)
         light = _mix(body, "#ffffff", 0.35)
         c = self.canvas
@@ -837,6 +846,9 @@ class SpinnerApp(App):
         cx, cy = w / 2, h / 2
         ARM, LOBE, HUB, ARM_W = self.ARM * k, self.LOBE * k, self.HUB * k, self.ARM_W * k
         a = self.spin.angle
+        if self.picture and self.mode == "only":                 # the picture alone, round, turning
+            if self.draw_picture(cx, cy, (ARM + LOBE) * 0.92, a, edge, max(2, 5 * k)):
+                return
 
         def tips(angle):
             return [(cx + math.cos(angle + j * 2.0943951) * ARM, cy + math.sin(angle + j * 2.0943951) * ARM)
@@ -874,6 +886,116 @@ class SpinnerApp(App):
         c.create_oval(cx - 40 * k, cy - 40 * k, cx + 40 * k, cy + 40 * k, fill="#d9dee6", outline="#6b7686", width=ring)   # the bearing
         c.create_oval(cx - 27 * k, cy - 27 * k, cx + 27 * k, cy + 27 * k, fill="#9aa4b2", outline="#6b7686", width=max(1, 2 * k))
         c.create_oval(cx - 14 * k, cy - 14 * k, cx + 14 * k, cy + 14 * k, fill=bg, outline="#6b7686", width=ring)
+        if self.picture and self.mode == "middle":               # the picture on the middle of the spinner
+            self.draw_picture(cx, cy, 42 * k, a, "#6b7686", ring)
+
+    def draw_picture(self, cx, cy, radius, angle, edge, ring):
+        """The chosen picture as a disc of this radius, turned with the spinner. False when it cannot be shown."""
+        try:
+            from PIL import ImageTk
+            d = int(radius * 2)
+            if self._disc[0] != (self.picture, d):
+                self._disc = ((self.picture, d), se.spinner_disc(self.picture, d))
+            disc = self._disc[1]
+            if disc is None:
+                return False
+            self._photo = ImageTk.PhotoImage(se.rotate_disc(disc, angle))
+        except Exception:                                        # noqa: BLE001 - a picture that fails shows the plain spinner
+            return False
+        self.canvas.create_image(cx, cy, image=self._photo)
+        self.canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius, outline=edge, width=ring)
+        return True
+
+    # ---- the Customize window
+    def save_look(self):
+        self.tool.cfg["spinner"] = {"image": self.picture, "mode": self.mode, "color": self.color}
+        self.tool.save()
+
+    def customize(self):
+        from tkinter import colorchooser, filedialog, messagebox
+        win = tk.Toplevel(self.tool)
+        win.title("Customize the fidget spinner")
+        win.transient(self.tool.winfo_toplevel())
+        win.resizable(False, False)
+        box = tk.Frame(win)
+        box.pack(padx=16, pady=14)
+        tk.Label(box, text="Put your own picture on the spinner. It turns with it.", anchor="w").pack(fill="x")
+        info = tk.Label(box, anchor="w", fg="#888888")
+        info.pack(fill="x", pady=(4, 8))
+        mode = tk.StringVar(value=self.mode)
+
+        def refresh():
+            info.config(text=("Picture: " + os.path.basename(self.picture)) if self.picture else "No picture chosen yet.")
+            state = "normal" if self.picture else "disabled"
+            for b in (m1, m2, remove):
+                b.config(state=state)
+            self.draw()
+
+        def choose():
+            path = filedialog.askopenfilename(parent=win, title="Picture for the spinner", filetypes=[
+                ("Pictures", "*.png *.jpg *.jpeg *.webp *.bmp *.gif"), ("All files", "*.*")])
+            if not path:
+                return
+            try:
+                kept = se.prepare_spinner_picture(path, os.path.join(self.tool.data_dir, "spinner_picture.png"))
+            except se.SillyError as e:
+                messagebox.showerror("Fidget spinner", str(e), parent=win)
+                return
+            self.picture, self._disc = kept, (None, None)
+            self.save_look()
+            refresh()
+
+        def remove_picture():
+            self.picture, self._disc = "", (None, None)
+            try:
+                os.remove(os.path.join(self.tool.data_dir, "spinner_picture.png"))
+            except OSError:
+                pass
+            self.save_look()
+            refresh()
+
+        def set_mode():
+            self.mode = mode.get()
+            self.save_look()
+            self.draw()
+
+        def pick_color():
+            got = colorchooser.askcolor(color=self.color or self.tool.palette()["accent"], parent=win, title="Colour of the spinner")
+            if got and got[1]:
+                self.color = got[1]
+                self.save_look()
+                self.draw()
+
+        def reset_color():
+            self.color = ""
+            self.save_look()
+            self.draw()
+
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        tk.Button(row, text="Choose a picture...", command=choose).pack(side="left")
+        remove = tk.Button(row, text="Remove the picture", command=remove_picture)
+        remove.pack(side="left", padx=6)
+        m1 = tk.Radiobutton(box, text="On the middle of the spinner", variable=mode, value="middle", command=set_mode, anchor="w")
+        m1.pack(fill="x", pady=(10, 0))
+        m2 = tk.Radiobutton(box, text="Only the picture (a round disc that spins)", variable=mode, value="only", command=set_mode, anchor="w")
+        m2.pack(fill="x")
+        crow = tk.Frame(box)
+        crow.pack(fill="x", pady=(10, 0))
+        tk.Button(crow, text="Colour of the spinner...", command=pick_color).pack(side="left")
+        tk.Button(crow, text="Back to the theme colour", command=reset_color).pack(side="left", padx=6)
+        tk.Button(box, text="Close", width=10, command=win.destroy).pack(anchor="e", pady=(12, 0))
+        win.customize_parts = {"choose": choose, "remove": remove_picture, "mode": mode, "set_mode": set_mode, "color": pick_color,
+                               "reset_color": reset_color}
+        refresh()
+        try:
+            from toolbox_app import theme
+            if theme.LAST_PAL:
+                theme.apply_theme_tree(win, theme.LAST_PAL)
+        except Exception:                                        # noqa: BLE001
+            pass
+        self.custom_win = win
+        return win
 
 
 # ------------------------------------------------------------------------------------------------ random GIF
@@ -2477,13 +2599,30 @@ class UselessApp(App):
         self.btn.bind("<Button-3>", self.right_click)
         self.btn.bind("<ButtonPress-1>", self.hold_start, add="+")
         self.btn.bind("<ButtonRelease-1>", self.hold_end, add="+")
-        self.btn.bind("<Double-Button-1>", lambda e: self.msg.config(text=se.DOUBLE_CLICK), add="+")
+        self.btn.bind("<ButtonRelease-1>", self.drag_release, add="+")
+        self.btn.bind("<Enter>", self.hover_enter)
+        self.btn.bind("<Leave>", self.hover_leave)
+        self.btn.bind("<Button-2>", self.middle_click)
+        self.btn.bind("<B1-Motion>", self.drag_motion)
+        for w in (self.btn, self.arena):
+            w.bind("<MouseWheel>", self.wheel, add="+")
+            w.bind("<Button-4>", self.wheel, add="+")
+            w.bind("<Button-5>", self.wheel, add="+")
+        self._mods = (False, False, False)
+        self._dragged = False
+        self._press_xy = None
+        self.hover_job = None
+        self.sleeping = False
+        self.last_act = time.time()
+        self.last_wheel = 0.0
+        self.last_shy = 0.0
         self.count = tk.Label(self.frame, text=f"Pressed {self.logic.count} times", font=("Segoe UI", 11))
         self.count.pack(pady=(8, 0))
         self.bar = ttk.Progressbar(self.frame, mode="determinate", maximum=100, length=dpi.px(260))     # shown only while something loads
         self.msg = tk.Label(self.frame, text="", font=("Segoe UI", 13, "italic"), wraplength=480, justify="center", height=3)
         self.msg.pack(pady=10)
         self.place_button()
+        self.later(3000, self.idle_tick)
 
     def retheme(self):
         try:
@@ -2515,9 +2654,20 @@ class UselessApp(App):
 
     # ---- the press
     def press(self):
+        if self._dragged:                                        # the button was carried around, not pressed
+            return
+        self.touch()
+        woke = self.sleeping
+        if woke:
+            self.sleeping = False
         text = self.logic.press()
         n = self.logic.count
         self.count.config(text=f"Pressed {n} time{'s' if n != 1 else ''}")
+        if not text:
+            shift, ctrl, alt = self._mods
+            text = (self.logic.wake_message() if woke else "") or self.logic.modifier_message(shift, ctrl, alt) \
+                or self.logic.night_message(time.localtime().tm_hour)
+        self._mods = (False, False, False)
         if text:
             self.msg.config(text=text)
         self.tool.cfg["useless_count"] = n
@@ -2551,7 +2701,8 @@ class UselessApp(App):
             if text:
                 self.msg.config(text=text)
             action = {"confetti": self.confetti, "toast": self.confetti, "loading": self.loading, "dodge": self.start_dodge,
-                      "selfdestruct": self.selfdestruct, "rain": self.rain, "rainbow": self.rainbow}.get(name)
+                      "selfdestruct": self.selfdestruct, "rain": self.rain, "rainbow": self.rainbow, "spin": self.dizzy,
+                      "flip": self.flip, "blink": self.blink}.get(name)
             if action is not None:
                 action()
         elif extras["quick"]:
@@ -2576,11 +2727,125 @@ class UselessApp(App):
             self.later(260, lambda: self.btn.config(font=("Segoe UI", 20, "bold")))
 
     def right_click(self, event=None):
+        self.touch()
         self.msg.config(text=self.logic.right_click())
         return "break"
 
+    def touch(self):
+        """Something happened with the button: it is not asleep and not waiting for anyone."""
+        self.last_act = time.time()
+
+    def middle_click(self, event=None):
+        self.touch()
+        self.msg.config(text=self.logic.middle_message())
+        return "break"
+
+    def wheel(self, event=None):
+        now = time.time()
+        if now - self.last_wheel < 2.0:
+            return
+        self.last_wheel = now
+        self.touch()
+        self.msg.config(text=self.logic.wheel_message())
+
+    # ---- the mouse comes near, stays, or carries the button away
+    def hover_enter(self, event=None):
+        self.touch()
+        self.hover_cancel()
+        if self.strike_left > 0 or self._loading or self.dodges > 0:
+            return
+        now = time.time()
+        if now - self.last_shy > 4.0:
+            said = self.logic.shy()
+            if said:
+                self.last_shy = now
+                self.msg.config(text=said)
+                self.jump()
+                return
+        self.hover_job = self.later(int(se.HOVER_SECONDS * 1000), self.hover_say)
+
+    def hover_leave(self, event=None):
+        self.hover_cancel()
+
+    def hover_cancel(self):
+        if self.hover_job is not None:
+            try:
+                self.tool.after_cancel(self.hover_job)
+            except tk.TclError:
+                pass
+            self.hover_job = None
+
+    def hover_say(self):
+        self.hover_job = None
+        if self.strike_left <= 0 and not self._loading and not self.sleeping:
+            self.msg.config(text=self.logic.hover_message())
+
+    def drag_motion(self, event):
+        if self._press_xy is None:
+            return
+        if not self._dragged:
+            if abs(event.x_root - self._press_xy[0]) + abs(event.y_root - self._press_xy[1]) < 18:
+                return
+            self._dragged = True
+            self.hold_end()
+            self.hover_cancel()
+            self.msg.config(text=self.logic.drag_start_message())
+        w, h = self.size()
+        x = (event.x_root - self.arena.winfo_rootx()) / w
+        y = (event.y_root - self.arena.winfo_rooty()) / h
+        self.pos = (min(0.9, max(0.1, x)), min(0.85, max(0.15, y)))
+        self.place_button()
+        self.touch()
+
+    def drag_release(self, event=None):
+        if self._dragged:
+            self.msg.config(text=self.logic.drag_drop_message())
+            self.later(120, lambda: setattr(self, "_dragged", False))        # (the press that ends a drag must not count)
+        self._press_xy = None
+
+    # ---- waiting too long
+    def idle_tick(self):
+        if not self.ok():
+            return
+        if not self.sleeping and time.time() - self.last_act > se.IDLE_SECONDS and self.strike_left <= 0 and not self._loading \
+                and self.rainbow_left <= 0:
+            self.sleeping = True
+            self.msg.config(text=self.logic.idle_message())
+            self.btn.config(text="zzz...")
+        self.later(3000, self.idle_tick)
+
+    # ---- small shows
+    def dizzy(self):
+        self.btn.config(text="@_@")
+        self.nudge([(-8, 0), (0, 6), (8, 0), (0, -6)] * 3 + [(0, 0)])
+        self.later(1400, self.refresh_look)
+
+    def flip(self):
+        self.btn.config(text=self.logic_flipped())
+        self.later(1600, self.refresh_look)
+
+    FLIPPED = {"a": "\u0250", "b": "q", "c": "\u0254", "d": "p", "e": "\u01DD", "f": "\u025F", "g": "\u0183", "h": "\u0265",
+               "i": "\u1D09", "j": "\u027E", "k": "\u029E", "m": "\u026F", "n": "u", "p": "d", "q": "b", "r": "\u0279",
+               "t": "\u0287", "u": "n", "v": "\u028C", "w": "\u028D", "y": "\u028E", "?": "\u00BF", "!": "\u00A1",
+               ".": "\u02D9", ",": "'"}
+
+    def logic_flipped(self):
+        """The label turned upside down (a text turned half a circle: the letters are swapped for their upside-down look)."""
+        label = self.logic.look()[0]
+        return "".join(self.FLIPPED.get(ch.lower(), ch.lower()) for ch in reversed(label))
+
+    def blink(self):
+        for i in range(8):
+            self.later(110 * i, lambda k=i: self.btn.config(bg="#8b0000" if k % 2 == 0 else "#000000"))
+        self.later(110 * 8 + 60, self.refresh_look)
+
     # ---- holding the button
     def hold_start(self, event=None):
+        self.touch()
+        if event is not None:
+            st = getattr(event, "state", 0)
+            self._mods = (bool(st & 0x1), bool(st & 0x4), bool(st & 0x20000))
+            self._press_xy = (event.x_root, event.y_root)
         self.hold_end()
         if not getattr(self, "_loading", False):
             self.hold_job = self.later(300, lambda: self.hold_tick(3))      # a plain click never shows the charge bar
@@ -2595,8 +2860,11 @@ class UselessApp(App):
             self.bar.configure(value=min(100, 100 * step / total))
         except tk.TclError:
             return
-        if step >= total:
+        long_total = int(se.LONG_HOLD_SECONDS * 10)
+        if step == total:
             self.msg.config(text=self.logic.hold_message())
+        if step >= long_total:
+            self.msg.config(text=self.logic.long_hold_message())
             return
         self.hold_job = self.later(100, lambda: self.hold_tick(step))
 

@@ -156,6 +156,51 @@ class Spinner:
         return abs(self.speed) * 60.0 / (2 * math.pi)
 
 
+SPINNER_MODES = ("middle", "only")          # the picture sits in the middle of the spinner, or the picture alone spins (round)
+PICTURE_KEEP_PX = 640
+
+
+def prepare_spinner_picture(src, dest):
+    """Keep a copy of the picture chosen for the spinner (centred square, at most 640 px, PNG) so the original may move or be
+    deleted. Returns the path of the copy. Raises SillyError when the file is not a picture."""
+    from PIL import Image, ImageOps
+    try:
+        with Image.open(src) as im:
+            im.seek(0)
+            im = ImageOps.exif_transpose(im.convert("RGBA"))
+            side = min(im.size)
+            left, top = (im.width - side) // 2, (im.height - side) // 2
+            im = im.crop((left, top, left + side, top + side))
+            if side > PICTURE_KEEP_PX:
+                im = im.resize((PICTURE_KEEP_PX, PICTURE_KEEP_PX), Image.LANCZOS)
+            os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+            im.save(dest, "PNG")
+    except (OSError, ValueError) as e:
+        raise SillyError("That file could not be used as a picture.") from e
+    return dest
+
+
+def spinner_disc(path, diameter):
+    """The kept picture as a round RGBA disc of this size (corners transparent), or None when it cannot be read."""
+    from PIL import Image, ImageDraw
+    try:
+        d = max(8, int(diameter))
+        with Image.open(path) as im:
+            im = im.convert("RGBA").resize((d, d), Image.LANCZOS)
+        mask = Image.new("L", (d * 3, d * 3), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, d * 3 - 1, d * 3 - 1), fill=255)
+        im.putalpha(Image.composite(im.getchannel("A"), Image.new("L", (d, d), 0), mask.resize((d, d), Image.LANCZOS)))
+        return im
+    except (OSError, ValueError):
+        return None
+
+
+def rotate_disc(disc, angle_rad):
+    """The disc turned by the spinner's angle (it turns the same way the spinner does on the screen)."""
+    from PIL import Image
+    return disc.rotate(-math.degrees(angle_rad), resample=Image.BILINEAR)
+
+
 def drag_speed(prev_angle, new_angle, dt):
     """Angular speed (rad/s) from two pointer angles around the centre, handling the wrap at +-pi."""
     d = (new_angle - prev_angle + math.pi) % (2 * math.pi) - math.pi
@@ -186,14 +231,46 @@ MILESTONES = {10: ("confetti", ""), 25: ("loading", ""), 42: ("text", "42. The a
               200: ("rain", "It's raining emoji. This is the most the button has ever done."),
               300: ("dodge", "Catch it again. It really doesn't like you now."), 404: ("text", "Error 404: purpose not found."),
               500: ("toast", "500 presses. A button this useless deserves a medal. Here: \U0001F3C5 (it's imaginary)."),
-              777: ("text", "777! Jackpot! The prize is this message."), 1000: ("rainbow", "1000. The button has seen the light.")}
+              777: ("text", "777! Jackpot! The prize is this message."), 1000: ("rainbow", "1000. The button has seen the light."),
+              7: ("text", "Lucky number 7. Luck is not a thing this button can offer, though."),
+              20: ("spin", "20 presses. The button got dizzy."), 33: ("text", "33. Half of 66. A quarter of nothing."),
+              66: ("text", "66. Almost the number of the beast. Almost a result."), 80: ("rain", "80 presses and it's snowing emoji. Don't ask."),
+              111: ("flip", "111. Ones, ones, ones. The button flipped out."), 123: ("text", "1, 2, 3... and then? Nothing. Just nothing."),
+              365: ("toast", "365 presses: one for every day of the year. Not a single one of them did anything."),
+              420: ("text", "Nice try. This button is also unimpressed by that number."), 600: ("dodge", "600! The button needs some space. Catch it."),
+              666: ("blink", "666. The button flickers. Nothing sinister, just nothing."), 750: ("rain", "750. More emoji. The rest of the app has been told to look away."),
+              900: ("text", "900. Close to 1000. Close to something. Not very close."), 999: ("text", "999. One more and the button has seen the light."),
+              1337: ("rainbow", "1337. You're elite. At pressing a button that does nothing."), 2000: ("toast", "2000 presses. Please see a doctor. Or go outside. Or both."),
+              5000: ("rainbow", "5000. The button has retired. It just keeps working.")}
 QUICK_EFFECTS = ("shake", "grow", "shrink", "wiggle")          # tiny reactions that now and then happen on any press
 RIGHT_CLICK = ("Right-clicking does nothing either.", "There's no secret menu. I checked.", "Left-click was already useless, why try the other one?",
                "Context menu not found. Context not found either.")
 HOLD_SECONDS = 2.0
 HOLD_MESSAGES = ("Fully charged. Nothing happens.", "Charge complete. Result: nothing. Impressive patience.",
                  "You held me for two whole seconds. I felt nothing.")
-DOUBLE_CLICK = "A double click is just two useless clicks very close together."
+HOVER_MESSAGES = ("Hovering over me does nothing either.", "I can feel you looking at me. Press me or leave.", "Going to press it? Take your time. I have none to give.",
+                  "Hover all you like. I'm still just a button.", "That's the sound of a mouse deciding not to click.")
+HOVER_SECONDS = 2.5
+SHY_FROM = 30                        # from this many presses the button sometimes slips away when the mouse comes near
+SHY_CHANCE = 0.1
+SHY_MESSAGES = ("Nope. Not today.", "Too close! Personal space, please.", "You'll have to be quicker than that.", "Catch me if you can.")
+WHEEL_MESSAGES = ("Scrolling does nothing here. It's a button, not a web page.", "Spin the wheel all you like. The button stays put.",
+                  "Wheel noticed. Wheel ignored.")
+MIDDLE_CLICK = ("Middle click: the click that is somehow even less useful.", "Nothing is on the middle button either. Not even a scroll.")
+SHIFT_CLICK = ("Shift doesn't make it any more useful.", "Holding shift. Bold. Still nothing.")
+CTRL_CLICK = ("Ctrl+Click does nothing. Ctrl+Z can't undo nothing either.", "Ctrl is not a power-up. Not here.")
+ALT_CLICK = ("Alt-clicking a button. You've got a lot of free time, don't you?",)
+DRAG_START = ("Put me down!", "Hey! Hands off! I'm a button, not a toy.", "Whoa, where are we going?")
+DRAG_DROP = ("Thanks. Now I'm somewhere else and I still do nothing.", "Dropped. Still useless, new location.", "A new spot. Same nothing.")
+IDLE_SECONDS = 25
+IDLE_MESSAGES = ("...are you still there?", "Hello? I was about to do nothing without you.", "Zzz... zzz...")
+WAKE_MESSAGES = ("Huh? I fell asleep. Still nothing happened while you were gone.", "I'm awake! Did I miss anything? (I didn't.)",
+                 "Oh, hi. Nothing changed. Obviously.")
+LONG_HOLD_SECONDS = 6.0
+LONG_HOLD_MESSAGES = ("Six seconds. You just spent six seconds holding a button that does nothing.", "Are you OK? You can let go now.",
+                      "Still holding? That's commitment. For nothing.")
+NIGHT_MESSAGES = ("It's the middle of the night. Go to sleep. The button will still be useless tomorrow.",
+                  "Pressing me at this hour? Even I'd rather be asleep.")
 STRIKE_PRESSES = 12                  # this many presses within STRIKE_WINDOW seconds and the button goes on strike
 STRIKE_WINDOW = 3.5
 STRIKE_SECONDS = 6
@@ -256,6 +333,59 @@ class UselessButton:
 
     def hold_message(self):
         return self.rng.choice(HOLD_MESSAGES)
+
+    def _pick(self, options):
+        """One of `options`, never the same twice in a row."""
+        options = list(options)
+        pool = [o for o in options if o != getattr(self, "_said", None)] or options
+        self._said = self.rng.choice(pool)
+        return self._said
+
+    def hover_message(self):
+        return self._pick(HOVER_MESSAGES)
+
+    def shy(self):
+        """Does the button slip away as the mouse comes near? (Only after SHY_FROM presses, and only now and then.) -> message or ''."""
+        if self.count >= SHY_FROM and self.rng.random() < SHY_CHANCE:
+            return self._pick(SHY_MESSAGES)
+        return ""
+
+    def wheel_message(self):
+        return self._pick(WHEEL_MESSAGES)
+
+    def middle_message(self):
+        return self._pick(MIDDLE_CLICK)
+
+    def modifier_message(self, shift=False, ctrl=False, alt=False):
+        """What a click with Shift, Ctrl or Alt held says ('' for a plain click)."""
+        if ctrl:
+            return self._pick(CTRL_CLICK)
+        if shift:
+            return self._pick(SHIFT_CLICK)
+        if alt:
+            return self._pick(ALT_CLICK)
+        return ""
+
+    def drag_start_message(self):
+        return self._pick(DRAG_START)
+
+    def drag_drop_message(self):
+        return self._pick(DRAG_DROP)
+
+    def idle_message(self):
+        return self._pick(IDLE_MESSAGES)
+
+    def wake_message(self):
+        return self._pick(WAKE_MESSAGES)
+
+    def long_hold_message(self):
+        return self._pick(LONG_HOLD_MESSAGES)
+
+    def night_message(self, hour):
+        """A comment when it is pressed in the small hours (1 to 4 o'clock), now and then; '' otherwise."""
+        if 1 <= int(hour) <= 4 and self.count % 3 == 1 and not self.count % 5 == 0:
+            return self._pick(NIGHT_MESSAGES)
+        return ""
 
 
 # ------------------------------------------------------------------------------------------------ snow and confetti

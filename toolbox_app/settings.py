@@ -658,6 +658,12 @@ class SettingsWindow:
             "While it is off they stay hidden from the menu.",
             self.app.adult_enabled(), self.set_adult)
         _line(box)
+        self.webcam_switch = _switch_row(
+            box, "Always show Webcam Filters",
+            "Off by default. Each time Toolbox starts it looks for a webcam, and with none plugged in the Webcam Filters tile "
+            "is left out of the menu. Switch this on to keep the tile always, for example when the webcam is not found by mistake.",
+            self.app.webcam_always(), self.set_webcam_always)
+        _line(box)
         self.tabs_switch = _switch_row(
             box, "Show tabs as separate tools",
             "Off by default. Switch it on to give every tab of a tool (like Minecraft's skin downloader, or the "
@@ -700,6 +706,10 @@ class SettingsWindow:
     def set_plugins(self, on):
         system.set_setting(plugin_engine.SETTING_ON, bool(on))
         self.app.plugins_refresh()
+
+    def set_webcam_always(self, on):
+        system.set_setting("webcam_always", bool(on))
+        self.app.webcam_always_changed()
 
     def set_capture_merge(self, on):
         system.set_setting("capture_merge", bool(on))

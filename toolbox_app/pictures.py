@@ -7,7 +7,8 @@ import random
 import sys
 from pathlib import Path
 
-PICTURE_EXTS = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp", ".tif", ".tiff"}   # still pictures only
+PICTURE_EXTS = {".jpg", ".jpeg", ".jfif", ".png", ".webp", ".bmp", ".tif", ".tiff"}   # still pictures
+MOVING_EXTS = {".gif", ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"}                # GIFs and videos (menu backgrounds can be these too)
 MAX_FILES = 25000          # a huge library is not scanned for ever
 MAX_DEPTH = 6
 MIN_SHORT_SIDE = 480       # icons, thumbnails and tiny stickers make poor backgrounds
@@ -86,8 +87,14 @@ def pictures_folder():
     return None
 
 
-def list_pictures(folder, limit=MAX_FILES, max_depth=MAX_DEPTH):
-    """Paths of the still pictures in `folder` and below (hidden folders and not-downloaded OneDrive files skipped)."""
+def is_moving(path):
+    return os.path.splitext(str(path))[1].lower() in MOVING_EXTS
+
+
+def list_pictures(folder, limit=MAX_FILES, max_depth=MAX_DEPTH, animated=False):
+    """Paths of the still pictures in `folder` and below (hidden folders and not-downloaded OneDrive files skipped).
+    With animated=True the GIFs and videos are listed too."""
+    wanted = PICTURE_EXTS | MOVING_EXTS if animated else PICTURE_EXTS
     found = []
     base_depth = str(folder).rstrip("\\/").count(os.sep)
     for root, dirs, files in os.walk(str(folder)):
@@ -95,7 +102,7 @@ def list_pictures(folder, limit=MAX_FILES, max_depth=MAX_DEPTH):
         if root.count(os.sep) - base_depth >= max_depth:
             dirs[:] = []
         for name in files:
-            if os.path.splitext(name)[1].lower() not in PICTURE_EXTS or name.startswith("."):
+            if os.path.splitext(name)[1].lower() not in wanted or name.startswith("."):
                 continue
             path = os.path.join(root, name)
             try:
@@ -115,19 +122,22 @@ def _size(path):
         return im.size
 
 
-def pick_random(folder=None, rng=None, tries=TRIES):
+def pick_random(folder=None, rng=None, tries=TRIES, animated=False):
     """A random picture file from the library that is big enough to make a good background; the best readable one
-    found if none of the tries is big enough. Returns None when there are no pictures at all."""
+    found if none of the tries is big enough. With animated=True GIFs and videos can be picked too (they are not measured).
+    Returns None when there are no pictures at all."""
     folder = folder or pictures_folder()
     if folder is None:
         return None
     rng = rng or random
-    files = list_pictures(folder)
+    files = list_pictures(folder, animated=animated)
     if not files:
         return None
     rng.shuffle(files)
     fallback = None
     for path in files[:tries]:
+        if is_moving(path):
+            return path
         try:
             w, h = _size(path)
         except Exception:                                   # noqa: BLE001 - damaged / unsupported file
