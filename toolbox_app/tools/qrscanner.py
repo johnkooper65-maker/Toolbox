@@ -76,7 +76,7 @@ class QrScannerTool(BaseTool):
                                                    text="Open or paste a picture with a QR code or barcode in it, or make a code below.")
         self.canvas_image = self.canvas.create_image(dpi.px(240), dpi.px(150))
         self._shown = None
-        resizer.make_resizable(self.canvas, key="qr.picture", min_size=(240, 150), on_resize=self._pic_resized)
+        resizer.make_resizable(self.canvas, key="qr.picture", min_size=(240, 150), on_resize=self._pic_resized, wheel=True)
         make = tk.Frame(pic)
         make.pack(fill="x")
         tk.Label(make, text="Make a code", anchor="w", font=("Segoe UI", 10, "bold")).pack(fill="x")

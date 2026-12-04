@@ -150,6 +150,15 @@ def register_protocol():
         return False
 
 
+def mod_link_arg(argv):
+    """The link after --mod-link (a Thunderstore / Nexus / modpack link for the Mod manager), or ''."""
+    try:
+        i = argv.index("--mod-link")
+    except ValueError:
+        return ""
+    return argv[i + 1].strip() if i + 1 < len(argv) else ""
+
+
 def share_arg(argv):
     """The toolbox:// link (or address) after --share, or ''."""
     try:

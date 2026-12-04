@@ -11,7 +11,8 @@ from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
 
 from toolbox_app.registry import saved_data
-from toolbox_app import access, achievements, apikeys, backup, clock, core, dpi, filetypes, i18n, notify, patchnotes, plugin_engine, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration
+from toolbox_app import themes
+from toolbox_app import access, achievements, apikeys, backup, clock, core, diagnostics, dpi, filetypes, i18n, notify, patchnotes, plugin_engine, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration
 from toolbox_app.scroll import ScrollFrame
 from toolbox_app.about import VERSION
 from toolbox_app.theme import ACCENTS, SCHEMES, ToggleSwitch, build_palette, fnt
@@ -371,7 +372,126 @@ class SettingsWindow:
         self.accent_name = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w")
         self.accent_name.pack(fill="x", pady=(4, 0))
         self._build_clock(body)
+        self._build_look_extras(body)
         self._build_caption(body)
+
+    # ---- light/dark by itself, a colour scheme per season, snow, sharing a theme
+    AUTO_CHOICES = (("off", "Off - I switch it myself"), ("time", "By the time of day"), ("windows", "Follow Windows"))
+    SNOW_CHOICES = (("december", "Only in December"), ("always", "Always"), ("off", "Never"))
+
+    def _choice_row(self, parent, title, hint, choices, current, command):
+        """A row with a title, a hint and a drop-down list of (value, label) choices. Returns the variable."""
+        row = tk.Frame(parent)
+        row.pack(fill="x", pady=3)
+        text = tk.Frame(row)
+        text.pack(side="left", fill="x", expand=True)
+        tk.Label(text, text=title, font=(UI, 10), anchor="w").pack(fill="x")
+        if hint:
+            tk.Label(text, text=hint, font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=340).pack(fill="x")
+        labels = [lab for _v, lab in choices]
+        var = tk.StringVar(value=next((lab for v, lab in choices if v == current), labels[0]))
+        box = ttk.Combobox(row, textvariable=var, values=labels, state="readonly", width=24)
+        box.pack(side="right", padx=(12, 0))
+        box.bind("<<ComboboxSelected>>", lambda _e: command(next(v for v, lab in choices if lab == var.get())))
+        return var, box
+
+    def _build_look_extras(self, body):
+        app = self.app
+        now = app.look_settings()
+        box = _card(body, "Light and dark by itself")
+        self.auto_var, _b = self._choice_row(
+            box, "Switch between light and dark", "While this is on, the Dark mode switch above follows it.",
+            self.AUTO_CHOICES, now["auto_mode"], lambda v: app.set_look_setting(auto_mode=v))
+        times = tk.Frame(box)
+        times.pack(fill="x", pady=(6, 0))
+        tk.Label(times, text="By the time of day: light from", font=(UI, 9)).pack(side="left")
+        self.light_from = tk.StringVar(value=now["auto_light_from"])
+        self.dark_from = tk.StringVar(value=now["auto_dark_from"])
+        for var, text in ((self.light_from, None), (self.dark_from, "until")):
+            if text:
+                tk.Label(times, text=text, font=(UI, 9)).pack(side="left", padx=6)
+            e = tk.Entry(times, textvariable=var, width=6, font=(UI, 10), justify="center")
+            e.pack(side="left")
+            e.bind("<Return>", lambda _e: self.save_auto_times())
+            e.bind("<FocusOut>", lambda _e: self.save_auto_times())
+        tk.Label(times, text="(hh:mm)", font=(UI, 9), fg="#666666").pack(side="left", padx=6)
+        box = _card(body, "A colour scheme for each season")
+        self.season_sw = _switch_row(box, "Change the colour scheme with the season",
+                                     "Each season gets the scheme you pick below. Your own choice above is kept and comes "
+                                     "back when this is switched off.", now["season_themes"],
+                                     lambda on: app.set_look_setting(season_themes=bool(on)))
+        self.season_vars = {}
+        names = list(SCHEMES)
+        for season in themes.SEASONS:
+            row = tk.Frame(box)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=themes.SEASON_LABELS[season], font=(UI, 9), width=22, anchor="w").pack(side="left")
+            var = tk.StringVar(value=now["season_schemes"][season])
+            cb = ttk.Combobox(row, textvariable=var, values=names, state="readonly", width=14)
+            cb.pack(side="left")
+            cb.bind("<<ComboboxSelected>>", lambda _e: self.save_season_schemes())
+            self.season_vars[season] = var
+        box = _card(body, "Snow")
+        self.snow_var, _b = self._choice_row(box, "Snow falling behind the tiles", "Gentle, and off when Reduce motion is on.",
+                                             self.SNOW_CHOICES, now["snow"], lambda v: app.set_look_setting(snow=v))
+        box = _card(body, "Share your theme")
+        tk.Label(box, text="Save the current look (light/dark, colour scheme and accent) as a small file, or use one a "
+                           "friend sent you.", font=(UI, 9), fg="#666666", anchor="w", justify="left",
+                 wraplength=520).pack(fill="x", pady=(0, 6))
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        tk.Button(row, text="Export this theme...", font=(UI, 9), padx=8, command=self.export_theme).pack(side="left")
+        tk.Button(row, text="Import a theme...", font=(UI, 9), padx=8, command=self.import_theme).pack(side="left", padx=8)
+        self.theme_msg = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=520)
+        self.theme_msg.pack(fill="x", pady=(6, 0))
+
+    def save_auto_times(self):
+        lf, df = self.light_from.get().strip(), self.dark_from.get().strip()
+        fixed = []
+        for text, default in ((lf, themes.DEFAULT_LIGHT_FROM), (df, themes.DEFAULT_DARK_FROM)):
+            m = themes.parse_clock(text, default)
+            fixed.append(f"{m // 60:02d}:{m % 60:02d}")
+        self.light_from.set(fixed[0])
+        self.dark_from.set(fixed[1])
+        self.app.set_look_setting(auto_light_from=fixed[0], auto_dark_from=fixed[1])
+
+    def save_season_schemes(self):
+        self.app.set_look_setting(season_schemes={s: v.get() for s, v in self.season_vars.items()})
+
+    ask_save_theme = staticmethod(lambda parent, name: filedialog.asksaveasfilename(
+        parent=parent, title="Export this theme", defaultextension=themes.FILE_EXT, initialfile=f"{name}{themes.FILE_EXT}",
+        filetypes=[("Toolbox theme", "*" + themes.FILE_EXT)]))
+    ask_open_theme = staticmethod(lambda parent: filedialog.askopenfilename(
+        parent=parent, title="Import a theme", filetypes=[("Toolbox theme", "*" + themes.FILE_EXT), ("All files", "*.*")]))
+
+    def export_theme(self):
+        name = self.app.scheme if self.app.scheme != "Custom" else "Custom"
+        path = type(self).ask_save_theme(self.dlg, f"Toolbox {name} {self.app.mode}")
+        if not path:
+            return None
+        try:
+            self.app.export_theme(path, f"{name} ({self.app.mode})")
+        except OSError as e:
+            self.theme_msg.config(text=f"Could not save the theme: {e}", fg="#c0392b")
+            return None
+        self.theme_msg.config(text=f"Saved {Path(path).name}.", fg="#666666")
+        return path
+
+    def import_theme(self):
+        path = type(self).ask_open_theme(self.dlg)
+        if not path:
+            return None
+        try:
+            look = self.app.import_theme(path)
+        except ValueError as e:
+            self.theme_msg.config(text=str(e), fg="#c0392b")
+            return None
+        self.refresh_marks()
+        self.dark.on = look["mode"] == "dark"                  # the Dark mode switch shows what the theme chose
+        self.dark._pos = 1.0 if self.dark.on else 0.0
+        self.dark.draw()
+        self.theme_msg.config(text=f"Now using the theme \u201c{look['name']}\u201d.", fg="#666666")
+        return look
 
     # ---- the colour of the window's title bar (only once every achievement is earned)
     def _build_caption(self, body):
@@ -1703,6 +1823,19 @@ class SettingsWindow:
         self.repair_msg = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380)
         self.repair_msg.pack(fill="x", pady=(8, 0))
         self._repair_problems = []
+        # -- Diagnostics
+        box = _card(body, "Diagnostics")
+        tk.Label(box, text="Copies a block of text about this copy of Toolbox - its version, your PC, a summary of the "
+                           "settings and the end of the error log - so you can paste it into a message when something "
+                           "does not work. Passwords, keys and tokens are left out, and so are personal things like "
+                           "reminders, notes and file names. Nothing is sent anywhere: it only goes to the clipboard.",
+                 font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380).pack(fill="x")
+        row = tk.Frame(box)
+        row.pack(fill="x", pady=(10, 0))
+        self.diag_btn = tk.Button(row, text="Copy diagnostics", font=(UI, 10), padx=12, pady=4, command=self.copy_diagnostics)
+        self.diag_btn.pack(side="left")
+        self.diag_msg = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380)
+        self.diag_msg.pack(fill="x", pady=(8, 0))
         # -- Rollback
         box = _card(body, "Go back to the previous version")
         self.keep_sw = _switch_row(
@@ -1720,6 +1853,14 @@ class SettingsWindow:
                                        command=self.drop_rollback)
         self.rollback_drop.pack(side="left", padx=8)
         self.refresh_rollback()
+
+    def copy_diagnostics(self):
+        try:
+            text = diagnostics.copy(self.dlg, self.app)
+        except Exception as e:  # noqa: BLE001
+            self.diag_msg.config(text=f"Couldn't copy the diagnostics: {e.__class__.__name__}: {e}", fg="#c0392b")
+            return
+        self.diag_msg.config(text=f"Copied ({len(text.splitlines())} lines). Paste it into your message.", fg="#666666")
 
     def restart_in_safe_mode(self):
         if messagebox.askyesno("Safe Mode", "Toolbox restarts in Safe Mode now. Work that isn't saved in an open tool "
@@ -1870,6 +2011,7 @@ class SettingsWindow:
             self.app.size_listeners.remove(self.sync_sizes)
         except ValueError:
             pass
+        self._drop_launch_listener()
         self.dlg.destroy()
 
     # ---- sizes
@@ -2108,6 +2250,25 @@ class SettingsWindow:
         tk.Label(recent, text="A tool that is busy (converting, playing music, ...) is not closed while it is working. "
                               "Tools you switched on below stay open for good.", font=(UI, 9), fg="#666666",
                  anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(4, 0))
+        self.idle_switch = _switch_row(
+            recent, "Close background tools that have nothing to do",
+            "On by default. A tool that is running behind the menu without being set to stay open for good closes by itself "
+            "after 30 minutes with no task going on in it (a download, conversion, music, ... keeps it open). If it has work that "
+            "isn't saved, Toolbox asks first.", self.app.idle_close_enabled(), lambda on: self.app.set_idle_close(on))
+        mods = _card(body, "Mod manager")
+        self.mod_link_switches = {}
+        for scheme, title, hint in (
+                ("nxm", "Open Nexus Mods download links here",
+                 "The green Mod Manager Download button on Nexus Mods installs Stardew Valley and Palworld mods in the Toolbox. "
+                 "Turning this off gives the links back to the program that had them before."),
+                ("ror2mm", "Open Thunderstore install links here",
+                 "The Install with Mod Manager button on Thunderstore puts the mod in the right game and profile.")):
+            self.mod_link_switches[scheme] = _switch_row(mods, title, hint, self.app.mod_link_on(scheme),
+                                                         lambda on, sc=scheme: self.app.set_mod_link(sc, on))
+        self.mod_watch_switch = _switch_row(
+            mods, "Look for mod updates when Toolbox starts",
+            "About twenty seconds after start (at most every 12 hours) the mods of the games you used are checked, and a notification "
+            "names the ones that have a newer version.", self.app.mod_watch_enabled(), lambda on: self.app.set_mod_watch(on))
         box = _card(body, "Keep a tool open for good")
         self.keep_switches = {}
         self.launch_switches = {}
@@ -2128,6 +2289,23 @@ class SettingsWindow:
                 lambda on, e=entry: self.set_launch(e, on))
         if not entries:
             tk.Label(box, text="No tools yet.", anchor="w").pack(fill="x")
+        if self.sync_launch not in self.app.autolaunch_listeners:
+            self.app.autolaunch_listeners.append(self.sync_launch)           # the switches inside Reminders / Automation Hub change these too
+            self.dlg.bind("<Destroy>", self._drop_launch_listener, add="+")
+
+    def sync_launch(self):
+        """"Launch when Toolbox launches" / "keep open" was changed somewhere else: show it here."""
+        for entry in self.app.ordered_tools():
+            eid = entry.get("id", entry["name"])
+            self._show_switch(self.launch_switches.get(eid), self.app.is_autolaunch(entry))
+            self._show_switch(self.keep_switches.get(eid), self.app.is_keep_open(entry))
+
+    def _drop_launch_listener(self, event=None):
+        if event is None or event.widget is self.dlg:
+            try:
+                self.app.autolaunch_listeners.remove(self.sync_launch)
+            except ValueError:
+                pass
 
     def _clear_button(self, row, entry, eid):
         btn = tk.Button(row, text="Clear settings", font=(UI, 9), command=lambda: self.clear_settings(entry, eid))

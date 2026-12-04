@@ -335,7 +335,171 @@ def remove_installed(dest):
     _prune_dirs(dest, rels)
 
 
+DELTA = "delta.json"                                # in the payload of an update file (see installer/make_payload.py)
+
+
+def read_delta(payload):
+    """The delta.json of an update payload, or None for a full payload."""
+    if payload is None:
+        return None
+    try:
+        with zipfile.ZipFile(payload) as z:
+            if DELTA not in z.namelist():
+                return None
+            data = json.loads(z.read(DELTA).decode("utf-8"))
+        return data if isinstance(data.get("files"), dict) else None
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return None
+
+
+def find_installation():
+    """Where Toolbox is installed (for an update file that was double-clicked): the per-user or the all-users folder."""
+    for all_users in (False, True):
+        d = default_dir(all_users)
+        if (d / MANIFEST).is_file() and (d / EXE).is_file():
+            return d
+    return None
+
+
+def delta_problem(payload, delta, dest):
+    """Why this update file cannot be applied to what is installed in `dest` (None when it can). The files the update
+    does not carry must already be installed exactly as they were when the update was made."""
+    dest = Path(dest)
+    try:
+        old = json.loads((dest / HASHES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "This copy of Toolbox cannot be updated with the small update file."
+    with zipfile.ZipFile(payload) as z:
+        carried = set(z.namelist())
+    wrong = [rel for rel, (size, sha) in delta["files"].items()
+             if rel not in carried and (old.get(rel) or [None, None])[1] != sha]
+    if wrong:
+        return (f"This small update is meant for Toolbox {delta.get('from', '?')}, but the installed copy is different "
+                f"({len(wrong)} files do not match). Use the full Toolbox Setup.exe instead.")
+    return None
+
+
+def do_update_delta(payload, delta, dest, want_desktop, want_start, progress, status, stop, all_users=False):
+    """Apply an update file: write the changed files next to their old versions, swap them in, remove files the new
+    version no longer has. Nothing is touched until the check passes and every new file was written."""
+    dest = Path(dest)
+    status("Preparing...")
+    problem = delta_problem(payload, delta, dest)
+    if problem:
+        raise InstallError(problem)
+    close_running_toolbox()
+    root = dest.resolve()
+    try:
+        old_hashes = json.loads((dest / HASHES).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old_hashes = {}
+    old_rels = []
+    if (dest / MANIFEST).is_file():
+        old_rels = [ln.strip() for ln in (dest / MANIFEST).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    staged = []                                                   # (temporary file, final file, relative path)
+    hashes = {rel: old_hashes[rel] for rel in delta["files"] if rel in old_hashes}
+    try:
+        with zipfile.ZipFile(payload) as z:
+            infos = [i for i in z.infolist() if not i.is_dir() and i.filename != DELTA]
+            total = sum(i.file_size for i in infos) or 1
+            try:
+                free = shutil.disk_usage(dest).free
+            except OSError:
+                free = None
+            if free is not None and free < total + (100 << 20):
+                raise InstallError(f"Not enough free disk space: the update needs about {total / 1e6 + 100:.0f} MB "
+                                   f"but only {free / 1e6:.0f} MB is free on that drive.")
+            done = 0
+            for info in infos:
+                if stop():
+                    raise Cancelled()
+                final = (dest / info.filename).resolve()
+                if root not in final.parents:
+                    continue
+                final.parent.mkdir(parents=True, exist_ok=True)
+                temp = final.with_name(final.name + ".tbnew")
+                digest = hashlib.sha256()
+                staged.append((temp, final, final.relative_to(root).as_posix()))
+                with z.open(info) as src, open(temp, "wb") as out:
+                    while True:
+                        chunk = src.read(1 << 20)
+                        if not chunk:
+                            break
+                        out.write(chunk)
+                        digest.update(chunk)
+                        done += len(chunk)
+                        progress(done / total * 0.85)
+                hashes[staged[-1][2]] = [temp.stat().st_size, digest.hexdigest()]
+                status(f"Copying files... {int(done / total * 100)}%")
+        for rel, (size, sha) in delta["files"].items():           # what was written must be what the update promised
+            if rel in hashes and hashes[rel][1] != sha:
+                raise InstallError("The update file is damaged (a file does not match its checksum). Download it again.")
+        status("Replacing files...")
+        for temp, final, rel in staged:
+            for attempt in range(20):
+                try:
+                    os.replace(temp, final)
+                    break
+                except OSError:
+                    if attempt == 19:
+                        raise InstallError("Toolbox seems to be running. Close it and try again.") from None
+                    time.sleep(0.5)
+        progress(0.9)
+        gone = [rel for rel in old_rels if rel not in delta["files"] and rel not in (HASHES, MANIFEST)]
+        for rel in gone:
+            target = (dest / rel).resolve()
+            if root in target.parents:
+                try:
+                    shutil.rmtree(target) if target.is_dir() else target.unlink()
+                except OSError:
+                    pass
+        _prune_dirs_keep(dest, gone)
+        (dest / HASHES).write_text(json.dumps(hashes), encoding="utf-8")
+        rels = list(delta["files"]) + [HASHES]
+        (dest / MANIFEST).write_text("\n".join(rels + [MANIFEST]), encoding="utf-8")
+        status("Creating shortcuts...")
+        progress(0.93)
+        paths = shortcut_paths(True) if all_users else shortcut_paths()
+        if want_desktop:
+            make_shortcut(paths["desktop"], dest / EXE, dest)
+        if want_start:
+            make_shortcut(paths["startmenu"], dest / EXE, dest)
+        progress(0.97)
+        size_kb = sum(v[0] for v in delta["files"].values()) / 1024
+        register_uninstall(dest, size_kb, True) if all_users else register_uninstall(dest, size_kb)
+        refresh_icons()
+        progress(1.0)
+        status("Done.")
+    except (Cancelled, OSError, zipfile.BadZipFile, InstallError) as e:
+        for temp, _final, _rel in staged:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+        if isinstance(e, (Cancelled, InstallError)):
+            raise
+        raise InstallError(f"Updating failed: {e}") from None
+
+
+def _prune_dirs_keep(dest, rel_paths):
+    """Remove the folders that became empty after files were deleted (never the install folder itself)."""
+    dirs = set()
+    for rel in rel_paths:
+        parent = Path(rel).parent
+        while str(parent) not in ("", "."):
+            dirs.add(parent)
+            parent = parent.parent
+    for d in sorted(dirs, key=lambda x: len(x.parts), reverse=True):
+        try:
+            (Path(dest) / d).rmdir()
+        except OSError:
+            pass
+
+
 def do_install(payload, dest, want_desktop, want_start, progress, status, stop, all_users=False):
+    delta = read_delta(payload)
+    if delta:
+        return do_update_delta(payload, delta, dest, want_desktop, want_start, progress, status, stop, all_users)
     dest = Path(dest)
     status("Preparing...")
     close_running_toolbox()
@@ -937,6 +1101,21 @@ def run_uninstall(dest, remove_data, all_users=False, all_data=False, also=None)
                          creationflags=NO_WINDOW | DETACHED, close_fds=True, shell=True)
 
 
+def silent_install(dest, payload=None):
+    """Install (or update) without any window. Returns the exit code: 0 = done, 1 = failed (the reason is printed)."""
+    payload = payload or find_resource("payload.zip")
+    if payload is None:
+        print("This installer is missing its program files (payload.zip).")
+        return 1
+    try:
+        do_install(payload, dest, False, False, lambda f: None, lambda t: None, lambda: False)
+    except (InstallError, Cancelled) as e:
+        print(f"Install failed: {e}")
+        return 1
+    print(f"Installed to {dest}")
+    return 0
+
+
 def _option(argv, name):
     return argv[argv.index(name) + 1] if name in argv and argv.index(name) + 1 < len(argv) else None
 
@@ -955,8 +1134,21 @@ def main(argv=None):
         if installed_scope(dest) == "all" and not is_admin() and relaunch_elevated(["--update", dest]):
             return                                               # the administrator copy does the update
         Installer(update_dest=dest).mainloop()
+    elif "--silent" in argv:                                     # no window: for the automatic test on GitHub
+        sys.exit(silent_install(_option(argv, "--dir") or str(default_dir())))
     elif "--uninstall" in argv or "uninstall" in Path(sys.executable).stem.lower():
         start_uninstall()
+    elif read_delta(find_resource("payload.zip")) is not None:   # an update file that was double-clicked
+        dest = find_installation()
+        if dest is None:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showinfo("Toolbox update", "This is a small update file for Toolbox, but Toolbox is not "
+                                "installed on this PC. Use Toolbox Setup.exe for a fresh install.")
+            return
+        if installed_scope(dest) == "all" and not is_admin() and relaunch_elevated(["--update", str(dest)]):
+            return
+        Installer(update_dest=str(dest)).mainloop()
     else:
         Installer().mainloop()
 

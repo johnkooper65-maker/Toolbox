@@ -43,10 +43,42 @@ def widget_id(key):
     return str(key)[len(WIDGET):]
 
 
-def widget_size(kind, cols=99):
-    """(cells wide, cells high) of a widget, never wider than the grid."""
-    w, h = WIDGET_KINDS.get(kind, ("", (2, 1), ""))[1]
+# the sizes a widget can be given from its right-click menu: label -> (cells wide, cells high)
+WIDGET_SIZES = {"Small": (2, 1), "Medium": (2, 2), "Wide": (4, 1), "Large": (4, 2), "Tall": (2, 3), "Huge": (4, 3)}
+MAX_WIDGET_W, MAX_WIDGET_H = 6, 4
+
+
+def clean_size(size):
+    """A saved size as (w, h), or None when it is missing or not a sensible size."""
+    try:
+        w, h = size
+        w, h = int(w), int(h)
+    except (TypeError, ValueError):
+        return None
+    if 1 <= w <= MAX_WIDGET_W and 1 <= h <= MAX_WIDGET_H:
+        return w, h
+    return None
+
+
+def widget_size(kind, cols=99, size=None):
+    """(cells wide, cells high) of a widget (its own size when it was resized), never wider than the grid."""
+    w, h = clean_size(size) or WIDGET_KINDS.get(kind, ("", (2, 1), ""))[1]
     return max(1, min(w, cols)), h
+
+
+def set_widget_size(custom, wid, w, h):
+    """Resize a widget. Returns False for an unknown widget or a size that is not allowed."""
+    new = clean_size((w, h))
+    lst = widgets(custom)
+    entry = next((x for x in lst if x["id"] == wid), None)
+    if entry is None or new is None:
+        return False
+    if new == WIDGET_KINDS[entry["kind"]][1]:
+        entry.pop("size", None)                       # the normal size is not saved
+    else:
+        entry["size"] = list(new)
+    custom["widgets"] = lst
+    return True
 
 
 # ---------------------------------------------------------------- placing
@@ -164,8 +196,31 @@ def folders(custom):
                 seen.add(k)
         ids.add(f["id"])
         out.append({"id": f["id"], "name": _clean_name(f.get("name")), "icon": f.get("icon") if isinstance(f.get("icon"), str) else "",
-                    "keys": keys, "open": f.get("open", True) is not False})
+                    "keys": keys, "open": f.get("open", True) is not False,
+                    "color": f.get("color") if f.get("color") in FOLDER_COLORS else ""})
     return out
+
+
+# folder colours: name -> (top, bottom) of the folder tile's gradient. "" (not in the list) = the usual grey-blue.
+FOLDER_COLORS = {"Blue": ("#60a5fa", "#1d4ed8"), "Green": ("#4ade80", "#15803d"), "Red": ("#f87171", "#b91c1c"),
+                 "Orange": ("#fb923c", "#c2410c"), "Yellow": ("#facc15", "#a16207"), "Purple": ("#c084fc", "#7e22ce"),
+                 "Pink": ("#f472b6", "#be185d"), "Teal": ("#2dd4bf", "#0f766e"), "Grey": ("#cbd5e1", "#64748b")}
+DEFAULT_FOLDER_COLORS = ("#94a3b8", "#475569")
+
+
+def folder_colors(name):
+    return FOLDER_COLORS.get(name, DEFAULT_FOLDER_COLORS)
+
+
+def set_folder_color(custom, fid, name):
+    """Give a folder a colour (a name from FOLDER_COLORS; anything else puts the usual colour back)."""
+    lst = folders(custom)
+    f = next((f for f in lst if f["id"] == fid), None)
+    if f is None:
+        return False
+    f["color"] = name if name in FOLDER_COLORS else ""
+    save_folders(custom, lst)
+    return True
 
 
 def save_folders(custom, lst):
@@ -322,7 +377,10 @@ def widgets(custom):
     for w in raw:
         if isinstance(w, dict) and isinstance(w.get("id"), str) and w["id"] and w["id"] not in ids and w.get("kind") in WIDGET_KINDS:
             ids.add(w["id"])
-            out.append({"id": w["id"], "kind": w["kind"]})
+            item = {"id": w["id"], "kind": w["kind"]}
+            if clean_size(w.get("size")):
+                item["size"] = list(clean_size(w.get("size")))
+            out.append(item)
     return out[:MAX_WIDGETS]
 
 

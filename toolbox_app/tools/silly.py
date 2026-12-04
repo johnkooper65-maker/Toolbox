@@ -235,7 +235,7 @@ class FireplaceApp(App):
         self.image_item = self.canvas.create_image(0, 0, anchor="nw")
         self.msg = self.canvas.create_text(self.px // 2, self.px // 2, fill="#f3c9a0", font=("Segoe UI", 12), width=dpi.px(380),
                                            text="Lighting the fire...")
-        resizer.make_resizable(self.canvas, key="silly.fireplace", min_size=(240, 240), on_resize=self.resized)
+        resizer.make_resizable(self.canvas, key="silly.fireplace", min_size=(240, 240), on_resize=self.resized, wheel=True)
         row = tk.Frame(self.frame)
         row.pack(fill="x")
         tk.Checkbutton(row, text="Crackling sound", variable=self.sound_var, command=self.sound_changed).pack(side="left")
@@ -658,7 +658,7 @@ class BallApp(App):
         self.canvas = tk.Canvas(self.frame, width=self.base, height=self.base, highlightthickness=0, bg=tool.palette()["surface"])
         self.canvas.pack(pady=(6, 4))
         self.canvas._own_bg = True
-        resizer.make_resizable(self.canvas, key="silly.ball", min_size=(200, 200))
+        resizer.make_resizable(self.canvas, key="silly.ball", min_size=(200, 200), wheel=True)
         self.hint = tk.Label(self.frame, text="Think of a question, then shake the ball: drag it back and forth with the "
                                               "mouse, or press the button.", wraplength=420)
         self.hint.pack()
@@ -763,7 +763,7 @@ class SpinnerApp(App):
         self.canvas = tk.Canvas(self.frame, width=self.base, height=self.base, highlightthickness=0, bg=tool.palette()["surface"])
         self.canvas.pack(pady=(6, 4))
         self.canvas._own_bg = True
-        resizer.make_resizable(self.canvas, key="silly.spinner", min_size=(200, 200))
+        resizer.make_resizable(self.canvas, key="silly.spinner", min_size=(200, 200), wheel=True)
         self.rpm = tk.Label(self.frame, text="0 rpm", font=("Segoe UI", 12, "bold"))
         self.rpm.pack()
         row = tk.Frame(self.frame)
@@ -1352,7 +1352,10 @@ class GifApp(App):
         if self.busy:
             return False
         kind, name = self.kind()
-        query = " ".join(self.query.get().split()) if kind in ("giphy", "klipy") else ""
+        true_random = self.source.get() == se.TRUE_RANDOM_LABEL
+        # the search words belong to the Giphy / Klipy search only: "True random" never uses them (words left over from an
+        # earlier search used to make Giphy / Klipy say "found nothing" now and then)
+        query = " ".join(self.query.get().split()) if kind in ("giphy", "klipy") and not true_random else ""
         if kind in ("giphy", "klipy") and not type(self.tool).gif_key(sm.GIPHY_KEY_CFG if kind == "giphy" else sm.KLIPY_KEY_CFG):
             self.status.config(text="%s needs your own free API key (Settings > Your data)." % kind.capitalize(), fg="#d9534f")
             return False
@@ -1364,13 +1367,37 @@ class GifApp(App):
         cls = type(self.tool)
         self.leave_big()
 
-        def work():
-            url, note = self.find(kind, name, query, cls)
+        def one(k, n, q):
+            url, note = self.find(k, n, q, cls)
             data = cls.media_get(url)
-            if kind == "cats" and not se.is_gif_data(data):
+            if k == "cats" and not se.is_gif_data(data):
                 raise se.SillyError("That wasn't a GIF. Try again.")
             frames, delays = se.gif_frames(data)
             return data, url, note, frames, delays
+
+        def work():
+            if not true_random:
+                try:
+                    return one(kind, name, query)
+                except se.SillyError as e:
+                    if kind != "cats" or "wasn't a GIF" not in str(e):
+                        raise
+                    return one(kind, name, query)                 # the cat site now and then sends a video: one more try
+            # "True random": when one source fails or sends something unusable, the next source is tried, so a bad pick
+            # (a slow site, a cat that is not a GIF, a rate limit) never shows up as an error while another source works
+            cls_ = type(self.tool)
+            order = [kind] + [k for k in sm.true_random_kinds(bool(cls_.gif_key(sm.GIPHY_KEY_CFG)), bool(cls_.gif_key(sm.KLIPY_KEY_CFG))) if k != kind]
+            tail = order[1:]
+            random.shuffle(tail)
+            last = None
+            for k in [kind] + tail:
+                try:
+                    return one(k, None, "")
+                except se.SillyError as e:
+                    last = e
+                except Exception as e:                            # noqa: BLE001 - any odd answer: try the next source
+                    last = se.SillyError("That GIF could not be read.")
+            raise last if last is not None else se.SillyError("That didn't work.")
 
         def done(result, error):
             self.busy = False
@@ -2394,17 +2421,78 @@ class WikiApp(App):
 
 # ------------------------------------------------------------------------------------------------ useless button
 class UselessApp(App):
+    """The useless button. It does nothing, but it reacts: it changes colour and mood as the count grows, runs away, shakes,
+    goes on strike when it is mashed, charges when it is held, answers a right click, and puts on small shows at some
+    counts (confetti, a loading bar that gets stuck, a fake self-destruct, emoji rain, a rainbow). The rules are in
+    silly_engine.UselessButton."""
+    ARENA_H = 250
+    EMOJI = ("\U0001F518", "\U0001F5B1", "\U0001F446", "\U0001F6AB", "\U0001F937", "\U0001F4A4", "\U0001F355", "\U0001F954")
+
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         self.logic = se.UselessButton(int(tool.cfg.get("useless_count", 0) or 0))
-        self.btn = tk.Button(self.frame, text="PRESS ME", font=("Segoe UI", 20, "bold"), fg="#ffffff", bg="#2e7d32",
-                             activebackground="#388e3c", padx=36, pady=22, relief="raised", bd=6, command=self.press)
-        self.btn.pack(pady=(40, 14))
+        self.dodges = 0                  # presses in which the button still runs away
+        self.pos = (0.5, 0.5)            # where the middle of the button is (share of the width / height)
+        self.shift = (0, 0)              # a small shake on top of that, in pixels
+        self.sys = None                  # the confetti that is flying
+        self.drops = []                  # the emoji that are falling
+        self.fx_running = False
+        self.strike_left = 0
+        self.rainbow_left = 0
+        self.hold_job = None
+        self._loading = False
+        self.arena = tk.Canvas(self.frame, height=dpi.px(self.ARENA_H), highlightthickness=0, bd=0)
+        self.arena.pack(fill="x", padx=10, pady=(20, 0))
+        try:
+            self.arena.configure(bg=tool.palette()["bg"])
+        except (tk.TclError, KeyError, AttributeError):
+            pass
+        label, bg, hover = self.logic.look()
+        self.btn = tk.Button(self.arena, text=label, font=("Segoe UI", 20, "bold"), fg="#ffffff", bg=bg, activebackground=hover,
+                             padx=36, pady=22, relief="raised", bd=6, command=self.press, disabledforeground="#eeeeee")
+        self.btn._keep_colors = True
+        self.btn_item = self.arena.create_window(0, 0, window=self.btn, anchor="center")
+        self.arena.bind("<Configure>", lambda e: self.place_button())
+        self.btn.bind("<Button-3>", self.right_click)
+        self.btn.bind("<ButtonPress-1>", self.hold_start, add="+")
+        self.btn.bind("<ButtonRelease-1>", self.hold_end, add="+")
+        self.btn.bind("<Double-Button-1>", lambda e: self.msg.config(text=se.DOUBLE_CLICK), add="+")
         self.count = tk.Label(self.frame, text=f"Pressed {self.logic.count} times", font=("Segoe UI", 11))
-        self.count.pack()
+        self.count.pack(pady=(8, 0))
+        self.bar = ttk.Progressbar(self.frame, mode="determinate", maximum=100, length=dpi.px(260))     # shown only while something loads
         self.msg = tk.Label(self.frame, text="", font=("Segoe UI", 13, "italic"), wraplength=480, justify="center", height=3)
         self.msg.pack(pady=10)
+        self.place_button()
 
+    def retheme(self):
+        try:
+            self.arena.configure(bg=self.tool.palette()["bg"])
+        except (tk.TclError, KeyError, AttributeError):
+            pass
+
+    # ---- where the button is
+    def size(self):
+        return max(60, self.arena.winfo_width()), max(60, self.arena.winfo_height())
+
+    def place_button(self):
+        w, h = self.size()
+        try:
+            self.arena.coords(self.btn_item, w * self.pos[0] + self.shift[0], h * self.pos[1] + self.shift[1])
+        except tk.TclError:
+            pass
+
+    def refresh_look(self):
+        if self.strike_left > 0 or self.rainbow_left > 0:
+            return
+        label, bg, hover = self.logic.look()
+        self.btn.config(text=label, bg=bg, activebackground=hover)
+
+    def jump(self):
+        """Run away to another spot (the button is always completely inside the box)."""
+        self.pos = (random.uniform(0.15, 0.85), random.uniform(0.2, 0.8))
+        self.place_button()
+
+    # ---- the press
     def press(self):
         text = self.logic.press()
         n = self.logic.count
@@ -2421,6 +2509,191 @@ class UselessApp(App):
             self.tool.save()
         self.btn.config(relief="sunken")
         self.later(90, lambda: self.btn.config(relief="raised"))
+        self.refresh_look()
+        self.react(self.logic.extras())
+
+    def react(self, extras):
+        if self.dodges > 0:
+            self.dodges -= 1
+            if self.dodges:
+                self.jump()
+            else:
+                self.pos = (0.5, 0.5)
+                self.place_button()
+                self.msg.config(text="Caught it every time. The button is back in the middle, out of breath.")
+        if extras["strike"]:
+            self.strike()
+            return
+        milestone = extras["milestone"]
+        if milestone:
+            name, text = milestone
+            if text:
+                self.msg.config(text=text)
+            action = {"confetti": self.confetti, "toast": self.confetti, "loading": self.loading, "dodge": self.start_dodge,
+                      "selfdestruct": self.selfdestruct, "rain": self.rain, "rainbow": self.rainbow}.get(name)
+            if action is not None:
+                action()
+        elif extras["quick"]:
+            self.quick(extras["quick"])
+
+    # ---- small reactions
+    def nudge(self, steps):
+        for i, step in enumerate(steps):
+            self.later(35 * i, lambda st=step: self.set_shift(st))
+
+    def set_shift(self, step):
+        self.shift = step
+        self.place_button()
+
+    def quick(self, name):
+        if name == "shake":
+            self.nudge([(-9, 0), (9, 0), (-7, 0), (7, 0), (-4, 0), (4, 0), (0, 0)])
+        elif name == "wiggle":
+            self.nudge([(0, -7), (0, 7), (0, -5), (0, 5), (0, -2), (0, 2), (0, 0)])
+        elif name in ("grow", "shrink"):
+            self.btn.config(font=("Segoe UI", 27 if name == "grow" else 14, "bold"))
+            self.later(260, lambda: self.btn.config(font=("Segoe UI", 20, "bold")))
+
+    def right_click(self, event=None):
+        self.msg.config(text=self.logic.right_click())
+        return "break"
+
+    # ---- holding the button
+    def hold_start(self, event=None):
+        self.hold_end()
+        if not getattr(self, "_loading", False):
+            self.hold_job = self.later(300, lambda: self.hold_tick(3))      # a plain click never shows the charge bar
+
+    def hold_tick(self, step):
+        self.hold_job = None
+        step += 1
+        total = int(se.HOLD_SECONDS * 10)
+        try:
+            if not self.bar.winfo_manager():
+                self.bar.pack(pady=(6, 0), before=self.msg)
+            self.bar.configure(value=min(100, 100 * step / total))
+        except tk.TclError:
+            return
+        if step >= total:
+            self.msg.config(text=self.logic.hold_message())
+            return
+        self.hold_job = self.later(100, lambda: self.hold_tick(step))
+
+    def hold_end(self, event=None):
+        if self.hold_job is not None:
+            try:
+                self.tool.after_cancel(self.hold_job)
+            except tk.TclError:
+                pass
+            self.hold_job = None
+        if not getattr(self, "_loading", False) and self.bar.winfo_manager():
+            self.bar.pack_forget()
+
+    # ---- on strike
+    def strike(self):
+        self.strike_left = se.STRIKE_SECONDS
+        self.btn.config(state="disabled", text="ON STRIKE", bg="#616161")
+        self.msg.config(text=f"Too much pressing. The button is on strike for {self.strike_left} seconds (union rules).")
+        self.later(1000, self.strike_tick)
+
+    def strike_tick(self):
+        self.strike_left -= 1
+        if self.strike_left <= 0:
+            self.btn.config(state="normal")
+            self.refresh_look()
+            self.msg.config(text="The button is back at work. It is still doing nothing.")
+            return
+        self.msg.config(text=f"On strike for {self.strike_left} more second{'s' if self.strike_left != 1 else ''}. The button wants a snack.")
+        self.later(1000, self.strike_tick)
+
+    # ---- the shows
+    def start_dodge(self):
+        self.dodges = se.DODGE_PRESSES
+
+    def selfdestruct(self):
+        for i, text in enumerate(se.SELFDESTRUCT):
+            self.later(900 * i, lambda t=text, k=i: (self.msg.config(text=t), self.quick("shake") if k < 3 else None))
+
+    def loading(self):
+        self._loading = True
+        self.bar.configure(value=0)
+        self.bar.pack(pady=(6, 0), before=self.msg)
+        self.msg.config(text="Loading absolutely nothing...")
+        self.load_step(0)
+
+    def load_step(self, i):
+        try:
+            self.bar.configure(value=min(99, i * 3.3))
+        except tk.TclError:
+            return
+        if i < 30:
+            self.later(80, lambda: self.load_step(i + 1))
+        else:
+            self.msg.config(text="Stuck at 99%. As is tradition.")
+            self.later(2600, self.load_done)
+
+    def load_done(self):
+        self._loading = False
+        self.bar.pack_forget()
+
+    def rainbow(self):
+        self.rainbow_left = 40
+        self.rainbow_step()
+
+    def rainbow_step(self):
+        import colorsys
+        if self.rainbow_left <= 0:
+            self.refresh_look()
+            return
+        hue = (40 - self.rainbow_left) / 12.0 % 1.0
+        r, g, b = (int(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.75, 0.85))
+        col = "#%02x%02x%02x" % (r, g, b)
+        self.rainbow_left -= 1
+        self.btn.config(bg=col, activebackground=col)
+        self.later(120, self.rainbow_step)
+
+    def confetti(self):
+        w, h = self.size()
+        if self.sys is None:
+            self.sys = se.Confetti(w, h)
+        self.sys.w, self.sys.h = w, h
+        self.sys.burst(0, h, 62, count=60)
+        self.sys.burst(w, h, 118, count=60)
+        self.start_fx()
+
+    def rain(self):
+        w, h = self.size()
+        for _ in range(45):
+            self.drops.append({"x": random.uniform(10, w - 10), "y": -random.uniform(0, 220), "vy": random.uniform(110, 260),
+                               "e": random.choice(self.EMOJI), "size": random.choice((14, 16, 18, 22))})
+        self.start_fx()
+
+    def start_fx(self):
+        if not self.fx_running:
+            self.fx_running = True
+            self.later(33, self.tick)
+
+    def tick(self):
+        if not self.ok():
+            return
+        c = self.arena
+        w, h = self.size()
+        alive = self.sys.step(0.033) if self.sys is not None else False
+        for d in self.drops:
+            d["y"] += d["vy"] * 0.033
+        self.drops = [d for d in self.drops if d["y"] < h + 30]
+        c.delete("fx")
+        if alive:
+            for p in self.sys.pieces:
+                c.create_rectangle(p["x"] - p["w"] / 2, p["y"] - p["h"] / 2, p["x"] + p["w"] / 2, p["y"] + p["h"] / 2,
+                                   fill=p["color"], outline="", tags="fx")
+        for d in self.drops:
+            c.create_text(d["x"], d["y"], text=d["e"], font=("Segoe UI Emoji", d["size"]), tags="fx")
+        if alive or self.drops:
+            self.later(33, self.tick)
+        else:
+            self.sys = None
+            self.fx_running = False
 
 
 # ------------------------------------------------------------------------------------------------ confetti

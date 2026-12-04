@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import dpi, resizer
 from toolbox_app import trim_engine as te
+from toolbox_app import transcribe_engine as tre
 from toolbox_app.core import BaseTool, Cancelled, load_config, log_error, open_folder, save_config
 
 CONFIG_KEY = "videotrim"
@@ -15,6 +16,9 @@ PREVIEW_DELAY_MS = 120                         # wait for the mouse to stop befo
 NAME_BAD = '<>:"/\\|?*'
 PAD = {"padx": 10, "pady": (10, 0)}
 SAVE_FOLDER_SAME = "Next to the original"
+SUBS_NONE = "Don't use subtitles"
+SUBS_FILE_LABEL = "Save a matching .srt file"
+SUBS_BURN_LABEL = "Draw them into the video"
 
 
 def _card(parent):
@@ -120,6 +124,7 @@ class VideoTrimTool(BaseTool):
         self.job_stop = threading.Event()
         self._pv_after, self._pv_busy, self._pv_want = None, False, None
         self.pal = None
+        self.subs, self.subs_path = None, None             # subtitles of the opened video (list of Segment) and where they came from
         cfg = load_config().get(CONFIG_KEY, {})
         self.cfg = cfg if isinstance(cfg, dict) else {}
         self._build()
@@ -208,6 +213,18 @@ class VideoTrimTool(BaseTool):
         self.mute_cb = tk.Checkbutton(opts, text="Remove the sound", variable=self.mute_var, anchor="w",
                                       command=self.options_changed)
         self.mute_cb.pack(fill="x", pady=(6, 0))
+        srow = tk.Frame(opts)
+        srow.pack(fill="x", pady=(8, 0))
+        tk.Label(srow, text="Subtitles").pack(side="left")
+        self.subs_var = tk.StringVar(value=SUBS_NONE)
+        self.subs_box = ttk.Combobox(srow, textvariable=self.subs_var, state="disabled", width=30,
+                                     values=[SUBS_NONE, SUBS_FILE_LABEL, SUBS_BURN_LABEL])
+        self.subs_box.pack(side="left", padx=(8, 0))
+        self.subs_box.bind("<<ComboboxSelected>>", lambda e: self.options_changed())
+        self.subs_btn = tk.Button(srow, text="Choose .srt…", padx=8, pady=1, command=self.choose_subs)
+        self.subs_btn.pack(side="left", padx=(8, 0))
+        self.subs_label = tk.Label(opts, text="", font=("Segoe UI", 9), fg="#666666", anchor="w", justify="left", wraplength=500)
+        self.subs_label.pack(fill="x", pady=(2, 0))
         self.mode_note = tk.Label(opts, text="", font=("Segoe UI", 9), fg="#666666", anchor="w", justify="left",
                                   wraplength=500)
         self.mode_note.pack(fill="x", pady=(4, 0))
@@ -320,6 +337,7 @@ class VideoTrimTool(BaseTool):
         chosen = next((label for label, ext in choices if ext == want), choices[0][0])
         self.fmt_var.set(chosen)
         self.name_var.set(Path(path).stem + " (trimmed)")
+        self._find_subs(path)
         self.cfg["last_dir"] = str(Path(path).parent)
         self.show_editor(True)
         self.bar.set(duration=info.duration, start=0, end=info.duration, pos=0)
@@ -461,6 +479,9 @@ class VideoTrimTool(BaseTool):
             return
         fmt = self.current_format()
         fast_ok = te.fast_possible(self.info, fmt)
+        burn = self.subs_mode() == "burn"
+        if burn:
+            fast_ok = False                                  # drawing subtitles means the pictures are made again
         self.fast_rb.configure(state="normal" if fast_ok else "disabled")
         if not fast_ok and self.mode_var.get() == "fast":
             self.mode_var.set("exact")
@@ -471,6 +492,8 @@ class VideoTrimTool(BaseTool):
             note = "A GIF is always saved again (exactly), keeping its size, speed and see-through parts."
         elif te.resolve_format(self.info, fmt) == "gif":
             note = "Saved as a GIF: small and silent, 12 pictures a second."
+        elif burn:
+            note = "Drawing the subtitles into the pictures means the video is saved again (exactly)."
         elif not fast_ok:
             note = "Saving in another format means the video is saved again (exactly)."
         elif self.mode_var.get() == "fast":
@@ -478,11 +501,69 @@ class VideoTrimTool(BaseTool):
         else:
             note = ""
         self.mode_note.configure(text=note)
+        self._subs_state()
         self.cfg.update({"format": fmt, "mode": self.mode_var.get(), "quality": self.current_quality(),
                          "mute": bool(self.mute_var.get())})
         folder = self.folder_var.get()
         self.cfg["folder"] = "" if folder == SAVE_FOLDER_SAME else folder
         save_config({CONFIG_KEY: self.cfg})
+
+    # ------------------------------------------------------------ subtitles
+    def subs_mode(self):
+        if not self.subs:
+            return ""
+        return {SUBS_FILE_LABEL: "file", SUBS_BURN_LABEL: "burn"}.get(self.subs_var.get(), "")
+
+    def _subs_state(self):
+        """What the subtitles row shows: enabled once subtitles are loaded; drawing them is not possible into a GIF."""
+        gif_out = bool(self.info) and te.resolve_format(self.info, self.current_format()) == "gif"
+        if self.subs and gif_out and self.subs_var.get() == SUBS_BURN_LABEL:
+            self.subs_var.set(SUBS_FILE_LABEL)
+        self.subs_box.configure(state="readonly" if (self.subs and self.info and not self.info.is_gif) else "disabled")
+        if self.subs and self.subs_path:
+            self.subs_label.configure(text=f"{Path(self.subs_path).name}: {len(self.subs)} subtitles")
+        elif self.info and not self.info.is_gif:
+            self.subs_label.configure(text="Choose an .srt file (or make one with the Transcriber) to cut the subtitles along with "
+                                           "the video. An .srt next to the video with the same name is found by itself.")
+        else:
+            self.subs_label.configure(text="")
+
+    def load_subs(self, path):
+        """Read an .srt file as this video's subtitles. Returns True when it worked."""
+        try:
+            raw = Path(path).read_bytes()
+            text = raw.decode("utf-8-sig", errors="replace")
+            self.subs = tre.parse_srt(text)
+        except (OSError, tre.TranscribeError) as e:
+            messagebox.showwarning("Video trimmer", str(e) if isinstance(e, tre.TranscribeError) else "That file could not be read.",
+                                   parent=self)
+            return False
+        self.subs_path = str(path)
+        if self.subs_var.get() == SUBS_NONE:
+            self.subs_var.set(SUBS_FILE_LABEL)
+        self.options_changed()
+        return True
+
+    def choose_subs(self):
+        start = self.cfg.get("subs_dir") or (str(Path(self.info.path).parent) if self.info else str(Path.home()))
+        path = filedialog.askopenfilename(parent=self, title="Choose the subtitles", initialdir=start,
+                                          filetypes=[("Subtitles", "*.srt *.vtt"), ("All files", "*.*")])
+        if path:
+            self.cfg["subs_dir"] = str(Path(path).parent)
+            self.load_subs(path)
+
+    def _find_subs(self, video_path):
+        """Pick up the .srt that sits next to the video (same name) without being asked."""
+        self.subs, self.subs_path = None, None
+        self.subs_var.set(SUBS_NONE)
+        cand = Path(video_path).with_suffix(".srt")
+        if cand.is_file() and not (self.info and self.info.is_gif):
+            try:
+                self.subs = tre.parse_srt(cand.read_bytes().decode("utf-8-sig", errors="replace"))
+                self.subs_path = str(cand)
+                self.subs_var.set(SUBS_FILE_LABEL)
+            except (OSError, tre.TranscribeError):
+                self.subs = None
 
     def choose_folder(self):
         start = self.cfg.get("folder") or (str(Path(self.info.path).parent) if self.info else str(Path.home()))
@@ -515,6 +596,7 @@ class VideoTrimTool(BaseTool):
             return
         info, fmt, mode = self.info, self.current_format(), self.mode_var.get()
         quality, mute = self.current_quality(), bool(self.mute_var.get())
+        subs, subs_mode = self.subs, self.subs_mode()
         try:
             dst = self.out_path()
         except OSError:
@@ -533,7 +615,7 @@ class VideoTrimTool(BaseTool):
 
         def work():
             return te.trim(info, start, end, dst, fmt, mode, quality, mute, stop=stop,
-                           progress=lambda f: self.post("progress", f))
+                           progress=lambda f: self.post("progress", f), subs=subs, subs_mode=subs_mode)
 
         self.background(work, self._saved)
 

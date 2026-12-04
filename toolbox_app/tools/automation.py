@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from toolbox_app import automation as au
 from toolbox_app import theme
 from toolbox_app.core import BaseTool
+from toolbox_app.launchswitch import LaunchSwitchRow
 from toolbox_app.menu import popup, themed_menu
 from toolbox_app.theme import PALETTES
 from toolbox_app.tools.workflow import WorkflowTool
@@ -135,6 +136,8 @@ class AutomationTool(BaseTool):
         self.add_rule_with("run_workflow", {"name": wf["name"]}, "Run " + wf["name"])
 
     def _build_rules(self, tab):
+        self.launch_row = LaunchSwitchRow(tab, "Automation Hub")           # the same setting as Settings > Tools > Launch when Toolbox launches
+        self.launch_row.pack(fill="x", padx=10, pady=(8, 0))
         bar = tk.Frame(tab)
         bar.pack(fill="x", padx=8, pady=(8, 2))
         tk.Label(bar, text="When something happens, do these things. " + OFF_TEXT, anchor="w", justify="left", wraplength=620,

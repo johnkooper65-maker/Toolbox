@@ -61,11 +61,12 @@ def get(url):
     if "uselessfacts" in url: return json.dumps({"text": f"Octopuses have three hearts number {feed['n']}, which is a fact."}).encode()
     if "catfact" in url: return json.dumps({"fact": f"Cats sleep for a great many hours a day, say {feed['n']}."}).encode()
     return f"{feed['n']} is the number of something quite interesting, trust me."
-lib = se.FactLibrary(store, get, random.Random(5))
+OLD_SOURCES = se.FACT_SOURCES[:2] + (("numbersapi.com", "http://numbersapi.com/random/trivia", "text"),)
+lib = se.FactLibrary(store, get, random.Random(5), sources=OLD_SOURCES)
 check("empty library gives no fact", lib.next_fact() is None and lib.size == 0)
 check("fetch_more adds facts, from all sources", lib.fetch_more(9) == 9 and lib.size == 9 and {f["source"] for f in lib.facts} == {"uselessfacts.jsph.pl", "catfact.ninja", "numbersapi.com"})
 check("saved to disk", os.path.exists(store) and len(json.load(open(store))["facts"]) == 9)
-lib2 = se.FactLibrary(store, get); check("reloaded", lib2.size == 9)
+lib2 = se.FactLibrary(store, get, sources=OLD_SOURCES); check("reloaded", lib2.size == 9)
 shown = [lib.next_fact()["text"] for _ in range(9)]; check("no repeats until all were shown", len(set(shown)) == 9)
 check("offline: cached facts still work", (feed.update(mode="off"), lib2.next_fact())[1] is not None)
 before = feed["n"]; check("offline fetch_more gives up quickly and returns 0", lib2.fetch_more(5) == 0 and feed["n"] - before <= 4 * 3 + 3)
@@ -73,9 +74,9 @@ try: lib2.fetch_one(); check("fetch_one offline raises", False)
 except se.SillyError: check("fetch_one offline raises", True)
 check("junk is refused", not lib.add("hi") and not lib.add("see https://example.com for a long fact about things") and not lib.add("x" * 500) and not lib.add(None))
 check("duplicates ignored (case/punctuation)", lib.add("A brand new fact that is long enough.") and not lib.add("a BRAND new fact, that is long enough!!"))
-dup = se.FactLibrary(os.path.join(T, "d.json"), lambda u: json.dumps({"text": "The very same fact every time, sadly."}).encode() if "useless" in u else (_ for _ in ()).throw(se.SillyError("x")))
+dup = se.FactLibrary(os.path.join(T, "d.json"), lambda u: json.dumps({"text": "The very same fact every time, sadly."}).encode() if "useless" in u else (_ for _ in ()).throw(se.SillyError("x")), sources=OLD_SOURCES)
 check("same fact again is not counted", dup.fetch_more(3) == 1 and dup.size == 1)
-open(os.path.join(T, "bad.json"), "w").write("{not json"); check("bad file ignored", se.FactLibrary(os.path.join(T, "bad.json"), get).size == 0)
+open(os.path.join(T, "bad.json"), "w").write("{not json"); check("bad file ignored", se.FactLibrary(os.path.join(T, "bad.json"), get, sources=OLD_SOURCES).size == 0)
 # ---- wikipedia
 page = {"title": "Cheese", "type": "standard", "extract": "Cheese is a dairy product.", "description": "food",
         "thumbnail": {"source": "https://upload.wikimedia.org/x.jpg"}, "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/Cheese"}}}

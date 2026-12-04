@@ -51,6 +51,17 @@ KEYS = [
      "secret": True, "optional": True, "url": "https://console.curseforge.com/", "button": "Get a free key",
      "hint": "Lets the Mod manager install Minecraft modpacks exported from CurseForge. Sign in on the CurseForge "
              "console, then open API keys."},
+    {"id": "nexus", "label": "Nexus Mods API key (optional)", "tool": "Mod manager", "cfg": "nexus_key",
+     "secret": True, "optional": True, "url": "https://www.nexusmods.com/settings/api-keys", "button": "Open Nexus Mods",
+     "hint": "Lets the Mod manager install Stardew Valley and Palworld mods from the Mod Manager Download button. Log in on Nexus "
+             "Mods, then scroll to Personal API Key at the bottom of that page."},
+    {"id": "igdb_id", "label": "IGDB (Twitch) Client ID (optional)", "tool": "EmuTool", "cfg": "igdb_client_id",
+     "secret": False, "optional": True, "url": "https://dev.twitch.tv/console/apps", "button": "Get a free ID",
+     "hint": "Lets EmuTool look games up on IGDB when no other cover is found. Register an app on the Twitch developer "
+             "console (OAuth Redirect URL: http://localhost, category: Application Integration), then copy its Client ID."},
+    {"id": "igdb_secret", "label": "IGDB (Twitch) Client Secret (optional)", "tool": "EmuTool", "cfg": "igdb_client_secret",
+     "secret": True, "optional": True, "url": "https://dev.twitch.tv/console/apps", "button": "Open the console",
+     "hint": "On the same page: Manage > New Secret. Needs the Client ID above."},
     {"id": "fakeyou", "label": "FakeYou API token (optional)", "tool": "Mic tools", "cfg": "fakeyou_key",
      "secret": True, "optional": True, "url": "https://fakeyou.com/", "button": "Open FakeYou",
      "hint": "Unlocks the FakeYou character voices (type a line, hear it). Log in on FakeYou and paste your API token "

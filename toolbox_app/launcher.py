@@ -9,6 +9,8 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
+from datetime import datetime
+
 from toolbox_app import core
 from toolbox_app import fx
 from toolbox_app.core import COMBINE_KEY, delete_config_keys, load_config, log_error, save_config
@@ -19,6 +21,7 @@ from toolbox_app import windowstate
 from toolbox_app import pagedl
 from toolbox_app import workspace
 from toolbox_app import i18n
+from toolbox_app import themes
 from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime, automation
 from toolbox_app.about import VERSION, show_testers
 from toolbox_app.clock import ClockBox, StopwatchWindow, count_open
@@ -59,6 +62,7 @@ def entry_id(entry):
 DEFAULT_KEEP_OPEN = ("Reminders",)
 
 
+IDLE_CLOSE_MINUTES = 30      # a tool in the background that has nothing to do for this long closes itself (the person can switch that off)
 RECENT_TICK_MS = 15_000     # how often tools waiting in the background are checked ("Recently used tools" setting)
 RECENT_DEFAULT = {"on": False, "count": 3, "minutes": 10}
 WARM_UP_MS = 4000       # when the heavy libraries start loading in the background (after the opening animation)
@@ -105,6 +109,7 @@ class Launcher:
         self._panels = []                   # folder / "+" / App screen windows that are open over the menu
         self.kept = {}                      # tools left running behind the menu: {tool id: tool screen}
         self.recent_hold = {}               # tools kept by the "Recently used tools" setting: {id: close time, None = on screen}
+        self.idle_since = {}                # background tools that have nothing to do: {tool id: since when}
         self.recent_saving = set()          # of those, the ones that were asked to save and are not finished yet
         self._pick = None                   # a tool waiting for a song chosen in the MP3 Player
         core.mp3_picker = self.pick_from_mp3
@@ -132,6 +137,7 @@ class Launcher:
         self.killed = killswitch.cached()   # tools the maintainer has switched off: {id: message}
         self.current_entry = None
         root.toolbox_launcher = self            # tools reach the launcher through the window (notifications switch, dots)
+        self.autolaunch_listeners = []          # called (no arguments) when "Launch when Toolbox launches" changed for any tool
         self._badge_ids = self._compute_badges()
         self.scheduler = reminders.Scheduler(on_change=self.refresh_badges)
         self.mailwatch = mailwatch.Watcher(root, on_change=self.refresh_badges)
@@ -159,6 +165,7 @@ class Launcher:
             root.after(6000, self.dlwatch.start)
             root.after(8000, self.workflow_runtime.start)
             root.after(9000, self.automation.start)
+            root.after(20000, self.mod_watch_start)
         root.after(safemode.HEALTHY_AFTER_S * 1000, safemode.mark_healthy)   # it ran fine: a normal start next time
         root.after(WARM_UP_MS, core.warm_up)         # load the heavy libraries while the menu is idle
         for seq, step in (("<Control-plus>", 1), ("<Control-equal>", 1), ("<Control-KP_Add>", 1),
@@ -183,6 +190,7 @@ class Launcher:
             root.after(2500, lambda: update.check_async(manual=False))
         if killswitch.configured():
             root.after(killswitch.CHECK_EVERY_MS, self.killswitch_tick)   # the home screen itself checks too
+        root.after(900, self.auto_look_loop)            # light/dark by itself and the seasonal colours
 
     # ---------- notifications, reminders and the red "unread" dots ----------
     REMINDER_CHECK_MS = 15_000
@@ -266,6 +274,7 @@ class Launcher:
         self.scheme_color = cfg.get("scheme_color") if valid_color(cfg.get("scheme_color")) else ""
         if self.scheme == "Custom" and not self.scheme_color:
             self.scheme = "Default"
+        self.snow_mode = cfg.get("snow") if cfg.get("snow") in themes.SNOW_MODES else "december"
         acc = cfg.get("accent")
         self.accent = acc if isinstance(acc, str) and len(acc) == 7 and acc.startswith("#") else ""
         if rgbmode.is_rgb(acc):
@@ -904,10 +913,29 @@ class Launcher:
         shareopen.ShareWindow(self.root, base, lambda w: apply_theme_tree(w, self.pal))
         return True
 
+    def open_mod_link(self, text):
+        """A mod link (Thunderstore install button, Nexus 'Mod Manager Download', modpack link): the Mod manager opens and takes it."""
+        if text.startswith(MODLINK_FILE):
+            text = take_stashed_link()
+        if not text or not self.open_by_id("Mod manager"):
+            return False
+        tool = self.tool
+        fn = getattr(tool, "handle_link", None) if getattr(tool, "TITLE", "") == "Mod manager" else None
+        if fn is None:
+            return False
+        try:
+            fn(text)
+        except Exception as e:                                       # noqa: BLE001 - a link must never take the launcher down
+            log_error(f"mod link: {e}")
+            return False
+        return True
+
     def open_by_id(self, eid):
         """Open a tool by its id (from the tray menu or a desktop shortcut). False if there is no such tool."""
         if eid.startswith("share:"):
             return self.open_share(eid[6:])
+        if eid.startswith("modlink:"):
+            return self.open_mod_link(eid[8:])
         if eid in MOVED_TOOLS:                       # a tool that is a tab of another tool now
             return self.open_tool_tab(*MOVED_TOOLS[eid])
         entry = self.entry_by_id(eid)
@@ -1301,9 +1329,10 @@ class Launcher:
             except tk.TclError:
                 pass
 
-    def set_look(self, mode=None, scheme=None, accent=None, scheme_color=None):
+    def set_look(self, mode=None, scheme=None, accent=None, scheme_color=None, save=True):
         """Change dark mode / colour scheme / accent colour (None = leave as it is) and repaint.
-        scheme "Custom" uses `scheme_color`, any colour."""
+        scheme "Custom" uses `scheme_color`, any colour. save=False is for the automatic changes (time of day, season):
+        the look the person chose stays what is saved."""
         if mode is not None:
             self.mode = mode
         if scheme is not None:
@@ -1312,8 +1341,9 @@ class Launcher:
             self.scheme_color = scheme_color
         if accent is not None:
             self.accent = accent
-        save_config({"theme": self.mode, "scheme": self.scheme, "accent": self.accent,
-                     "scheme_color": self.scheme_color})
+        if save:
+            save_config({"theme": self.mode, "scheme": self.scheme, "accent": self.accent,
+                         "scheme_color": self.scheme_color})
         self.ach.event("client")
         self.rgb_sync()
         self.apply_theme()
@@ -1321,6 +1351,79 @@ class Launcher:
             self.tool.apply_theme_extras(self.pal)
         self.apply_workspace_theme()
         self.refresh_grid()
+
+    # ---------- automatic look: light/dark by itself, a colour scheme per season, snow, theme files ----------
+    AUTO_LOOK_MS = 60_000
+
+    def look_settings(self):
+        cfg = load_config()
+        return {"auto_mode": cfg.get("auto_mode") if cfg.get("auto_mode") in themes.AUTO_MODES else "off",
+                "auto_light_from": str(cfg.get("auto_light_from") or themes.DEFAULT_LIGHT_FROM),
+                "auto_dark_from": str(cfg.get("auto_dark_from") or themes.DEFAULT_DARK_FROM),
+                "season_themes": cfg.get("season_themes") is True,
+                "season_schemes": themes.season_schemes(cfg.get("season_schemes")),
+                "snow": self.snow_mode}
+
+    def set_look_setting(self, **changes):
+        """Save one or more of the automatic-look settings and apply them now."""
+        allowed = {"auto_mode", "auto_light_from", "auto_dark_from", "season_themes", "season_schemes", "snow"}
+        changes = {k: v for k, v in changes.items() if k in allowed}
+        if changes.get("auto_mode", "off") not in themes.AUTO_MODES:
+            changes.pop("auto_mode")
+        if "snow" in changes:
+            if changes["snow"] not in themes.SNOW_MODES:
+                changes.pop("snow")
+            else:
+                self.snow_mode = changes["snow"]
+        if not changes:
+            return
+        save_config(changes)
+        if "snow" in changes:
+            self.refresh_grid()
+        self.auto_look(restore=True)
+
+    def snow_active(self):
+        return themes.snow_active(getattr(self, "snow_mode", "december"))
+
+    def auto_look(self, now=None, restore=False):
+        """Apply light/dark by the clock or Windows, and the colour scheme of this season, when those are switched on.
+        Nothing automatic is saved: what the person picked in Settings stays what is stored. Returns True when the look
+        changed. restore=True also puts the saved look back when an automatic setting was just switched off."""
+        s = self.look_settings()
+        now = now or datetime.now()
+        want_mode = themes.auto_mode(s["auto_mode"], now, s["auto_light_from"], s["auto_dark_from"])
+        want_scheme = themes.scheme_for_day(s["season_themes"], s["season_schemes"], now.date())
+        cfg = load_config() if restore else {}
+        if restore:
+            if want_mode is None and cfg.get("theme") in PALETTES:
+                want_mode = cfg["theme"]
+            if want_scheme is None and (cfg.get("scheme") in SCHEMES or cfg.get("scheme") == "Custom"):
+                want_scheme = cfg["scheme"]
+        mode = want_mode if want_mode and want_mode != self.mode else None
+        scheme = want_scheme if want_scheme and want_scheme != self.scheme else None
+        if mode is None and scheme is None:
+            return False
+        self.set_look(mode=mode, scheme=scheme, save=False)
+        return True
+
+    def auto_look_loop(self):
+        try:
+            self.auto_look()
+        except Exception:                                     # noqa: BLE001 - never let a timer stop the menu
+            log_error()
+        self.root.after(self.AUTO_LOOK_MS, self.auto_look_loop)
+
+    def export_theme(self, path, name=None):
+        accent = self.accent if valid_color(self.accent) else ""            # (RGB mode is no fixed colour)
+        look = themes.export_look(name or self.scheme, self.mode, self.scheme, accent, self.scheme_color)
+        themes.save_look(path, look)
+        return look
+
+    def import_theme(self, path):
+        """Read a .toolboxtheme file and use it. Raises ValueError (a sentence for the person) when it isn't one."""
+        look = themes.read_look(path)
+        self.set_look(mode=look["mode"], scheme=look["scheme"], accent=look["accent"], scheme_color=look["scheme_color"])
+        return look
 
     # ---------- customization data ----------
     def _save_custom(self):
@@ -1796,12 +1899,12 @@ class Launcher:
         kids = self.folder_children(f["id"])
         n = len(kids)
         return {"id": ml.FOLDER + f["id"], "name": f["name"], "short": f["name"], "folder": f["id"], "icon": "folder",
-                "colors": ("#94a3b8", "#475569"), "keywords": f["name"],
+                "colors": ml.folder_colors(f.get("color")), "keywords": f["name"],
                 "desc": f"A folder with {n} app{'s' if n != 1 else ''}. Click to open it, drag an app onto it to add it."}
 
     def widget_entry(self, w):
         title, _size, desc = ml.WIDGET_KINDS[w["kind"]]
-        return {"id": ml.WIDGET + w["id"], "name": title, "short": title, "widget": w["kind"], "wid": w["id"], "desc": desc,
+        return {"id": ml.WIDGET + w["id"], "name": title, "short": title, "widget": w["kind"], "wid": w["id"], "size": w.get("size"), "desc": desc,
                 "icon": "widget", "colors": ("#64748b", "#334155")}
 
     def folder_children(self, fid):
@@ -1838,8 +1941,8 @@ class Launcher:
     def _folder_icon(self, entry, size):
         f = ml.folder_by_id(self.custom, entry["folder"])
         path = (f or {}).get("icon") or ""
-        kids = [(e, self.custom["icons"].get(entry_id(e))) for e in self.folder_children(entry["folder"])][:4]
-        key = (entry_id(entry), path, size, tuple((entry_id(e), p) for e, p in kids))
+        kids = [(e, self.custom["icons"].get(entry_id(e))) for e in self.folder_children(entry["folder"])][:9]
+        key = (entry_id(entry), path, size, tuple(entry["colors"]), tuple((entry_id(e), p) for e, p in kids))
         if key not in self._icons:
             icon = None
             if path and os.path.isfile(path):
@@ -2038,6 +2141,13 @@ class Launcher:
         self.refresh_grid(animate=True)
         return True
 
+    def set_widget_size(self, wid, w, h):
+        if ml.set_widget_size(self.custom, wid, w, h):
+            self._save_custom()
+            self.refresh_grid(animate=True)
+            return True
+        return False
+
     def remove_widget(self, wid):
         if ml.remove_widget(self.custom, wid):
             self._save_custom()
@@ -2215,9 +2325,23 @@ class Launcher:
         m.add_command(label="Change picture\u2026", command=lambda: self.change_folder_icon(fid))
         m.add_command(label="Reset picture", command=lambda: self.reset_folder_icon(fid),
                       state="normal" if f and f.get("icon") else "disabled")
+        colours = themed_menu(m, self.pal)
+        now = (f or {}).get("color", "")
+        colours.add_command(label=("\u2713 " if not now else "    ") + "Standard", command=lambda: self.set_folder_color(fid, ""))
+        for name in ml.FOLDER_COLORS:
+            colours.add_command(label=("\u2713 " if now == name else "    ") + name,
+                                command=lambda n=name: self.set_folder_color(fid, n))
+        m.add_cascade(label="Colour", menu=colours)
         m.add_separator()
         m.add_command(label="Break up the folder", command=lambda: self.disband_folder(fid))
         popup(m, x, y)
+
+    def set_folder_color(self, fid, name):
+        if ml.set_folder_color(self.custom, fid, name):
+            self._save_custom()
+            self.refresh_grid(animate=True)
+            return True
+        return False
 
     def rename_folder_dialog(self, fid):
         f = ml.folder_by_id(self.custom, fid)
@@ -2234,6 +2358,12 @@ class Launcher:
     def _widget_context(self, entry, x, y):
         m = themed_menu(self.root, self.pal)
         m.add_command(label="Open", command=lambda: self.widget_open(entry))
+        sizes = themed_menu(m, self.pal)
+        now = ml.widget_size(entry["widget"], 99, entry.get("size"))
+        for label, (w, h) in ml.WIDGET_SIZES.items():
+            sizes.add_command(label=("\u2713 " if (w, h) == now else "    ") + f"{label} ({w} x {h})",
+                              command=lambda w=w, h=h: self.set_widget_size(entry["wid"], w, h))
+        m.add_cascade(label="Size", menu=sizes)
         m.add_separator()
         m.add_command(label="Remove widget", command=lambda: self.remove_widget(entry["wid"]))
         popup(m, x, y)
@@ -2494,7 +2624,17 @@ class Launcher:
         elif eid in ids:
             ids.remove(eid)
         self._save_custom()
+        self.autolaunch_changed()
         return True
+
+    def autolaunch_changed(self):
+        """Tell every switch that shows this setting (Settings > Tools, the ones inside Reminders and Automation Hub)."""
+        for fn in list(self.autolaunch_listeners):
+            try:
+                fn()
+            except Exception:                                    # noqa: BLE001 - a switch whose window is gone must not stop the others
+                if fn in self.autolaunch_listeners:
+                    self.autolaunch_listeners.remove(fn)
 
     def launch_at_start(self):
         """Start the tools that are set to launch with Toolbox, quietly behind the menu (one after the other, so the
@@ -2561,6 +2701,7 @@ class Launcher:
                 auto.remove(eid)                             # it can't start with Toolbox if it may not stay open
         self._save_custom()
         self.refresh_grid()
+        self.autolaunch_changed()
         return True
 
     # ---------- "Recently used tools": the last few tools wait in the background for a while ----------
@@ -2642,12 +2783,122 @@ class Launcher:
             log_error()
         try:
             self._recent_check()
+            self._idle_check()
         except Exception:                                    # noqa: BLE001 - a hiccup must never stop the timer
             log_error()
         try:
             self.root.after(RECENT_TICK_MS, self.recent_tick)
         except tk.TclError:
             pass
+
+    # ---------- Mod manager: links, update watch ----------
+    @staticmethod
+    def mod_link_on(scheme):
+        from toolbox_app import modmgr_v34
+        return modmgr_v34.links_registered(scheme)
+
+    def set_mod_link(self, scheme, on):
+        """Settings: let Windows open ror2mm:// (Thunderstore) or nxm:// (Nexus Mods) links in Toolbox, or give them back."""
+        from toolbox_app import modmgr_v34
+        try:
+            ok = modmgr_v34.register_link(scheme) if on else modmgr_v34.unregister_link(scheme)
+        except Exception:                                               # noqa: BLE001
+            ok = False
+        if not ok:
+            messagebox.showinfo("Mod links", "This could not be changed (it only works on Windows, for the current user).", parent=self.root)
+        return ok
+
+    @staticmethod
+    def mod_watch_enabled():
+        return bool(system.get_setting("mod_update_watch", True))
+
+    @staticmethod
+    def set_mod_watch(on):
+        system.set_setting("mod_update_watch", bool(on))
+
+    def mod_watch_start(self):
+        """A little after the Toolbox started: the mods of the games used before are looked at (at most every 12 hours) and
+        what has a newer version is announced with a notification. Runs in a helper thread."""
+        if not self.mod_watch_enabled():
+            return
+
+        def work():
+            try:
+                from toolbox_app import modmgr_v34
+                found = modmgr_v34.check_watched()
+                if found:
+                    title, body = modmgr_v34.update_notice(found)
+                    notify.send(title, body)
+            except Exception as e:                                       # noqa: BLE001 - a background look must never bother anyone
+                log_error(f"mod update watch: {e}")
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def idle_close_enabled():
+        return bool(system.get_setting("idle_close", True))
+
+    def set_idle_close(self, on):
+        system.set_setting("idle_close", bool(on))
+        if not on:
+            self.idle_since.clear()
+
+    def _idle_check(self, now=None):
+        """Tools that run in the background without being asked to stay (no 'keep open for good', not launched at start, not waiting
+        under 'Recently used tools') close after IDLE_CLOSE_MINUTES with nothing to do. A tool that is working is never closed and
+        its time starts again when it is done. A tool with unsaved work asks first, like the waiting tools do.
+        Returns {tool id: "closed" | "saved" | "kept"} for the ones that were due."""
+        now = time.time() if now is None else now
+        out = {}
+        if not self.idle_close_enabled():
+            self.idle_since.clear()
+            return out
+        for eid in [k for k in self.idle_since if k not in self.kept]:
+            self.idle_since.pop(eid, None)
+        for eid, tool in list(self.kept.items()):
+            entry = self.entry_by_id(eid)
+            if (tool is self.tool or not self._tool_alive(tool) or eid in self.recent_hold or entry is None
+                    or self.is_keep_open(entry) or self.is_autolaunch(entry) or eid in self.recent_saving):
+                self.idle_since.pop(eid, None)
+                continue
+            try:
+                busy = bool(tool.is_working())
+            except Exception:                                # noqa: BLE001 - a tool that can't say is left alone
+                busy = True
+            if busy:
+                self.idle_since.pop(eid, None)
+                continue
+            since = self.idle_since.setdefault(eid, now)
+            if now - since < IDLE_CLOSE_MINUTES * 60:
+                continue
+            self.idle_since.pop(eid, None)
+            try:
+                needs = bool(tool.needs_saving())
+            except Exception:                                # noqa: BLE001
+                out[eid] = "kept"
+                continue
+            if needs:
+                title = self.title_for(entry)
+                if not self.ask_close_and_save(title, IDLE_CLOSE_MINUTES):
+                    out[eid] = "kept"
+                    self.idle_since[eid] = now               # asked: not again for another full period
+                    continue
+                try:
+                    done = bool(tool.save_for_close()) or not tool.needs_saving()
+                except Exception:                            # noqa: BLE001
+                    log_error()
+                    done = False
+                if not done:
+                    out[eid] = "kept"
+                    self.idle_since[eid] = now
+                    continue
+                self.drop_kept(eid, ask=False)
+                out[eid] = "saved"
+            else:
+                self.drop_kept(eid, ask=False)
+                out[eid] = "closed"
+        if out:
+            self.refresh_grid()
+        return out
 
     def _recent_check(self, now=None):
         """Handle the waiting tools whose time is up. Returns {tool id: what happened}."""
@@ -3482,6 +3733,38 @@ def tool_files_arg(argv):
     return (tool_id, paths) if tool_id and paths else None
 
 
+MODLINK_FILE = "file!"                      # in place of a link too long for the message to the running copy: the link is in a small file
+
+
+def _stash_path():
+    return core.DATA_DIR / "pending_modlink.txt"
+
+
+def stash_long_link(link, limit=500):
+    """A link as it travels to a running copy of the Toolbox (messages are short): long links go through a file."""
+    if len(link) <= limit:
+        return link
+    try:
+        _stash_path().parent.mkdir(parents=True, exist_ok=True)
+        _stash_path().write_text(link, encoding="utf-8")
+    except OSError:
+        return link[:limit]
+    return MODLINK_FILE
+
+
+def take_stashed_link():
+    path = _stash_path()
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    return text
+
+
 def main():
     # A windowed .exe has no console; make sure libraries can still "print".
     if sys.stdout is None:
@@ -3496,8 +3779,13 @@ def main():
         open_id = sys.argv[at + 1] if at + 1 < len(sys.argv) else None
     from toolbox_app import shareopen
     share_link = shareopen.share_arg(sys.argv)   # a toolbox://share link (QR code of a file share)
+    mod_link = shareopen.mod_link_arg(sys.argv)  # a link for the Mod manager (--mod-link, or a toolbox://modpack link)
+    if not mod_link and share_link.lower().startswith("toolbox://modpack"):
+        mod_link, share_link = share_link, ""
     if share_link:
         open_id = "share:" + share_link
+    elif mod_link:
+        open_id = "modlink:" + stash_long_link(mod_link)
     lock_path = locked_file_arg(sys.argv)     # a double-clicked .tbxlock file
     if lock_path:                           # only the small password window: no Toolbox behind it
         from toolbox_app import lockwindow

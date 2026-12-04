@@ -1,5 +1,5 @@
 """Image tools: the picture tools in one place, as tabs - Background remover, EXIF, Collage maker, Batch image tools, the
-Slideshow creator and the Video contact sheet. Each tab is the same tool that used to have a tile of its own (same settings,
+Slideshow creator, the Video contact sheet, Watermark, Caption and PDF. Each tab is the same tool that used to have a tile of its own (same settings,
 same files)."""
 import tkinter as tk
 from tkinter import ttk
@@ -9,10 +9,11 @@ from toolbox_app.tools.bgremover import BackgroundRemoverTool
 from toolbox_app.tools.collage import CollageTool
 from toolbox_app.tools.contactsheet_tab import ContactSheetTab
 from toolbox_app.tools.exifviewer import ExifTool
+from toolbox_app.tools.imgdecor import CaptionTool, PdfPicturesTool, WatermarkTool
 from toolbox_app.tools.imgbatch import BatchImageTool
 from toolbox_app.tools.slideshow import SlideshowTool
 
-TAB_IDS = ("bgremove", "exif", "collage", "batch", "slideshow", "contactsheet")
+TAB_IDS = ("bgremove", "exif", "collage", "batch", "slideshow", "contactsheet", "watermark", "caption", "pdf")
 
 
 class ContactSheetPanel(tk.Frame):
@@ -43,7 +44,8 @@ class ContactSheetPanel(tk.Frame):
 class ImageToolsTool(BaseTool):
     TITLE = "Image tools"
     TABS = [("bgremove", "Background remover"), ("exif", "EXIF"), ("collage", "Collage"), ("batch", "Batch"),
-            ("slideshow", "Slideshow"), ("contactsheet", "Video contact sheet")]
+            ("slideshow", "Slideshow"), ("contactsheet", "Video contact sheet"), ("watermark", "Watermark"),
+            ("caption", "Caption"), ("pdf", "PDF")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -57,9 +59,13 @@ class ImageToolsTool(BaseTool):
         self.slideshow = SlideshowTool(self.nb, on_back, embedded=True)
         self.slideshow.owner = self
         self.contactsheet = ContactSheetPanel(self.nb, on_back)
+        self.watermark = WatermarkTool(self.nb, on_back)
+        self.caption = CaptionTool(self.nb, on_back)
+        self.pdf = PdfPicturesTool(self.nb, on_back)
         tabs = [("bgremove", self.bgremove, "  Background remover  "), ("exif", self.exif, "  EXIF  "),
                 ("collage", self.collage, "  Collage  "), ("batch", self.batch, "  Batch  "),
-                ("slideshow", self.slideshow, "  Slideshow  "), ("contactsheet", self.contactsheet, "  Video contact sheet  ")]
+                ("slideshow", self.slideshow, "  Slideshow  "), ("contactsheet", self.contactsheet, "  Video contact sheet  "),
+                ("watermark", self.watermark, "  Watermark  "), ("caption", self.caption, "  Caption  "), ("pdf", self.pdf, "  PDF  ")]
         for _tid, panel, text in tabs:
             panel.top_bar.pack_forget()
             self.nb.add(panel, text=text)
@@ -67,7 +73,8 @@ class ImageToolsTool(BaseTool):
 
     # -- what the tabs are
     def panels(self):
-        return [self.bgremove, self.exif, self.collage, self.batch, self.slideshow, self.contactsheet]
+        return [self.bgremove, self.exif, self.collage, self.batch, self.slideshow, self.contactsheet, self.watermark,
+                self.caption, self.pdf]
 
     def current_panel(self):
         try:
@@ -87,7 +94,7 @@ class ImageToolsTool(BaseTool):
     # -- pictures sent here (Explorer's right-click menu, "Send to ...", drag and drop)
     def open_file_in_tab(self, path, tab):
         panel = {"bgremove": self.bgremove, "exif": self.exif, "collage": self.collage, "batch": self.batch,
-                 "slideshow": self.slideshow}.get(tab)
+                 "slideshow": self.slideshow, "watermark": self.watermark, "caption": self.caption, "pdf": self.pdf}.get(tab)
         if panel is None:
             return self.open_file(path)
         self.select_tab(tab)

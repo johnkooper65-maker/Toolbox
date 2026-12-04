@@ -2,6 +2,8 @@
 
 How it works: you publish `Toolbox Setup.exe` as a release asset on your GitHub repository (tag = version,
 e.g. v12.1; see publish_release.bat). Installed copies compare that tag with their own version number.
+A release can also carry a small update file ("Toolbox Update from 33.2.exe") that only holds the files that changed
+since that version; an installed copy of exactly that version downloads it instead of the full installer.
 """
 import hashlib
 import os
@@ -35,10 +37,13 @@ class UpdateError(Exception):
 
 
 class UpdateInfo:
-    def __init__(self, tag, notes, page, asset_name, asset_url, size, sha256):
+    def __init__(self, tag, notes, page, asset_name, asset_url, size, sha256, small=False, full=None, check_url=""):
         self.tag, self.notes, self.page = tag, notes or "", page
         self.asset_name, self.asset_url, self.size, self.sha256 = asset_name, asset_url, size, sha256
         self.version = tag.lstrip("vV")
+        self.small = small                  # True: this is the small update file made for the installed version
+        self.full = full                    # the same release's full installer, to fall back on (an UpdateInfo)
+        self.check_url = check_url          # the small file's list of files (a .json next to it): lets us check it fits
 
 
 def parse_version(text):
@@ -100,18 +105,47 @@ def check(repo=None, timeout=15):
     return info_from_release(data, repo)
 
 
-def info_from_release(data, repo=None):
-    """An UpdateInfo from one GitHub release (its installer is the .exe asset with 'setup' in its name)."""
-    repo = repo or UPDATE_REPO
-    assets = [a for a in data.get("assets", []) if str(a.get("name", "")).lower().endswith(".exe")]
-    best = next((a for a in assets if "setup" in a["name"].lower()), assets[0] if assets else None)
-    sha = ""
-    if best and str(best.get("digest", "")).startswith("sha256:"):
-        sha = best["digest"][7:].lower()
+FROM_RE = re.compile(r"update\D*?from[ ._\-]*v?(\d+(?:\.\d+)*)", re.I)
+
+
+def update_file_base(name):
+    """The version an update file was made for ('Toolbox.Update.from.33.2.exe' -> '33.2'), or None for other files."""
+    m = FROM_RE.search(str(name or ""))
+    return m.group(1) if m else None
+
+
+def _asset_info(data, repo, a):
+    sha = str(a.get("digest", "")) [7:].lower() if str(a.get("digest", "")).startswith("sha256:") else ""
     return UpdateInfo(data.get("tag_name") or "", data.get("body"),
                       data.get("html_url") or f"https://github.com/{repo}/releases",
-                      best["name"] if best else "", best.get("browser_download_url") if best else "",
-                      best.get("size", 0) if best else 0, sha)
+                      a["name"], a.get("browser_download_url") or "", a.get("size", 0), sha)
+
+
+def info_from_release(data, repo=None, current=None):
+    """An UpdateInfo from one GitHub release. Its full installer is the .exe asset with 'setup' in its name. When the
+    release also has a small update file made for the version that is installed now (`current`), that one is used and
+    the full installer is kept as `full`, the fallback."""
+    repo = repo or UPDATE_REPO
+    current = VERSION if current is None else current
+    assets = [a for a in data.get("assets", []) if str(a.get("name", "")).lower().endswith(".exe")]
+    updates = [a for a in assets if update_file_base(a["name"]) is not None]
+    others = [a for a in assets if a not in updates]
+    best = next((a for a in others if "setup" in a["name"].lower()), others[0] if others else None)
+    if best is None:
+        return UpdateInfo(data.get("tag_name") or "", data.get("body"),
+                          data.get("html_url") or f"https://github.com/{repo}/releases", "", "", 0, "")
+    info = _asset_info(data, repo, best)
+    small = next((a for a in updates if parse_version(update_file_base(a["name"])) and
+                  not is_newer(update_file_base(a["name"]), current) and not is_newer(current, update_file_base(a["name"]))
+                  and a.get("size", 0) < best.get("size", 0)), None)
+    if small is not None:
+        chosen = _asset_info(data, repo, small)
+        chosen.small, chosen.full = True, info
+        stem = small["name"].rsplit(".", 1)[0].lower()
+        side = next((a for a in data.get("assets", []) if str(a.get("name", "")).lower() == stem + ".json"), None)
+        chosen.check_url = (side or {}).get("browser_download_url") or ""
+        return chosen
+    return info
 
 
 def _get_json(url, timeout=15):
@@ -168,6 +202,27 @@ def check_async(manual):
         except Exception as e:                      # noqa: BLE001
             results.put((manual, None, f"Update check failed: {e}"))
     threading.Thread(target=work, daemon=True).start()
+
+
+def installed_hashes_path():
+    return Path(sys.executable).resolve().parent / "install_hashes.json"
+
+
+def small_fits(info, hashes_path=None, get=None):
+    """True when the small update file can be used on this copy: every file it does not carry must be installed exactly
+    as it was when the update file was made. Anything unclear (no list, no network, unreadable) counts as 'no', and the
+    full installer is used instead."""
+    import json
+    try:
+        data = (get or _get_json)(info.check_url) if info.check_url else None
+        if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+            return False
+        mine = json.loads(Path(hashes_path or installed_hashes_path()).read_text(encoding="utf-8"))
+        carried = set(data.get("carried") or [])
+        return all(rel in carried or (mine.get(rel) or [None, None])[1] == sha
+                   for rel, (_size, sha) in data["files"].items())
+    except (UpdateError, OSError, ValueError, TypeError):
+        return False
 
 
 def _download_once(info, path, progress, cancelled):
@@ -235,25 +290,29 @@ def cleanup_temp(keep=(), temp=None):
     return removed, freed
 
 
-def download(info, progress, cancelled):
+def download(info, progress, cancelled, full_only=False):
     """Download the installer to a fresh temp folder, retrying a broken download, and verify it is
     complete (size, program header, checksum). Returns the path. A download that fails or is cancelled
-    leaves nothing behind."""
+    leaves nothing behind. A small update file that cannot be downloaded is replaced by the full installer.
+    `full_only` skips the small update file and takes the full installer of the newest version."""
     import shutil
     folder = Path(tempfile.mkdtemp(prefix="toolbox_update_"))
     path = folder / "Toolbox Setup.exe"
     last = None
     try:
-        for attempt in range(3):
-            try:
-                _download_once(info, path, progress, cancelled)
-                return path
-            except UpdateError as e:
-                last = e
-                path.unlink(missing_ok=True)
-                if str(e) == "cancelled" or cancelled():
-                    raise UpdateError("cancelled") from None
-                time.sleep(0.5 * (attempt + 1))
+        small, full = getattr(info, "small", False), getattr(info, "full", None)
+        use_small = bool(small and full) and not full_only and small_fits(info)
+        for attempt_info in ([info, full] if use_small else [full] if small and full else [info]):
+            for attempt in range(3):
+                try:
+                    _download_once(attempt_info, path, progress, cancelled)
+                    return path
+                except UpdateError as e:
+                    last = e
+                    path.unlink(missing_ok=True)
+                    if str(e) == "cancelled" or cancelled():
+                        raise UpdateError("cancelled") from None
+                    time.sleep(0.5 * (attempt + 1))
         raise UpdateError(f"{last}\nTried 3 times. Check your connection (or free disk space) and try again.")
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
@@ -285,6 +344,7 @@ class UpdateWindow:
 
     def __init__(self, launcher, info, auto=False):
         self.app, self.info = launcher, info
+        self.full_only = False                    # True: the person chose the full installer of the newest version
         self.q = queue.Queue()
         self.stop = threading.Event()
         self.busy = False
@@ -331,6 +391,13 @@ class UpdateWindow:
             box.insert("1.0", info.notes.strip()[:2500])
             box.configure(state="disabled")
             box.pack(fill="x", pady=(2, 0))
+        if info.small and info.full and can_self_update():
+            tk.Label(b, text=f"Update now is the small update for v{VERSION} ({info.size / 1e6:.0f} MB, only what changed).",
+                     fg="#666666", font=("Segoe UI", 9), anchor="w").pack(fill="x", pady=(10, 0))
+            tk.Button(b, text=f"Download the full newest version instead ({info.full.size / 1e6:.0f} MB)", padx=8,
+                      command=lambda: self.begin(full=True)).pack(anchor="w", pady=(4, 0))
+            tk.Label(b, text="The full version is also the one to pick if the small update ever fails.",
+                     fg="#666666", font=("Segoe UI", 9), anchor="w").pack(fill="x")
         row = tk.Frame(b)
         row.pack(fill="x", pady=(16, 0))
         if can_self_update() and info.asset_url:
@@ -355,10 +422,11 @@ class UpdateWindow:
             return
         self.dlg.destroy()
 
-    def begin(self):
+    def begin(self, full=False):
+        self.full_only = bool(full)
         self.clear()
         self.busy = True
-        tk.Label(self.body, text=f"Downloading Toolbox v{self.info.version}...", font=("Segoe UI", 12, "bold"),
+        tk.Label(self.body, text=f"Downloading Toolbox v{self.info.version}" + (" (full version)" if full else "") + "...", font=("Segoe UI", 12, "bold"),
                  anchor="w").pack(fill="x")
         self.bar = ttk.Progressbar(self.body, length=380, maximum=100)
         self.bar.pack(fill="x", pady=(10, 6))
@@ -369,7 +437,8 @@ class UpdateWindow:
 
         def work():
             try:
-                path = download(self.info, lambda d, t: self.q.put(("progress", d, t)), self.stop.is_set)
+                path = download(self.info, lambda d, t: self.q.put(("progress", d, t)), self.stop.is_set,
+                                full_only=self.full_only)
                 try:                                 # keep the version we have now, so "Go back" has something to go back to
                     from toolbox_app import rollback
                     if rollback.enabled():

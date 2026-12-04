@@ -175,14 +175,52 @@ SNARK = ("Still nothing. Impressive dedication, though.",
          "Nope. Still nothing. Try again in 5 clicks.")
 FIRST_MESSAGE = "why are u pressing me, i do legit nothing"
 
+# What the button says and how it looks as the count grows: (from this many presses, label, colour, colour while hovered)
+LOOKS = ((0, "PRESS ME", "#2e7d32", "#388e3c"), (5, "AGAIN?", "#2e7d32", "#388e3c"), (15, "SERIOUSLY?", "#f9a825", "#fbc02d"),
+         (30, "STOP IT", "#ef6c00", "#fb8c00"), (60, "I'M TIRED", "#c62828", "#d32f2f"), (100, "CLUB 100", "#6a1b9a", "#7b1fa2"),
+         (250, "LEGEND", "#1565c0", "#1976d2"), (500, "GO OUTSIDE", "#00838f", "#0097a7"), (1000, "NOTHING", "#212121", "#424242"))
+# Things that happen at one particular press: name -> the text that is shown ("" = only the effect)
+MILESTONES = {10: ("confetti", ""), 25: ("loading", ""), 42: ("text", "42. The answer to everything. Still not what this button does."),
+              50: ("dodge", "Halfway to a hundred. The button is shy now: catch it."), 69: ("text", "nice."),
+              100: ("toast", "100 presses. Your reward: nothing, but with confetti."), 150: ("selfdestruct", ""),
+              200: ("rain", "It's raining emoji. This is the most the button has ever done."),
+              300: ("dodge", "Catch it again. It really doesn't like you now."), 404: ("text", "Error 404: purpose not found."),
+              500: ("toast", "500 presses. A button this useless deserves a medal. Here: \U0001F3C5 (it's imaginary)."),
+              777: ("text", "777! Jackpot! The prize is this message."), 1000: ("rainbow", "1000. The button has seen the light.")}
+QUICK_EFFECTS = ("shake", "grow", "shrink", "wiggle")          # tiny reactions that now and then happen on any press
+RIGHT_CLICK = ("Right-clicking does nothing either.", "There's no secret menu. I checked.", "Left-click was already useless, why try the other one?",
+               "Context menu not found. Context not found either.")
+HOLD_SECONDS = 2.0
+HOLD_MESSAGES = ("Fully charged. Nothing happens.", "Charge complete. Result: nothing. Impressive patience.",
+                 "You held me for two whole seconds. I felt nothing.")
+DOUBLE_CLICK = "A double click is just two useless clicks very close together."
+STRIKE_PRESSES = 12                  # this many presses within STRIKE_WINDOW seconds and the button goes on strike
+STRIKE_WINDOW = 3.5
+STRIKE_SECONDS = 6
+DODGE_PRESSES = 6                    # how many times the button runs away after a "dodge" milestone
+SELFDESTRUCT = ("This button will self-destruct in 3...", "2...", "1...", "...just kidding. It has no self-destruct. It has nothing.")
+
+
+def button_look(count):
+    """(label, colour, hover colour) of the button after `count` presses."""
+    look = LOOKS[0]
+    for entry in LOOKS:
+        if count >= entry[0]:
+            look = entry
+    return look[1], look[2], look[3]
+
 
 class UselessButton:
-    """Does nothing. At 5 presses it complains; every 5 presses after that it makes a snarky comment."""
+    """Does nothing. At 5 presses it complains; every 5 presses after that it makes a snarky comment. On top of that: the
+    look of the button changes with the count, some presses start a small show (milestones), a few random presses make it
+    shake or wiggle, and mashing it makes it go on strike."""
 
     def __init__(self, count=0, rng=random):
         self.count = max(0, int(count))
         self.rng = rng
         self.last = None
+        self.times = deque(maxlen=STRIKE_PRESSES)
+        self.strike_until = 0.0
 
     def press(self):
         self.count += 1
@@ -194,6 +232,30 @@ class UselessButton:
             options = [m for m in SNARK if m != self.last]
             self.last = self.rng.choice(options)
         return self.last
+
+    def look(self):
+        return button_look(self.count)
+
+    def extras(self, now=None):
+        """What else this press sets off (call after press()): {"milestone": (name, text) or None, "quick": effect name or "",
+        "strike": True when the button just went on strike}."""
+        now = time.time() if now is None else now
+        out = {"milestone": MILESTONES.get(self.count), "quick": "", "strike": False}
+        self.times.append(now)
+        if len(self.times) == STRIKE_PRESSES and now - self.times[0] <= STRIKE_WINDOW and now >= self.strike_until:
+            self.strike_until = now + STRIKE_SECONDS
+            self.times.clear()
+            out["strike"] = True
+            out["milestone"] = None
+        elif out["milestone"] is None and self.rng.random() < 0.12:
+            out["quick"] = self.rng.choice(QUICK_EFFECTS)
+        return out
+
+    def right_click(self):
+        return self.rng.choice(RIGHT_CLICK)
+
+    def hold_message(self):
+        return self.rng.choice(HOLD_MESSAGES)
 
 
 # ------------------------------------------------------------------------------------------------ snow and confetti
@@ -269,11 +331,18 @@ class Confetti:
 
 
 # ------------------------------------------------------------------------------------------------ random facts
+# Every one of these is free and needs no account or key. A source marked {m}/{d} is asked about a random day of the year.
+# (numbersapi.com used to be in this list; it no longer answers.)
 FACT_SOURCES = (
     ("uselessfacts.jsph.pl", "https://uselessfacts.jsph.pl/api/v2/facts/random?language=en", "json:text"),
     ("catfact.ninja", "https://catfact.ninja/fact", "json:fact"),
-    ("numbersapi.com", "http://numbersapi.com/random/trivia", "text"),
+    ("meowfacts.herokuapp.com", "https://meowfacts.herokuapp.com/?count=6", "list:data"),
+    ("dogapi.dog", "https://dogapi.dog/api/v2/facts?limit=6", "dogapi"),
+    ("history.muffinlabs.com", "https://history.muffinlabs.com/date/{m}/{d}", "history"),
+    ("opentdb.com", "https://opentdb.com/api.php?amount=10&type=boolean", "trivia"),
 )
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 MAX_FACTS = 3000
 
 
@@ -292,8 +361,9 @@ class FactLibrary:
     """Real facts fetched from public fact websites and kept on disk, so the library grows every time it is used
     and still works offline. Nothing is made up here."""
 
-    def __init__(self, path, get=http_get, rng=random):
+    def __init__(self, path, get=http_get, rng=random, sources=None):
         self.path, self.get, self.rng = path, get, rng
+        self.sources = tuple(sources) if sources else FACT_SOURCES
         self.facts = []
         self.keys = set()
         self.recent = deque(maxlen=25)
@@ -345,31 +415,70 @@ class FactLibrary:
     def size(self):
         return len(self.facts)
 
-    def fetch_one(self):
-        """One new fact from the next website in turn. Raises SillyError when none could be fetched."""
+    def _texts(self, url, kind):
+        """The facts one website sent: [text, ...] (not yet cleaned or checked for repeats). Raises SillyError / ValueError."""
+        label = ""
+        if "{m}" in url:
+            m = self.rng.randint(1, 12)
+            d = self.rng.randint(1, MONTH_DAYS[m - 1])
+            url, label = url.format(m=m, d=d), f"{MONTH_NAMES[m - 1]} {d}"
+        raw = self.get(url)
+        raw = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
+        if kind == "text":
+            return [raw]
+        data = json.loads(raw)
+        if kind.startswith("json:"):
+            return [data.get(kind.split(":")[1])]
+        if kind.startswith("list:"):
+            return [str(x) for x in (data.get(kind.split(":")[1]) or [])][:10]
+        if kind == "dogapi":
+            return [str(x["attributes"]["body"]) for x in data["data"]][:10]
+        if kind == "history":
+            events = [e for e in data["data"]["Events"] if isinstance(e, dict) and e.get("text") and e.get("year")]
+            picks = self.rng.sample(events, min(8, len(events)))
+            return [f"{label}, {e['year']}: {str(e['text']).strip()}" for e in picks]
+        if kind == "trivia":
+            import html
+            out = []
+            for r in data["results"]:
+                q = html.unescape(str(r.get("question", ""))).strip()
+                if r.get("correct_answer") == "True" and len(q) >= 25 and not q.endswith("?"):
+                    out.append(q)          # a true/false question the answer to which is "True" is a plain true statement
+            return out
+        raise ValueError("unknown kind")
+
+    def _fetch_new(self):
+        """Ask the next website in turn. (number of new facts added, text of the first one). Raises SillyError when no website gave one."""
         last = None
-        for _ in range(len(FACT_SOURCES)):
-            name, url, kind = FACT_SOURCES[self._turn % len(FACT_SOURCES)]
+        for _ in range(len(self.sources)):
+            name, url, kind = self.sources[self._turn % len(self.sources)]
             self._turn += 1
             try:
-                raw = self.get(url)
-                raw = raw.decode("utf-8", errors="replace") if isinstance(raw, (bytes, bytearray)) else str(raw)
-                text = json.loads(raw).get(kind.split(":")[1]) if kind.startswith("json:") else raw
-            except (SillyError, ValueError, AttributeError) as e:
+                texts = self._texts(url, kind)
+            except (SillyError, ValueError, AttributeError, KeyError, TypeError, IndexError) as e:
                 last = e
                 continue
-            if self.add(text, name):
-                return clean_fact(text)
+            added, first = 0, ""
+            for t in texts:
+                if self.add(t, name):
+                    added += 1
+                    first = first or clean_fact(t)
+            if added:
+                return added, first
             last = SillyError("Already known.")
         raise SillyError("Couldn't fetch a new fact.") from last
 
+    def fetch_one(self):
+        """One new fact from the next website in turn (a website that sends several adds them all). Raises SillyError when none could be fetched."""
+        return self._fetch_new()[1]
+
     def fetch_more(self, n=10, cancel=None):
+        """Grow the library by at least `n` facts if the websites answer; returns how many were added."""
         got = 0
         fails = 0
         while got < n and fails < 4 and not (cancel is not None and cancel.is_set()):
             try:
-                self.fetch_one()
-                got += 1
+                got += self._fetch_new()[0]
             except SillyError:
                 fails += 1
         if got:
@@ -1134,18 +1243,22 @@ def is_gif_data(data):
 def gif_frames(data, max_side=MAX_GIF_SIDE, max_frames=MAX_GIF_FRAMES):
     """(PIL frames, delays in ms) of a GIF's bytes, scaled to fit max_side. A still picture gives one frame."""
     from PIL import Image, ImageSequence
-    im = Image.open(io.BytesIO(data))
     frames, delays = [], []
-    for fr in ImageSequence.Iterator(im):
-        delay = int(fr.info.get("duration", 100) or 100)
-        f = fr.convert("RGBA")
-        scale = min(1.0, max_side / float(max(f.size)))
-        if scale < 1.0:
-            f = f.resize((max(1, int(f.width * scale)), max(1, int(f.height * scale))))
-        frames.append(f)
-        delays.append(max(20, min(delay, 2000)))
-        if len(frames) >= max_frames:
-            break
+    try:
+        im = Image.open(io.BytesIO(data))
+        for fr in ImageSequence.Iterator(im):
+            delay = int(fr.info.get("duration", 100) or 100)
+            f = fr.convert("RGBA")
+            scale = min(1.0, max_side / float(max(f.size)))
+            if scale < 1.0:
+                f = f.resize((max(1, int(f.width * scale)), max(1, int(f.height * scale))))
+            frames.append(f)
+            delays.append(max(20, min(delay, 2000)))
+            if len(frames) >= max_frames:
+                break
+    except Exception:                                    # noqa: BLE001 - a broken or cut-off file (a page of text, half a GIF...)
+        if not frames:
+            raise SillyError("That GIF could not be read.") from None
     if not frames:
         raise SillyError("That GIF could not be read.")
     return frames, delays

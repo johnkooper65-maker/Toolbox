@@ -181,6 +181,50 @@ try: rs.install_engine(progress, base=base, download=evil_download, run=fake_run
 except rs.SetupError as e: ok = "pitch model was refused" in str(e)
 check("a pitch model that fails the safety check is refused", ok and not rs.rmvpe_path(base).exists() and not rs.is_installed(base))
 
+# ---------------------------------------------------------------- v34: the numpy 1.x / 2.x mix-up ("numpy.dtype size changed")
+ABI = "ValueError: numpy.dtype size changed, may indicate binary incompatibility. Expected 96 from C header, got 88 from PyObject"
+check("v34: the numpy mix-up is recognised", rs.is_numpy_abi_problem(ABI) and rs.is_numpy_abi_problem("A module that was compiled using NumPy 1.x cannot be run in NumPy 2.0")
+      and not rs.is_numpy_abi_problem("ImportError: DLL load failed") and not rs.is_numpy_abi_problem("binary incompatibility in some other thing"))
+check("v34: the engine install pins numpy below 2 in the same pip run", rs.NUMPY_PIN in rs.HELPERS and rs.NUMPY_PIN == "numpy>=1.26,<2")
+rs.remove_engine(base)
+log["cmds"].clear(); state.update(warm_ok=True, version="3 11", pip_rc=0, pip_tail=[])
+res = rs.install_engine(progress, base=base, download=fake_download, run=fake_run, machine_ok=True)
+check("v34: numpy<2 is on the engine's pip command line", any(rs.NUMPY_PIN in c for c in log["cmds"] if " install " in " ".join(map(str, c))), log["cmds"][:5])
+# a first start that fails with the mix-up is repaired (numpy back below 2) and tried again
+rs.remove_engine(base); log["cmds"].clear()
+seq = {"warm": 0, "installs": 0}
+def abi_run(cmd, on_line=None, cancelled=None, cwd=None, env=None, timeout=0):
+    j = " ".join(map(str, cmd))
+    if "--warmup" in j:
+        log["cmds"].append(cmd); seq["warm"] += 1
+        return (1, [ABI]) if seq["warm"] == 1 else (0, ["WARMUP-OK"])
+    if " install " in j:
+        seq["installs"] += 1
+    return fake_run(cmd, on_line=on_line, cancelled=cancelled, cwd=cwd, env=env, timeout=timeout)
+res = rs.install_engine(progress, base=base, download=fake_download, run=abi_run, machine_ok=True)
+check("v34: a numpy mix-up at the first start is repaired once and the engine then installs", seq["warm"] == 2 and seq["installs"] == 2 and rs.is_installed(base), seq)
+# when the light repair is not enough, the compiled parts are reinstalled too
+rs.remove_engine(base)
+seq.update(warm=0, installs=0); cmds = []
+def abi_run2(cmd, on_line=None, cancelled=None, cwd=None, env=None, timeout=0):
+    j = " ".join(map(str, cmd)); cmds.append(j)
+    if "--warmup" in j:
+        seq["warm"] += 1
+        return (1, [ABI]) if seq["warm"] < 3 else (0, ["WARMUP-OK"])
+    return fake_run(cmd, on_line=on_line, cancelled=cancelled, cwd=cwd, env=env, timeout=timeout)
+rs.install_engine(progress, base=base, download=fake_download, run=abi_run2, machine_ok=True)
+check("v34: the second repair reinstalls the compiled packages", seq["warm"] == 3 and any("--force-reinstall" in c and "pyworld" in c for c in cmds) and rs.is_installed(base), seq)
+# still broken after both repairs: the person gets the last line
+rs.remove_engine(base)
+def abi_run3(cmd, on_line=None, cancelled=None, cwd=None, env=None, timeout=0):
+    j = " ".join(map(str, cmd))
+    if "--warmup" in j: return 1, [ABI]
+    return fake_run(cmd, on_line=on_line, cancelled=cancelled, cwd=cwd, env=env, timeout=timeout)
+try: rs.install_engine(progress, base=base, download=fake_download, run=abi_run3, machine_ok=True); ok = False
+except rs.SetupError as e: ok = "does not start" in str(e) and "dtype size changed" in str(e)
+check("v34: a mix-up that cannot be repaired is reported and nothing is marked installed", ok and not rs.is_installed(base))
+rs.remove_engine(base)
+
 # ---------------------------------------------------------------- searching voices (fake Hugging Face)
 def zeros(n): return n * 1024 * 1024
 REPOS = [{"id": "alice/MarioVoices"}, {"id": "bob/Luigi-RVC"}, {"id": "bad id with spaces"}, {"id": "carol/empty"}]

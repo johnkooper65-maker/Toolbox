@@ -38,7 +38,7 @@ app = launcher.Launcher(root); pump(.5)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
 M = tool.tab_objs[3]
-check("the Mod manager has the Minecraft tab", isinstance(M, mm.MinecraftTab) and tool.TABS[-1][0] == "minecraft" and tool.tabs.tab(M, "text") == "Minecraft (Modrinth)")
+check("the Mod manager has the Minecraft tab", isinstance(M, mm.MinecraftTab) and tool.TABS[3][0] == "minecraft" and tool.tabs.tab(M, "text") == "Minecraft (Modrinth)")
 tool.tabs.select(M); pump(.5)
 check("no profile yet: the window says what to do", M.profile_box.get() == "" and "New profile" in M.where_label.cget("text") and M.current_manager() is None, M.where_label.cget("text"))
 M.go(1); pump(.2)

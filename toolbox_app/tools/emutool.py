@@ -9,6 +9,8 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import emu_engine as ee
+from toolbox_app import emu_extras as xe
+from toolbox_app import emu_extras_ui as xui
 from toolbox_app import fx
 from toolbox_app import gamesession as gs
 from toolbox_app import gamewindows as gw
@@ -648,6 +650,8 @@ class EmuTool(BaseTool):
         top = tk.Frame(b)
         top.pack(fill="x", padx=10, pady=(10, 0))
         tk.Button(top, text="+ Add emulator", font=("Segoe UI", 10), command=self.add_emulator).pack(side="left")
+        self.bios_btn = tk.Button(top, text="BIOS check", font=("Segoe UI", 10), command=self.open_bios_check)
+        self.bios_btn.pack(side="left", padx=(8, 0))
 
         split = tk.Frame(b)
         split.pack(fill="both", expand=True, padx=10, pady=10)
@@ -875,6 +879,7 @@ class EmuTool(BaseTool):
         menu.add_command(label="Set program path...", command=lambda: self.set_emulator_path(eid))
         menu.add_command(label="Edit launch options...", command=lambda: self.edit_emulator_args(eid))
         menu.add_command(label="Edit file types...", command=lambda: self.edit_emulator_exts(eid))
+        menu.add_command(label="Check BIOS / key files...", command=self.open_bios_check)
         menu.add_command(label="Rename...", command=lambda: self.rename_emulator(eid))
         menu.add_separator()
         menu.add_command(label="Remove emulator", command=lambda: self.remove_emulator(eid))
@@ -1077,6 +1082,11 @@ class EmuTool(BaseTool):
         menu.add_command(label="Screenshots..." + (f" ({ns})" if ns else ""), command=lambda: self.open_shots(game))
         if self.library.play_log.get(path)["played"]:
             menu.add_command(label="Reset playtime", command=lambda: self.reset_playtime(path))
+        try:
+            nst = len(xe.find_states(game, self.library.emulators.get(game.get("emulator"))))
+        except Exception:                                     # noqa: BLE001 - never block the menu for this
+            nst = 0
+        menu.add_command(label="Save states..." + (f" ({nst})" if nst else ""), command=lambda: self.open_states(game))
         menu.add_separator()
         menu.add_command(label="Change cover...", command=lambda: self.change_cover(path))
         if self.library.cover_file(path) is not None:
@@ -1199,6 +1209,12 @@ class EmuTool(BaseTool):
             self.refresh_games()
         except tk.TclError:
             pass
+
+    def open_bios_check(self):
+        return xui.BiosWindow(self)
+
+    def open_states(self, game):
+        return xui.StatesWindow(self, game)
 
     def open_notes(self, game):
         return gw.NotesWindow(self, game, on_change=self._game_changed)

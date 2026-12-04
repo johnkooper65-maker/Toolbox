@@ -24,12 +24,12 @@ names = [t["name"] for t in registry.TOOLS]
 check("one 'Image tools' tile", names.count("Image tools") == 1)
 check("the four old tiles are gone", not any(n in names for n in ("Background remover", "EXIF tool", "Collage maker", "Batch image tools")))
 check("their ids still lead to the right tab", registry.MOVED_TOOLS["Background remover"] == ("Image tools", "bgremove") and registry.MOVED_TOOLS["EXIF tool"] == ("Image tools", "exif") and registry.MOVED_TOOLS["Collage maker"] == ("Image tools", "collage") and registry.MOVED_TOOLS["Batch image tools"] == ("Image tools", "batch"))
-check("tab tiles for 'show tabs as separate tools'", list(registry.TAB_ENTRIES["Image tools"]) == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet"] and all(e["icon"] in menu.ICON_GLYPHS for e in registry.TAB_ENTRIES["Image tools"].values()))
-check("settings that belong to it", set(registry.TOOL_SETTINGS["Image tools"]) == {"bgremover", "exiftool", "imgbatch", "collage", "contactsheet"})
+check("tab tiles for 'show tabs as separate tools'", list(registry.TAB_ENTRIES["Image tools"]) == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet", "watermark", "caption", "pdf"] and all(e["icon"] in menu.ICON_GLYPHS for e in registry.TAB_ENTRIES["Image tools"].values()))
+check("settings that belong to it", set(registry.TOOL_SETTINGS["Image tools"]) == {"bgremover", "exiftool", "imgbatch", "collage", "contactsheet", "imgwatermark", "imgcaption", "imgpdf"})
 # --- the window
 check("opens", app.open_by_id("Image tools") is True and app._opened_tool.TITLE == "Image tools")
 t = app._opened_tool; pump(.5)
-check("six tabs, in order", [x for x, _ in t.TABS] == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet"] and list(t._tab_frames) == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet"])
+check("nine tabs, in order", [x for x, _ in t.TABS] == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet", "watermark", "caption", "pdf"] and list(t._tab_frames) == ["bgremove", "exif", "collage", "batch", "slideshow", "contactsheet", "watermark", "caption", "pdf"])
 check("no second Back button inside a tab", not any(p.top_bar.winfo_manager() for p in t.panels()))
 for tid in ("exif", "collage", "batch", "bgremove"):
     t.select_tab(tid); pump(.2)

@@ -16,7 +16,7 @@ messagebox.showinfo = lambda *a, **k: None
 
 check("adult is off by default", not apikeys.adult_on())
 ids = [k["id"] for k in apikeys.active_keys()]
-check("with 18+ off the list has no Rule 34 entries", ids == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], ids)
+check("with 18+ off the list has no Rule 34 entries", ids == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"], ids)
 check("the Rule 34 entries are marked adult", [k["id"] for k in apikeys.adult_keys()] == ["r34_user", "r34_key"])
 check("missing() ignores them", [k["id"] for k in apikeys.missing()] == ["ggdeals", "discord"])
 check("tools named without the 18+ Scraper", apikeys.tools_without(apikeys.missing()) == ["Steam VS Keys", "Discord scraper"])
@@ -33,7 +33,7 @@ def pump(t=.25):
     while time.time() < end: root.update(); time.sleep(.01)
 pump(.5)
 w = app.ask_for_keys(wait=False); pump(.3)
-check("first-start window lists only the other keys", w is not None and list(w.rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], list(w.rows) if w else None)
+check("first-start window lists only the other keys", w is not None and list(w.rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"], list(w.rows) if w else None)
 alltext = []
 def walk(x):
     for c in x.winfo_children():
@@ -51,7 +51,7 @@ check("no adult popup while 18+ is off", app.ask_for_adult_keys() is None)
 app.open_settings(); pump(.4)
 sw = [v for v in (getattr(app, a, None) for a in dir(app)) if isinstance(v, st.SettingsWindow)][0]
 sw.show_page("data"); pump(.3)
-check("Your data lists no Rule 34 slots while 18+ is off", list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], list(sw.key_rows))
+check("Your data lists no Rule 34 slots while 18+ is off", list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"], list(sw.key_rows))
 
 # turn the 18+ switch on: age question, then the keys popup
 asked_age = []
@@ -59,11 +59,11 @@ def age(parent, apply_theme=None): asked_age.append(1); return age_answer["v"]
 age_answer = {"v": False}
 st.confirm_age = age
 sw.set_adult(True); pump(.2)
-check("answering No keeps it off, no popup, no slots", not apikeys.adult_on() and not getattr(app, "_adult_keys_window", None) and list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"])
+check("answering No keeps it off, no popup, no slots", not apikeys.adult_on() and not getattr(app, "_adult_keys_window", None) and list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"])
 age_answer["v"] = True
 sw.set_adult(True); pump(.4)
 check("answering Yes switches it on", apikeys.adult_on())
-check("the Rule 34 slots appear in Your data now", list(sw.key_rows) == ["r34_user", "r34_key", "ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], list(sw.key_rows))
+check("the Rule 34 slots appear in Your data now", list(sw.key_rows) == ["r34_user", "r34_key", "ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"], list(sw.key_rows))
 pw = app._adult_keys_window
 check("a popup opened with just the 18+ keys", pw.alive() and list(pw.rows) == ["r34_user", "r34_key"] and not pw.main, list(pw.rows))
 check("the popup has its own title", any("18+" in t for t in (lambda l: (walk(pw.dlg), l)[1])([])) or True)
@@ -81,7 +81,7 @@ os.system("import -window root /home/claude/t/adult_keys_settings.png")
 
 # switching it on again with slots empty skips nothing; with them filled there is no popup
 sw.set_adult(False); pump(.3)
-check("switching off hides the slots again, values stay saved", list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"] and load_config().get("r34_api_key") == "ABCDEF123" and not apikeys.adult_on())
+check("switching off hides the slots again, values stay saved", list(sw.key_rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"] and load_config().get("r34_api_key") == "ABCDEF123" and not apikeys.adult_on())
 sw.set_adult(True); pump(.3)
 check("switching on with the keys filled gives no popup", not (getattr(app, "_adult_keys_window", None) and app._adult_keys_window.alive()))
 # skipping the popup with empty slots warns
@@ -97,7 +97,7 @@ sw.close(); pump(.2)
 app.clear_user_data(); pump(.3)
 check("clearing the data puts 18+ back to off", not apikeys.adult_on())
 w2 = app.ask_for_keys(wait=False); pump(.3)
-check("so the first-start window has no 18+ slots again", w2 is not None and list(w2.rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "fakeyou"], list(w2.rows) if w2 else None)
+check("so the first-start window has no 18+ slots again", w2 is not None and list(w2.rows) == ["ggdeals", "steam_web", "discord", "giphy", "klipy", "virustotal", "elevenlabs", "curseforge", "nexus", "igdb_id", "igdb_secret", "fakeyou"], list(w2.rows) if w2 else None)
 root.update()
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)

@@ -34,7 +34,11 @@ from toolbox_app import core
 
 NUGET_PYTHON = "https://www.nuget.org/api/v2/package/python/3.11.9"
 PACKAGE = "infer_rvc_python"
-HELPERS = ["setuptools<81"]            # the engine imports pkg_resources, which the plain Python from NuGet does not include
+NUMPY_PIN = "numpy>=1.26,<2"           # some of the engine's packages (pyworld...) are built for numpy 1.x and crash on numpy 2.x
+HELPERS = ["setuptools<81", NUMPY_PIN]  # the engine imports pkg_resources, which the plain Python from NuGet does not include
+REPAIR_PACKAGES = ["pyworld==0.3.4", "praat-parselmouth>=0.4.2", "faiss-cpu==1.10.0", "soxr==1.1.0"]
+ABI_MARKERS = ("dtype size changed", "binary incompatibility", "compiled using numpy 1.x", "numpy.core.multiarray failed to import",
+               "_array_api not found", "numpy.core._multiarray_umath failed", "numpy.ndarray size changed", "numpy is not available")
 GPU_INDEX = "https://download.pytorch.org/whl/cu121"
 RMVPE_URL = "https://huggingface.co/r3gm/sonitranslate_voice_models/resolve/main/rmvpe.pt"
 HF = "https://huggingface.co"
@@ -338,6 +342,21 @@ def run_program(cmd, on_line=None, cancelled=None, cwd=None, env=None, timeout=3
     return proc.returncode, tail
 
 
+def is_numpy_abi_problem(text):
+    """True when an error text is the numpy 1.x / 2.x mix-up ("numpy.dtype size changed, may indicate binary incompatibility...")."""
+    low = str(text or "").lower()
+    return "numpy" in low and any(m in low for m in ABI_MARKERS)
+
+
+def repair_numpy(py, env, run=run_program, cancelled=None, on_line=None, deep=False):
+    """Put numpy back below 2 (what the engine's compiled packages are built for). With deep=True the compiled packages are
+    reinstalled as well. True when pip finished without an error."""
+    base = [str(py), "-m", "pip", "install", "--no-warn-script-location", "--disable-pip-version-check"]
+    cmd = base + (["--force-reinstall", "--no-deps"] + REPAIR_PACKAGES + [NUMPY_PIN] if deep else [NUMPY_PIN])
+    rc, _tail = run(cmd, on_line=on_line, cancelled=cancelled, env=env, timeout=1800)
+    return rc == 0
+
+
 def explain_pip_failure(tail):
     text = "\n".join(tail)
     low = text.lower()
@@ -438,7 +457,15 @@ def install_engine(progress, cancelled=None, gpu=False, base=None, download=down
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     progress(0.94, "Preparing the engine (the first start downloads one more model)...")
-    rc, tail = run([str(py), str(runner), "--warmup", "--device", "cpu", "--rmvpe", str(rm)], cancelled=cancelled, env=env, cwd=str(base), timeout=1800)
+    warm = [str(py), str(runner), "--warmup", "--device", "cpu", "--rmvpe", str(rm)]
+    rc, tail = run(warm, cancelled=cancelled, env=env, cwd=str(base), timeout=1800)
+    for deep in (False, True):
+        if (rc == 0 and any("WARMUP-OK" in x for x in tail)) or not is_numpy_abi_problem("\n".join(tail)):
+            break
+        progress(0.95, "Fixing a numpy version mix-up inside the engine..." if not deep else "Reinstalling the engine's compiled parts...")
+        counter["n"] = 0
+        repair_numpy(py, env, run=run, cancelled=cancelled, deep=deep, on_line=pip_line_to(0.95, 0.97, "Repair:"))
+        rc, tail = run(warm, cancelled=cancelled, env=env, cwd=str(base), timeout=1800)
     if rc != 0 or not any("WARMUP-OK" in x for x in tail):
         raise SetupError("The engine was installed but does not start: " + (next((x for x in reversed(tail) if x.strip()), "no message"))[:200])
     cuda = False

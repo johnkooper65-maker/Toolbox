@@ -2,6 +2,7 @@
 (playlists), and play with shuffle, repeat, skip and rewind - like Spotify's transport bar, just local."""
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 from collections import OrderedDict
@@ -9,11 +10,13 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import mp3_engine as me
+from toolbox_app import mp3_extras as mx
+from toolbox_app import mp3_extras_ui as mxu
 from toolbox_app import mp3_index as mi
 from toolbox_app import theme, timejump
 from toolbox_app import fx
 from toolbox_app.core import (BaseTool, bind_delete, confirm_pc_delete, focus_when_idle, fs_delete, load_config,
-                              open_folder, save_config)
+                              log_error, open_folder, save_config)
 from toolbox_app.menu import ask_name, popup, rounded_mask, themed_menu
 from toolbox_app.rubberband import RubberBand
 from toolbox_app.scroll import install_wheel
@@ -672,6 +675,12 @@ class Mp3PlayerTool(BaseTool):
     library_factory = staticmethod(lambda: me.Library(check_files=False))      # files are checked later, in the background
     player_factory = staticmethod(lambda: me.Player())
     problem_check = staticmethod(me.playback_problem)
+    lyrics_get = None                                        # replaced in tests: how the lyrics service is asked
+    lyrics_cache_dir = None
+    media_listener_factory = None                            # replaced in tests: what listens for the media keys
+    force_media_keys = False                                 # (media keys are only listened for on Windows, unless a test says so)
+    SLEEP_CHOICES = (15, 30, 45, 60, 90)
+    CROSSFADE_CHOICES = (2, 4, 6, 8, 10, 12)
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -692,17 +701,25 @@ class Mp3PlayerTool(BaseTool):
         self.player = self.player_factory()
         self.player.on_finished = lambda: self.post("finished")
         self.player.on_error = lambda msg: self.post("error", msg)
+        self.player.on_crossfaded = lambda path: self.post("crossfaded", path)
         self.queue = me.PlaylistController()
         cfg = load_config().get(CONFIG_KEY)
         self.cfg = cfg if isinstance(cfg, dict) else {}
         self.queue.set_shuffle(bool(self.cfg.get("shuffle")))
         self.queue.set_repeat(self.cfg.get("repeat", "off"))
         self.player.set_volume(float(self.cfg.get("volume", 0.8)))
+        self._apply_audio_settings()
         self.sort = self.cfg.get("sort", "folder") if self.cfg.get("sort") in me.SORTS else "folder"
         self.view = ("all", None)
         self.pick_cb = None
         self.up_next = []                                    # the "Add to queue" list: songs that play before the album goes on
         self.now_path = None                                 # the song that is really playing (may come from the queue)
+        self.sleep = mx.SleepTimer()
+        self.lyrics_panel = self.eq_window = self.mini = self.media = None
+        self._lyrics_token = 0
+        self._prepared_for = None                            # the song a crossfade was prepared from
+        self._extras_id = None
+        self._sleep_fading = False
         self._reveal = None
         self._seeking = False
         self._tick_id = None
@@ -713,6 +730,8 @@ class Mp3PlayerTool(BaseTool):
         self.refresh_grid()
         self.start_polling()
         self._tick()
+        self._extras_tick()
+        self._start_media_keys()
         self._bind_keys()
         self.after(400, self._start_background_index)       # the library is checked and completed without blocking the window
 
@@ -1077,8 +1096,17 @@ class Mp3PlayerTool(BaseTool):
 
         vol = tk.Frame(bar)
         vol.pack(side="right")
+        self.sleep_lbl = tk.Label(vol, text="", font=("Segoe UI", 8))
+        self.sleep_lbl.pack(side="left", padx=(0, 8))
+        self.lyrics_btn = tk.Button(vol, text="Lyrics", font=("Segoe UI", 9), padx=8, command=self.toggle_lyrics_panel)
+        self.lyrics_btn.pack(side="left", padx=(0, 6))
         self.queue_btn = tk.Button(vol, text="Queue", font=("Segoe UI", 9), padx=8, command=self.toggle_queue_panel)
-        self.queue_btn.pack(side="left", padx=(0, 12))
+        self.queue_btn.pack(side="left", padx=(0, 6))
+        self.more_btn = tk.Menubutton(vol, text="More \u25be", font=("Segoe UI", 9), padx=8, relief="raised")
+        self.more_menu = themed_menu(self.more_btn, self.pal or PALETTES["dark"])
+        self.more_menu.configure(postcommand=self._fill_more_menu)
+        self.more_btn.configure(menu=self.more_menu)
+        self.more_btn.pack(side="left", padx=(0, 12))
         tk.Label(vol, text="\U0001F50A", font=("Segoe UI Symbol", 11)).pack(side="left")
         self.vol_var = tk.DoubleVar(value=float(self.cfg.get("volume", 0.8)) * 100)
         vol_scale = ttk.Scale(vol, from_=0, to=100, variable=self.vol_var, orient="horizontal", length=100,
@@ -1773,6 +1801,7 @@ class Mp3PlayerTool(BaseTool):
         if path is None:
             return
         self.now_path = path
+        self._prepared_for = None
         if self.problem:
             messagebox.showerror("MP3 Player", self.problem, parent=self)
             return
@@ -1861,6 +1890,289 @@ class Mp3PlayerTool(BaseTool):
         self.total_lbl.configure(text=me.mmss(track["duration"]))
         self.seek_scale.configure(to=max(1, track["duration"]))
 
+    # ---------- extras: lyrics, equalizer, sleep timer, crossfade, mini player, media keys ----------
+    def save_cfg(self):
+        try:
+            save_config({CONFIG_KEY: self.cfg})
+        except Exception:                                    # noqa: BLE001
+            log_error()
+
+    def _apply_audio_settings(self):
+        """What was set up last time: the equalizer and the crossfade."""
+        eq = getattr(self.player, "eq", None)
+        saved = self.cfg.get("eq")
+        if eq is not None and isinstance(saved, dict):
+            eq.set_gains(saved.get("gains", [0] * 10))
+            eq.set_enabled(bool(saved.get("enabled", True)))
+        if hasattr(self.player, "set_crossfade"):
+            try:
+                self.player.set_crossfade(float(self.cfg.get("crossfade", 0)))
+            except (TypeError, ValueError):
+                pass
+
+    def seek_to(self, seconds):
+        if self.player.frames is not None:
+            self.player.seek(max(0.0, float(seconds)))
+
+    # lyrics
+    def toggle_lyrics_panel(self):
+        if self.lyrics_panel is not None:
+            self._lyrics_token += 1
+            self.lyrics_panel.pack_forget()
+            self.lyrics_panel.destroy()
+            self.lyrics_panel = None
+            self.lyrics_btn.configure(relief="raised")
+            return
+        self.lyrics_panel = mxu.LyricsPanel(self)
+        self.lyrics_panel.pack(side="right", fill="y", padx=(12, 0), before=self._main_frame)
+        self._theme(self.lyrics_panel)
+        self.lyrics_btn.configure(relief="sunken")
+        self.load_lyrics()
+
+    def load_lyrics(self):
+        panel = self.lyrics_panel
+        if panel is None:
+            return
+        path = self.now_path or self.queue.current()
+        track = self.library.tracks.get(path)
+        self._lyrics_token += 1
+        token = self._lyrics_token
+        if not track:
+            panel.set_note("Play a song to see its lyrics.")
+            return
+        panel.set_note("Looking for the lyrics...")
+        online = bool(self.cfg.get("lyrics_online", True))
+        cls = type(self)
+
+        def work():
+            return mx.find_lyrics(path, track.get("artist") or "", track.get("title") or "", track.get("album") or "",
+                                  track.get("duration") or 0, online=online, cache_dir=cls.lyrics_cache_dir, get=cls.lyrics_get)
+
+        def done(result, error):
+            if token != self._lyrics_token or self.lyrics_panel is None:
+                return
+            if error is not None:
+                self.lyrics_panel.set_note("Couldn't get the lyrics.")
+                return
+            lyr, message = result
+            if lyr:
+                self.lyrics_panel.set_lyrics(lyr)
+            else:
+                self.lyrics_panel.set_note(message or "No lyrics were found for this song.")
+
+        self.background(work, done)
+
+    # equalizer
+    def open_eq(self):
+        if getattr(self.player, "eq", None) is None:
+            return None
+        if self.eq_window is not None and self.eq_window.winfo_exists():
+            self.eq_window.lift()
+            return self.eq_window
+        self.eq_window = mxu.EqWindow(self)
+        return self.eq_window
+
+    # mini player
+    def toggle_mini(self):
+        if self.mini is not None:
+            self.close_mini()
+        else:
+            self.mini = mxu.MiniPlayer(self)
+
+    def close_mini(self):
+        mini, self.mini = self.mini, None
+        if mini is not None:
+            try:
+                mini.destroy()
+            except tk.TclError:
+                pass
+
+    # sleep timer
+    def set_sleep(self, minutes):
+        if getattr(self.player, "cancel_next", None):
+            self.player.cancel_next()
+        self.sleep.start(minutes)
+        self._sleep_step()
+
+    def sleep_at_track_end(self):
+        self.sleep.start_at_track_end()
+        if getattr(self.player, "cancel_next", None):
+            self.player.cancel_next()                        # no fading over to the next song
+        self._sleep_step()
+
+    def cancel_sleep(self):
+        self.sleep.cancel()
+        self._sleep_step()
+
+    def _set_fade(self, value):
+        try:
+            self.player.fade = value
+        except AttributeError:
+            pass
+
+    def _sleep_step(self):
+        t = self.sleep
+        if not t.active():
+            if self._sleep_fading:
+                self._set_fade(1.0)
+                self._sleep_fading = False
+            self.sleep_lbl.configure(text="")
+            return
+        self.sleep_lbl.configure(text="Sleep: " + t.label())
+        if t.end is None:
+            return
+        fade = t.fade()
+        if fade < 1.0 or self._sleep_fading:
+            self._set_fade(fade)
+            self._sleep_fading = True
+        if t.due():
+            self.player.pause()
+            t.cancel()
+            self._set_fade(1.0)
+            self._sleep_fading = False
+            self.sleep_lbl.configure(text="")
+            self._update_play_button()
+
+    # crossfade
+    def set_crossfade_seconds(self, seconds):
+        self.cfg["crossfade"] = float(seconds)
+        self.save_cfg()
+        if hasattr(self.player, "set_crossfade"):
+            self.player.set_crossfade(seconds)
+        if not seconds and getattr(self.player, "cancel_next", None):
+            self.player.cancel_next()
+        self._prepared_for = None
+
+    def _peek_next_path(self):
+        if self.queue.repeat == "one" and self.now_path:
+            return self.now_path
+        self._prune_queue()
+        if self.up_next:
+            return self.up_next[0]
+        return self.queue.peek_next()
+
+    def _crossfade_step(self):
+        seconds = getattr(self.player, "crossfade", 0) or 0
+        if seconds <= 0 or not self.player.playing or self.player.frames is None or self.sleep.at_track_end:
+            return
+        if self.now_path is None or self._prepared_for == self.now_path:
+            return
+        left = float(getattr(self.player, "duration", 0)) - self.player.position()
+        if left <= seconds + 15:
+            self._prepared_for = self.now_path
+            nxt = self._peek_next_path()
+            if nxt and nxt in self.library.tracks:
+                self.player.prepare_next(nxt)
+
+    def _crossfaded(self, path):
+        """The music faded over to `path` by itself: bring the list, the queue and the labels along."""
+        self._prepared_for = None
+        if self.up_next and self.up_next[0] == path:
+            self.up_next.pop(0)
+            self.refresh_queue()
+        elif self.queue.repeat != "one":
+            self.queue.play_at(path)
+        self.now_path = path
+        self.grid_widget.set_now_playing(path)
+        self._refresh_now_playing()
+        self._update_play_button()
+        self.load_lyrics()
+        if self.sleep.at_track_end:
+            self.player.pause()
+            self.cancel_sleep()
+            self._update_play_button()
+
+    # media keys
+    def _start_media_keys(self):
+        cls = type(self)
+        self.media = mx.MediaKeys(lambda action: self.post("media", action), listener_factory=cls.media_listener_factory)
+        if not self.cfg.get("media_keys", True):
+            return
+        if not (sys.platform.startswith("win") or cls.force_media_keys):
+            return
+        self.after(300, self._media_keys_on)
+
+    def _media_keys_on(self):
+        if self.alive and self.media is not None and self.cfg.get("media_keys", True):
+            self.media.start()
+
+    def toggle_media_keys(self):
+        on = not self.cfg.get("media_keys", True)
+        self.cfg["media_keys"] = on
+        self.save_cfg()
+        if on:
+            self._media_keys_on()
+        elif self.media is not None:
+            self.media.stop()
+
+    def _media_key(self, action):
+        if action == "toggle":
+            self.toggle_play()
+        elif action == "next":
+            self.next_track()
+        elif action == "previous":
+            self.previous_track()
+        elif action == "stop" and self.player.playing:
+            self.player.pause()
+            self._update_play_button()
+
+    # the timer that drives them
+    def _extras_tick(self):
+        if not self.alive:
+            return
+        try:
+            pos = self.player.position() if self.player.frames is not None else 0.0
+            if self.lyrics_panel is not None:
+                self.lyrics_panel.follow(pos)
+            if self.mini is not None:
+                self.mini.refresh()
+            self._sleep_step()
+            self._crossfade_step()
+        except Exception:                                    # noqa: BLE001 - a hiccup here must never stop the music
+            log_error()
+        self._extras_id = self.after(200, self._extras_tick)
+
+    def _stop_extras(self):
+        if self._extras_id:
+            try:
+                self.after_cancel(self._extras_id)
+            except tk.TclError:
+                pass
+        self._extras_id = None
+        if self.media is not None:
+            self.media.stop()
+        self.close_mini()
+        if self.eq_window is not None:
+            try:
+                self.eq_window.destroy()
+            except tk.TclError:
+                pass
+            self.eq_window = None
+
+    def _fill_more_menu(self):
+        m = self.more_menu
+        m.delete(0, "end")
+        has_eq = getattr(self.player, "eq", None) is not None
+        m.add_command(label="Equalizer...", command=self.open_eq, state="normal" if has_eq else "disabled")
+        m.add_command(label=("Close the mini player" if self.mini is not None else "Mini player (stays on top)"),
+                      command=self.toggle_mini)
+        sleep = themed_menu(m, self.pal or PALETTES["dark"])
+        sleep.add_command(label=("\u2713 " if not self.sleep.active() else "    ") + "Off", command=self.cancel_sleep)
+        for minutes in self.SLEEP_CHOICES:
+            sleep.add_command(label=f"    {minutes} minutes", command=lambda n=minutes: self.set_sleep(n))
+        sleep.add_command(label=("\u2713 " if self.sleep.at_track_end else "    ") + "After this song", command=self.sleep_at_track_end)
+        m.add_cascade(label="Sleep timer", menu=sleep)
+        fade = themed_menu(m, self.pal or PALETTES["dark"])
+        current = float(self.cfg.get("crossfade", 0) or 0)
+        fade.add_command(label=("\u2713 " if not current else "    ") + "Off", command=lambda: self.set_crossfade_seconds(0))
+        for seconds in self.CROSSFADE_CHOICES:
+            fade.add_command(label=("\u2713 " if current == seconds else "    ") + f"{seconds} seconds",
+                             command=lambda n=seconds: self.set_crossfade_seconds(n))
+        m.add_cascade(label="Crossfade", menu=fade)
+        m.add_separator()
+        m.add_command(label=("\u2713 " if self.cfg.get("media_keys", True) else "    ") + "Use the keyboard's media keys",
+                      command=self.toggle_media_keys, state="normal" if self.media is not None and self.media.available() else "disabled")
+
     # ---------- background messages ----------
     def handle_message(self, msg):
         kind = msg[0]
@@ -1888,10 +2200,19 @@ class Mp3PlayerTool(BaseTool):
             self.grid_widget.set_now_playing(msg[1])
             self._refresh_now_playing()
             self._update_play_button()
+            self.load_lyrics()
+        elif kind == "crossfaded":
+            self._crossfaded(msg[1])
+        elif kind == "media":
+            self._media_key(msg[1])
         elif kind == "error":
             messagebox.showerror("MP3 Player", msg[1], parent=self)
             self._update_play_button()
         elif kind == "finished":
+            if self.sleep.at_track_end:                       # "stop after this song"
+                self.cancel_sleep()
+                self._update_play_button()
+                return
             if self.queue.repeat == "one" and self.now_path and self.now_path in self.library.tracks:
                 nxt = self.now_path                          # repeat one: the same song again, queued or not
             else:
@@ -1914,6 +2235,7 @@ class Mp3PlayerTool(BaseTool):
     def destroy(self):
         self._index_cancel.set()
         self._cancel_search()
+        self._stop_extras()
         for seq, funcid, widget in getattr(self, "_key_ids", []):
             try:
                 widget.unbind(seq, funcid)

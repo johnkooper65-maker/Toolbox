@@ -242,9 +242,13 @@ def _gif_args(info, q):
     return ["-an", "-filter_complex", f"[0:v]{pre}split[a][b];[a]{palette}[p];[b][p]{use}", "-loop", loop]
 
 
-def build_command(info, start, end, dst, fmt=SAME, mode="exact", quality=1, mute=False, ffmpeg=None):
+SUBS_FILE = "subs.srt"                  # the name of the clipped subtitles file inside the temporary folder ffmpeg is started in
+
+
+def build_command(info, start, end, dst, fmt=SAME, mode="exact", quality=1, mute=False, ffmpeg=None, burn_subs=False):
     """The ffmpeg command that saves second `start` to `end` of the file as `dst`.
-    mode: 'fast' (copy the pictures: instant, but a video can only start at a keyframe) or 'exact' (re-encode)."""
+    mode: 'fast' (copy the pictures: instant, but a video can only start at a keyframe) or 'exact' (re-encode).
+    burn_subs: draw the file SUBS_FILE (in the folder the command runs in) into the pictures; needs an exact, non-GIF save."""
     ff = ffmpeg or find_ffmpeg()
     if not ff:
         raise TrimError("Trimming needs ffmpeg. Run build.bat again (it installs imageio-ffmpeg).")
@@ -256,9 +260,15 @@ def build_command(info, start, end, dst, fmt=SAME, mode="exact", quality=1, mute
     if mode == "fast" and fast_possible(info, fmt):
         maps = ["-map", "0:v:0?"] + ([] if mute or not info.has_audio else ["-map", "0:a?"])
         return head + maps + ["-c", "copy", "-avoid_negative_ts", "make_zero", str(dst)]
+    if burn_subs and ext == "gif":
+        raise TrimError("Subtitles can't be drawn into a GIF.")
     if ext == "gif":
         return head + _gif_args(info, q) + [str(dst)]
     args = _video_encode_args(ext, q)
+    if burn_subs:
+        from toolbox_app.transcribe_engine import subtitle_filter
+        i = args.index("-vf") + 1
+        args[i] = args[i] + "," + subtitle_filter(SUBS_FILE)
     if info.is_gif or mute or not info.has_audio:
         args = args + ["-an"]
     return head + args + [str(dst)]
@@ -270,10 +280,10 @@ def default_name(info, ext, out_dir):
 
 
 # ------------------------------------------------------------------ running it
-def run_trim(cmd, seconds, dst, stop=None, progress=None):
+def run_trim(cmd, seconds, dst, stop=None, progress=None, cwd=None):
     """Run the command. progress(0..1) is called now and then; `stop` (an Event) cancels (the half file is removed)."""
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
-                            creationflags=NO_WINDOW)
+                            creationflags=NO_WINDOW, cwd=cwd)
     err_lines = []
     reader = threading.Thread(target=lambda: err_lines.extend(proc.stderr.read().splitlines()), daemon=True)
     reader.start()
@@ -303,10 +313,35 @@ def run_trim(cmd, seconds, dst, stop=None, progress=None):
         progress(1.0)
 
 
-def trim(info, start, end, dst, fmt=SAME, mode="exact", quality=1, mute=False, stop=None, progress=None):
-    """Save second `start` to `end` of the file as `dst`. Returns the path."""
+def trim(info, start, end, dst, fmt=SAME, mode="exact", quality=1, mute=False, stop=None, progress=None,
+         subs=None, subs_mode=""):
+    """Save second `start` to `end` of the file as `dst`. Returns the path.
+    subs: the video's subtitles (a list of transcribe_engine.Segment) and subs_mode 'burn' (draw them into the pictures, which
+    means saving exactly) or 'file' (write a matching .srt next to the saved file, with the times moved to the new start)."""
     start, end = clamp_range(start, end, info.duration)
-    cmd = build_command(info, start, end, dst, fmt, mode, quality, mute)
+    burn = bool(subs) and subs_mode == "burn"
+    if burn:
+        mode = "exact"
+        if resolve_format(info, fmt) == "gif":
+            raise TrimError("Subtitles can't be drawn into a GIF.")
+        from toolbox_app.transcribe_engine import burn_supported
+        if not burn_supported():
+            raise TrimError("This copy of ffmpeg can't draw subtitles. Choose to save a separate .srt file instead.")
     Path(dst).parent.mkdir(parents=True, exist_ok=True)
-    run_trim(cmd, end - start, dst, stop, progress)
+    folder = None
+    try:
+        if burn:
+            import tempfile
+            from toolbox_app.transcribe_engine import clip_segments, to_srt
+            folder = Path(tempfile.mkdtemp(prefix="toolbox_trimsubs_"))
+            (folder / SUBS_FILE).write_text(to_srt(clip_segments(subs, start, end)), encoding="utf-8")
+        cmd = build_command(info, start, end, dst, fmt, mode, quality, mute, burn_subs=burn)
+        run_trim(cmd, end - start, dst, stop, progress, cwd=str(folder) if folder else None)
+    finally:
+        if folder:
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
+    if subs and subs_mode == "file":
+        from toolbox_app.transcribe_engine import clip_segments, to_srt
+        Path(dst).with_suffix(".srt").write_text(to_srt(clip_segments(subs, start, end)), encoding="utf-8-sig")
     return Path(dst)

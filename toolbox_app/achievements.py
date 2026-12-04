@@ -109,12 +109,14 @@ def fixed_list():
 
 
 def tool_list(tools=None):
-    """(id, title, description) for each tool: open it for the first time."""
+    """(id, title, description, 18+?) for each visible tool: open it for the first time (hidden tools have none)."""
     if tools is None:
         from toolbox_app.registry import TOOLS
         tools = TOOLS
     out = []
     for e in tools:
+        if e.get("secret"):
+            continue                       # a hidden tool (CYOC reader, SpicyChat) has no achievement: nobody could earn it without the code
         eid = e.get("id") or e["name"]
         out.append(("tool:" + eid, "First steps: " + e["name"], f"Open {e['name']} for the first time.", bool(e.get("adult"))))
     return out
@@ -207,7 +209,10 @@ class Achievements:
     def tool_opened(self, tool_id):
         if not tool_id:
             return False
-        return self.award("tool:" + str(tool_id))
+        aid = "tool:" + str(tool_id)
+        if aid not in {i for i, _t, _d in everything(self.tools, True)}:
+            return False                                      # a hidden tool: opening it earns nothing and shows no pop-up
+        return self.award(aid)
 
     def view_style(self, style):
         if style not in VIEW_STYLES or not enabled():

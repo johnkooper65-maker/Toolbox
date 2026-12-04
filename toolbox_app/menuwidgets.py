@@ -17,8 +17,8 @@ WISHLIST_KEY = "wishlist_deals"
 def entry_id(entry):
     return entry.get("id", entry["name"])
 
-EVENT_ROWS = 4
-JOB_ROWS = 4
+EVENT_ROWS = 6
+JOB_ROWS = 6
 RECENT_SHOWN = 4
 TASK_REFRESH_S = 300
 
@@ -226,7 +226,7 @@ def content(host, kind, now=None):
         c["open"] = "MP3 Player"
     elif kind == "wishlist":
         deals = wishlist_deals()
-        c["rows"] = [f"{clip(d['name'], 24)}  {d['key']}" + (f"  ({d['pct']}% off)" if d["pct"] else "") for d in deals[:5]]
+        c["rows"] = [f"{clip(d['name'], 24)}  {d['key']}" + (f"  ({d['pct']}% off)" if d["pct"] else "") for d in deals[:8]]
         c["empty"] = "No deals saved yet. Load your wishlist in Steam VS Keys."
         c["open"] = "Steam Wishlist Prices"
     elif kind == "events":

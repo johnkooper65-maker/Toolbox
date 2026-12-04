@@ -24,6 +24,7 @@ import numpy as np
 
 from toolbox_app.audio_engine import Converter, FRAMES_PER_CHUNK, PawBackend
 from toolbox_app.core import DATA_DIR, find_ffmpeg
+from toolbox_app.mp3_extras import EqFilter
 
 try:
     import mutagen
@@ -559,6 +560,19 @@ class PlaylistController:
             self.pos = 0                                       # manual "skip" past the end wraps around
         return self.current()
 
+    def peek_next(self):
+        """The track that would follow when the current one ends on its own - without moving to it. None when the queue
+        is done (or when the next one can't be known yet: repeat-all with shuffle builds a new order at the end)."""
+        if not self.order or self.pos < 0:
+            return None
+        if self.repeat == "one":
+            return self.current()
+        if self.pos + 1 < len(self.order):
+            return self.order[self.pos + 1]
+        if self.repeat == "all" and not self.shuffle:
+            return self.order[0]
+        return None
+
     def previous(self):
         if not self.order:
             return None
@@ -586,6 +600,13 @@ class Player:
         self._lock = threading.Lock()
         self.on_finished = None       # called (off the UI thread!) when a track ends on its own
         self.on_error = None          # called (off the UI thread!) with a message string
+        self.on_crossfaded = None     # called (off the UI thread!) with the path of the song the music faded over to
+        self.eq = EqFilter()          # the equalizer (flat until its gains are set)
+        self.fade = 1.0               # 0..1, multiplied with the volume (the sleep timer fades the music out with it)
+        self.crossfade = 0.0          # seconds the end of a song and the start of the next one overlap (0 = off)
+        self._next = None             # (path, frames) of the song prepared for a crossfade
+        self._next_path = None        # the song being decoded for it
+        self._xf_pos = 0              # how far into the next song the crossfade has mixed
 
     def _ensure_backend(self):
         if self.backend is None:
@@ -608,6 +629,52 @@ class Player:
             self.pos = 0
             self.loaded_path = str(path)
             self.duration = len(frames) / float(RATE)
+            self._next, self._next_path, self._xf_pos = None, None, 0
+        self.eq.reset()
+
+    def set_crossfade(self, seconds):
+        try:
+            self.crossfade = max(0.0, min(12.0, float(seconds)))
+        except (TypeError, ValueError):
+            self.crossfade = 0.0
+
+    def prepare_next(self, path):
+        """Decode `path` in the background so the music can fade over to it. Safe to call again for the same song."""
+        path = str(path)
+        with self._lock:
+            if self.crossfade <= 0 or path in (self._next_path, (self._next or (None,))[0]):
+                return False
+            self._next, self._next_path = None, path
+
+        def job():
+            fd, tmp_name = tempfile.mkstemp(suffix=".wav")
+            os.close(fd)
+            tmp = Path(tmp_name)
+            try:
+                decode_to_wav(path, tmp)
+                frames = read_wav(tmp)
+            except Exception:                                  # noqa: BLE001 - then the songs simply follow each other
+                with self._lock:
+                    if self._next_path == path:
+                        self._next_path = None
+                return
+            finally:
+                tmp.unlink(missing_ok=True)
+            with self._lock:
+                if self._next_path == path:                    # still the song that is wanted
+                    self._next = (path, frames)
+
+        threading.Thread(target=job, daemon=True).start()
+        return True
+
+    def cancel_next(self):
+        """Forget the song that was prepared for a crossfade (the plan changed)."""
+        with self._lock:
+            self._next, self._next_path, self._xf_pos = None, None, 0
+
+    def next_ready(self):
+        with self._lock:
+            return self._next is not None
 
     def play(self):
         if self.frames is None:
@@ -638,6 +705,7 @@ class Player:
         with self._lock:
             if self.frames is not None:
                 self.pos = max(0, min(len(self.frames), int(seconds * RATE)))
+                self._xf_pos = 0
 
     def position(self):
         with self._lock:
@@ -689,16 +757,41 @@ class Player:
                 if self._paused.is_set():
                     time.sleep(0.05)
                     continue
-                conv.gain = self.volume
+                conv.gain = self.volume * self.fade
+                changed = None
                 with self._lock:
                     if self.frames is None:
                         break
-                    chunk = self.frames[self.pos:self.pos + FRAMES_PER_CHUNK]
-                    self.pos += len(chunk)
+                    remaining = len(self.frames) - self.pos
+                    xf = int(self.crossfade * RATE)
+                    nxt = self._next
+                    if xf > 0 and nxt is not None and 0 < remaining <= xf and len(nxt[1]) > 0:
+                        n = min(FRAMES_PER_CHUNK, remaining)           # the end of this song fades out, the next fades in
+                        a = self.frames[self.pos:self.pos + n].astype(np.float32)
+                        b = np.zeros((n, 2), dtype=np.float32)
+                        part = nxt[1][self._xf_pos:self._xf_pos + n]
+                        b[:len(part)] = part
+                        t = np.clip((xf - remaining + np.arange(n)) / float(xf), 0.0, 1.0)[:, None]
+                        chunk = (a * np.cos(t * np.pi / 2) + b * np.sin(t * np.pi / 2)).astype(np.int16)
+                        self.pos += n
+                        self._xf_pos += n
+                        if self.pos >= len(self.frames):                # the old song is used up: the new one carries on
+                            self.frames, self.pos = nxt[1], min(self._xf_pos, len(nxt[1]))
+                            self.loaded_path, self.duration = nxt[0], len(nxt[1]) / float(RATE)
+                            self._next, self._next_path, self._xf_pos = None, None, 0
+                            changed = self.loaded_path
+                    else:
+                        chunk = self.frames[self.pos:self.pos + FRAMES_PER_CHUNK]
+                        self.pos += len(chunk)
                 if len(chunk) == 0:
                     finished_naturally = True
                     break
-                out.write(conv.convert(chunk.tobytes()))
+                out.write(conv.convert(self.eq.process(chunk).tobytes()))
+                if changed is not None and self.on_crossfaded:
+                    try:
+                        self.on_crossfaded(changed)
+                    except Exception:                          # noqa: BLE001
+                        pass
         except Exception as e:                                 # noqa: BLE001 - e.g. the device was unplugged
             if not self._stop.is_set() and self.on_error:
                 self.on_error(f"Playback stopped: {e}")

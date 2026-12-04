@@ -17,6 +17,10 @@ class PanelHost:
     are shown and what happens on a click."""
 
     layout = "grid"
+    def snow_active(self):
+        return False                                         # snow falls on the menu itself, not inside folders
+
+    drop_out = None                                          # set by a folder: called with the keys carried out of it
     query = ""
     search_visible = False
     fav_only = False
@@ -192,6 +196,7 @@ class FolderWindow(tk.Frame):
         self.fresh = True                                    # made by the click that is still being handled
         self.empty_text = "This folder is empty."
         self.proxy = PanelHost(host, self.entries, self._open, self.context, self.reorder)
+        self.proxy.drop_out = self.drop_out
         self.head = tk.Frame(self)
         self.head.pack(fill="x", padx=14, pady=(12, 4))
         self._header(self.head)
@@ -310,6 +315,12 @@ class FolderWindow(tk.Frame):
         ml.reorder_in_folder(self.host.custom, self.fid, ids)
         self.host._save_custom()
         self.host.refresh_grid()
+
+    def drop_out(self, keys):
+        """Apps were carried out of the folder (Shift+drag past its edge): they go back onto the menu."""
+        for key in keys:
+            self.host.take_out_of_folder(key)
+        self.redraw()
 
     def context(self, entry, x, y):
         self.host.context_menu(entry, x, y, folder=self.fid)

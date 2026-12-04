@@ -4,7 +4,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from toolbox_app import codeview, ocr_engine
+from toolbox_app import codeview, ocr_engine, translate_engine
+from toolbox_app.core import load_config, save_config
 
 PICTURE_EXTS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".gif")
 LANGS = [("English", "eng"), ("German", "deu"), ("French", "fra"), ("Spanish", "spa"), ("Italian", "ita"),
@@ -19,6 +20,10 @@ class OcrTab:
         self.progress, self.total = [], 0
         self.image = None                        # the picture the text came from (for the code reader)
         self.lang = tk.StringVar(value=LANGS[0][0])
+        saved = load_config().get("ocr_translate_to")
+        self.target = tk.StringVar(value=saved if saved in dict(translate_engine.LANGUAGES) else "English")
+        self._pending_translate = None           # (screen box) while an area is read in order to be translated
+        self.overlay = None
         bar = tk.Frame(frame)
         bar.pack(fill="x", padx=10, pady=(8, 0))
         self.btns = [
@@ -37,6 +42,13 @@ class OcrTab:
             tk.Label(opts, text="   Language:").pack(side="left")
             ttk.Combobox(opts, textvariable=self.lang, values=[n for n, _c in LANGS], state="readonly",
                          width=18).pack(side="left", padx=4)
+        self.translate_btn = tk.Button(opts, text="Translate text from screen area", command=self.translate_area)
+        self.translate_btn.pack(side="left", padx=(14, 4))
+        tk.Label(opts, text="to").pack(side="left")
+        self.target_box = ttk.Combobox(opts, textvariable=self.target, values=[n for n, _c in translate_engine.LANGUAGES],
+                                       state="readonly", width=16)
+        self.target_box.pack(side="left", padx=4)
+        self.target_box.bind("<<ComboboxSelected>>", lambda _e: self.target_changed())
         self.codes_btn = tk.Button(opts, text="▦ Read codes", command=self.show_codes, state="disabled")
         self.codes_btn.pack(side="right")
         self.codes = []
@@ -52,7 +64,8 @@ class OcrTab:
         self.copy_btn = tk.Button(out, text="Copy all", command=self.copy_all)
         self.save_btn = tk.Button(out, text="Save as .txt...", command=self.save_text)
         self.edit_btn = tk.Button(out, text="Send to Text tab", command=self.send_to_text)
-        for b in (self.copy_btn, self.save_btn, self.edit_btn):
+        self.tr_btn = tk.Button(out, text="Translate this text", command=self.translate_current)
+        for b in (self.copy_btn, self.save_btn, self.edit_btn, self.tr_btn):
             b.pack(side="left", padx=(0, 6))
         self.status = tk.Label(out, anchor="w", fg="#555555")
         self.status.pack(side="left", fill="x", expand=True, padx=8)
@@ -60,7 +73,7 @@ class OcrTab:
         self.engine_label.configure(text=(f"Reader: {'Windows built-in' if engines[0] == 'windows' else 'Tesseract'}")
                                     if engines else f"No text reader found - {ocr_engine.missing_message()}")
         if not engines:
-            for b in self.btns:
+            for b in self.btns + [self.translate_btn]:
                 b.configure(state="disabled")
 
     # ------------------------------------------------------------------ helpers
@@ -75,7 +88,7 @@ class OcrTab:
 
     def set_busy(self, on):
         self.busy = on
-        for b in self.btns:
+        for b in self.btns + [self.translate_btn]:
             b.configure(state="disabled" if on or not ocr_engine.engines() else "normal")
 
     def set_text(self, text):
@@ -119,10 +132,13 @@ class OcrTab:
         self.frame.after(80, poll)
 
     def finish(self, text, err, what, picture=None):
+        pending, self._pending_translate = self._pending_translate, None
         if err:
             self.say(err)
             return
         self.set_text(text)
+        if pending is not None and text.strip():
+            self.show_translation(text, pending.get("where"))
         self.say(f"Read {what}: {len(text.split())} words." if text.strip() else f"No text found in {what}.")
         if picture is not None:
             self.image = picture
@@ -218,8 +234,8 @@ class OcrTab:
             return
         self.read_image(im, "the pasted picture")
 
-    def grab_area(self):
-        """Hide Toolbox, let the person drag a box on the screen, then read what is inside."""
+    def grab_area(self, translate=False):
+        """Hide Toolbox, let the person drag a box on the screen, then read what is inside (and translate it)."""
         if self.busy:
             return
         from toolbox_app import gif_engine as ge
@@ -251,6 +267,7 @@ class OcrTab:
             except Exception:                                         # noqa: BLE001
                 self.say("The screen could not be captured.")
                 return
+            self._pending_translate = {"where": (x, y, w, h)} if translate else None
             self.read_image(shot, "the screen area")
 
         def start():
@@ -260,6 +277,42 @@ class OcrTab:
                 picked(None, error=f"{e.__class__.__name__}: {e}")
 
         self.frame.after(START_GRACE_MS, start)
+
+    # ------------------------------------------------------------------ translating
+    def translate_area(self):
+        self.grab_area(translate=True)
+
+    def translate_current(self):
+        if not self.contents().strip():
+            self.say("There is no text yet.")
+            return
+        self.show_translation(self.contents(), None)
+
+    def target_changed(self):
+        try:
+            save_config({"ocr_translate_to": self.target.get()})
+        except Exception:                                             # noqa: BLE001
+            pass
+
+    def source_code(self):
+        if ocr_engine.tesseract_path() and not ocr_engine._windows():
+            return translate_engine.OCR_TO_CODE.get(self.lang_code(), "auto")
+        return "auto"
+
+    def show_translation(self, text, where):
+        from toolbox_app.translate_overlay import TranslateOverlay
+        if self.overlay is not None:
+            try:
+                self.overlay.destroy()
+            except tk.TclError:
+                pass
+        self.overlay = TranslateOverlay(self.frame, text, self.target.get(), self.source_code(), where,
+                                        on_target=self._overlay_target)
+        self.say("Translating...")
+
+    def _overlay_target(self, name):
+        self.target.set(name)
+        self.target_changed()
 
     # ------------------------------------------------------------------ the text
     def contents(self):

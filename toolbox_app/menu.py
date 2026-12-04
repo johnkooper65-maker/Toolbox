@@ -16,6 +16,7 @@ from toolbox_app.core import DATA_DIR
 from toolbox_app.rubberband import RubberBand
 from toolbox_app.scroll import install_wheel, scroll_batched
 from toolbox_app.secret_pickaxe import PickaxeSecret, TAG as SECRET_TAG
+from toolbox_app.snow import Snow
 from toolbox_app.theme import fnt, mix
 
 def _ctrl_held(event):
@@ -643,7 +644,7 @@ def _render_icon_image(entry, custom_path=None):
 
 
 def render_folder_icon(kids, size=ICON_PX, colors=("#64748b", "#334155")):
-    """A folder tile: a rounded tile with the pictures of up to four of its tools in a 2 x 2 grid. `kids` is a list of
+    """A folder tile: a rounded tile with the pictures of up to nine of its tools (2 x 2 up to four, then 3 x 3). `kids` is a list of
     (entry, custom picture path or None). Returns a PIL image."""
     from PIL import Image, ImageColor, ImageDraw
     S = ICON_PX * 2
@@ -660,16 +661,17 @@ def render_folder_icon(kids, size=ICON_PX, colors=("#64748b", "#334155")):
     shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     ImageDraw.Draw(shade).rounded_rectangle([S * .08, S * .08, S * .92, S * .92], radius=int(S * .18), fill=(255, 255, 255, 38))
     tile = Image.alpha_composite(tile, shade)
-    cell = int(S * .38)
-    gap = int(S * .06)
-    start = (S - 2 * cell - gap) // 2
-    for n, (entry, path) in enumerate(kids[:4]):
+    per = 2 if len(kids) <= 4 else 3                       # 2 x 2 for up to four tools, 3 x 3 (up to nine) for more
+    cell = int(S * (.38 if per == 2 else .25))
+    gap = int(S * (.06 if per == 2 else .04))
+    start = (S - per * cell - (per - 1) * gap) // 2
+    for n, (entry, path) in enumerate(kids[:per * per]):
         try:
             pic = render_icon_image(entry, path, cell)
         except Exception:                                  # noqa: BLE001 - a tool without a picture leaves its cell empty
             continue
-        x = start + (n % 2) * (cell + gap)
-        y = start + (n // 2) * (cell + gap)
+        x = start + (n % per) * (cell + gap)
+        y = start + (n // per) * (cell + gap)
         tile.alpha_composite(pic.convert("RGBA"), (x, y))
     return tile.resize((ICON_PX, ICON_PX), _resample()) if size == ICON_PX else tile.resize((size, size), _resample())
 
@@ -1291,6 +1293,7 @@ class ToolGrid(tk.Frame):
         self._bg_photo = None
         self._restart_after = None
         self._anims = []                       # animated icons: [item, AnimatedIcon, frame, due]
+        self.snow = Snow(self)                 # December snow behind the tiles
         self._tick_after = None
         self._cards = {}
         self._hover = None
@@ -1770,6 +1773,7 @@ class ToolGrid(tk.Frame):
             if bg[0] != "video":
                 self._photos.append(self._bg_cache[2])
             c.tag_lower(self._bg_item)
+        self.snow.attach()
         self._start_tick()
 
         if n == 0:
@@ -1883,7 +1887,7 @@ class ToolGrid(tk.Frame):
         host = self.host
         items = []
         for e in self.tools:
-            w, h = menulayout.widget_size(e["widget"], cols) if e.get("widget") else (1, 1)
+            w, h = menulayout.widget_size(e["widget"], cols, e.get("size")) if e.get("widget") else (1, 1)
             items.append((host.entry_key(e), w, h))
         custom = getattr(host, "custom", None)
         place = custom.get("place") if isinstance(custom, dict) else None
@@ -3410,6 +3414,10 @@ class ToolGrid(tk.Frame):
         i, moving = d["i"], d["moving"]
         j = d["slot"]
         self._drag_finish()
+        drop_out = getattr(self.host, "drop_out", None)
+        if drop_out is not None and self._outside(event):      # carried out of an opened folder: they leave the folder
+            drop_out([self.host.entry_key(self.tools[k]) for k in moving])
+            return "break"
         if d["slot"] is None:
             self.redraw(animate=True)                      # put back where it was
             return "break"
@@ -3419,6 +3427,13 @@ class ToolGrid(tk.Frame):
         else:
             self.redraw(animate=True)
         return "break"
+
+    def _outside(self, event):
+        """Is the pointer (while a drag ends) beyond the edge of this grid?"""
+        try:
+            return (event.x < 0 or event.y < 0 or event.x > self.canvas.winfo_width() or event.y > self.canvas.winfo_height())
+        except tk.TclError:
+            return False
 
     def _reordered_ids(self, i, j, lo, hi, moving=None):
         """The saved order with the carried tools (just tile i, or every Ctrl-selected one) put down starting at

@@ -29,7 +29,7 @@ class CameraPanel(tk.Frame):
         self.text = self.canvas.create_text(size[0] // 2, size[1] // 2, fill="#bbbbbb", font=("Segoe UI", 12),
                                             width=size[0] - 60, justify="center", text="The camera is off.")
         self.image_item = self.canvas.create_image(size[0] // 2, size[1] // 2)
-        resizer.make_resizable(self.canvas, key="camera.preview", min_size=(240, 180), on_resize=self._resized)
+        resizer.make_resizable(self.canvas, key="camera.preview", min_size=(240, 180), on_resize=self._resized, wheel=True)
         row = tk.Frame(self)
         row.pack(fill="x", pady=(6, 0))
         self.button = tk.Button(row, text="Turn camera on", width=16, command=self.toggle)

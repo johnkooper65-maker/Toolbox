@@ -19,6 +19,7 @@ from tkinter import filedialog, messagebox, ttk
 from toolbox_app import extbridge, ll_engine, mc_engine as mc
 from toolbox_app import modmgr_engine as me
 from toolbox_app import modmgr_extras as mx
+from toolbox_app import modmgr_v34 as mv
 from toolbox_app import system, theme
 from toolbox_app.core import DATA_DIR, BaseTool, load_config, save_config
 
@@ -147,7 +148,7 @@ class ModInfoWindow(tk.Toplevel):
     page in the background; what was kept when the mod was installed is shown at once."""
     BIG = (460, 270)
     THUMB = (92, 56)
-    SOURCES = {"modrinth": "Modrinth", "curseforge": "CurseForge", "gamebanana": "GameBanana", "loverslab": "LoversLab", "imported": "Imported by you", "found": "Found in the game folder"}
+    SOURCES = {"modrinth": "Modrinth", "curseforge": "CurseForge", "gamebanana": "GameBanana", "loverslab": "LoversLab", "imported": "Imported by you", "found": "Found in the game folder", "nexus": "Nexus Mods"}
 
     def __init__(self, tab, entry):
         super().__init__(tab)
@@ -182,6 +183,7 @@ class ModInfoWindow(tk.Toplevel):
         self.config_btn = tk.Button(row, text="\u2699 Settings", command=lambda: self.tab.open_config(self.tab.live_entry(self.entry["id"]) or self.entry))
         self.config_btn.pack(side="left", padx=(6, 0))
         tk.Button(row, text="Open folder", command=self.open_folder).pack(side="left", padx=6)
+        tk.Button(row, text="Notes...", command=lambda: self.tab.open_notes(self.tab.live_entry(self.entry["id"]) or self.entry)).pack(side="left")
         tk.Button(row, text="Close", command=self.close).pack(side="right")
         self.remove_btn = tk.Button(row, text="Remove", command=self.remove)
         self.remove_btn.pack(side="right", padx=6)
@@ -1053,7 +1055,7 @@ class ModTab(tk.Frame):
         packs = tk.Frame(page)
         packs.pack(fill="x", padx=8)
         tk.Label(packs, text="Modpack:").pack(side="left")
-        for text, cmd in (("Export to file...", self.export_file), ("Copy code", self.export_code),
+        for text, cmd in (("Export to file...", self.export_file), ("Copy code", self.export_code), ("Copy link", self.export_link),
                           ("Import from file...", self.import_file), ("Import from code...", self.import_code)):
             tk.Button(packs, text=text, command=cmd).pack(side="left", padx=(6, 0))
         self.build_extras_row(page)
@@ -1090,6 +1092,7 @@ class ModTab(tk.Frame):
         if self.can_reorder():
             tk.Button(row, text="Load order...", command=self.open_load_order).pack(side="right", padx=(0, 6))
         tk.Button(row, text="Profiles...", command=self.open_profiles).pack(side="right", padx=(0, 6))
+        tk.Button(row, text="Conflicts...", command=self.open_conflicts).pack(side="right", padx=(0, 6))
         self.back_btn = tk.Button(row, text="Go back to earlier version", command=self.rollback_selected, state="disabled")
         self.back_btn.pack(side="right", padx=(0, 6))
         self.build_extra_installed_buttons(row)
@@ -1203,7 +1206,70 @@ class ModTab(tk.Frame):
         if not words:
             return True
         hay = " ".join(str(m.get(k, "")) for k in ("name", "version", "author", "id")).lower()
+        notes = getattr(self, "_notes_obj", None)
+        mgr = self.manager
+        if notes is not None and mgr is not None:
+            try:
+                hay += " " + notes.search_text(mv.mod_key(mgr, m["id"]))
+            except (KeyError, OSError, TypeError):
+                pass
         return all(w in hay for w in words)
+
+    # ------------------------------------------------------------------ 34: notes, conflicts, links, what went wrong
+    def open_pack_link(self, code):
+        """A modpack link was opened: the pack is read and the usual question 'download and install them now?' follows."""
+        if self.refuse_busy():
+            return "Wait for the current task to finish, then open the link again."
+        pack, self.link_pack = getattr(self, "link_pack", None), None
+        if pack is None:
+            return "The modpack could not be read."
+        self.remember_game()
+        self.run_when_ready(lambda: self.pack_loaded(pack, None))
+        return "Modpack opened."
+
+    def run_when_ready(self, fn):
+        fn()
+
+    def open_notes(self, m):
+        if not m or self.current_manager() is None:
+            return
+        from toolbox_app import modmgr_ui34
+        modmgr_ui34.NotesWindow(self, m)
+
+    def open_conflicts(self):
+        if self.current_manager() is None:
+            self.say("Pick the game first.", True)
+            return
+        from toolbox_app import modmgr_ui34
+        modmgr_ui34.ConflictsWindow(self)
+
+    def export_link(self):
+        pack = self.current_pack()
+        if pack is None:
+            return
+        try:
+            link = mv.make_pack_link(me.pack_to_code(pack))
+        except me.ModError as e:
+            self.say(str(e), True)
+            return
+        if len(link) > mv.LINK_MAX:
+            self.say("This pack is too big for a link (chat apps cut long links). Use Copy code or Export to file.", True)
+            return
+        self.clipboard_clear()
+        self.clipboard_append(link)
+        self.say(f"Link for {len(pack['mods'])} mods copied. Whoever opens it on a PC with the Toolbox gets the pack.")
+
+    def watch_note(self):
+        """Remember this game's mod list so the start-up check can look for updates."""
+        mgr = self.current_manager()
+        if mgr is not None and getattr(mgr, "store", None) is not None and mgr.store.mods:
+            try:
+                mv.remember_manager(mgr, self.game_term() or self.GAME_NAME or self.KEY)
+            except OSError:
+                pass
+
+    def check_one(self, m, ll_text=None):                       # worker thread
+        return me.check_update(m, ll_text)
 
     # ------------------------------------------------------------------ helpers
     # ------------------------------------------------------------------ starting, cancelling and stopping the game
@@ -1247,7 +1313,7 @@ class ModTab(tk.Frame):
         except OSError:
             pass
 
-    def begin_launch(self, name, appid, args, game_dir):
+    def begin_launch(self, name, appid, args, game_dir, direct=None):
         """Ask Steam to start the game and watch for it: 'Asking Steam...' turns into 'running', or into a clear message when it
         never starts. Cancel launch and Kill game work from here."""
         if self.run_state != "idle":
@@ -1257,9 +1323,9 @@ class ModTab(tk.Frame):
             self.say("Mods are still being installed. Start the game when the queue is done.", True)
             return
         try:
-            how = me.start_steam_game(appid, args)
+            how = direct() if direct else me.start_steam_game(appid, args)
         except Exception as e:                                      # noqa: BLE001
-            self.say(f"Steam could not be asked to start {name}: {e}", True)
+            self.say(f"{name} could not be started: {e}" if direct else f"Steam could not be asked to start {name}: {e}", True)
             return
         self.run_token += 1
         self.launch_log(f"{name}: asked Steam ({how}) to start app {appid} with {args}; watching {game_dir}")
@@ -1269,7 +1335,10 @@ class ModTab(tk.Frame):
             return
         self.run_state = "waiting"
         self.run_started = time.time()
-        self.say(f"Asked Steam to start {name} ({'steam.exe' if how == 'steam.exe' else 'a Steam link'}). Waiting for it to appear...")
+        if direct:
+            self.say(f"Started {name} ({how}). Waiting for it to appear...")
+        else:
+            self.say(f"Asked Steam to start {name} ({'steam.exe' if how == 'steam.exe' else 'a Steam link'}). Waiting for it to appear...")
         self.show_run_buttons()
         self.after_run(self.run_token, self.POLL_FIRST_MS)
 
@@ -1296,14 +1365,16 @@ class ModTab(tk.Frame):
         if self.run_state == "waiting":
             if pids:
                 self.run_state = "running"
+                self.run_seen = now
                 self.say(f"{name} is running.")
                 self.show_run_buttons()
             elif now - self.run_started > self.RUN_WAIT:
-                self.finish_run(f"{name} did not start. Look at Steam: it may be updating the game or waiting for you to sign in.", True)
+                self.finish_run(f"{name} did not start. Look at Steam: it may be updating the game or waiting for you to sign in.", True, diagnose="always")
                 return
         elif self.run_state == "running":
             if not pids:
-                self.finish_run(f"{name} was closed.")
+                quick = mv.failed_start(getattr(self, "run_seen", self.run_started), now, True)
+                self.finish_run(f"{name} was closed.", diagnose="found" if quick else "")
                 return
         elif self.run_state == "cancelling":
             if pids:
@@ -1313,12 +1384,20 @@ class ModTab(tk.Frame):
                 return
         self.after_run(token, self.POLL_WAIT_MS if self.run_state != "running" else self.POLL_RUN_MS)
 
-    def finish_run(self, text, problem=False):
+    def finish_run(self, text, problem=False, diagnose=""):
+        """diagnose: "" = no look at the log, "found" = only show something when the log names a problem, "always" = also say when it does not."""
         self.launch_log(f"{self.run_name}: {text}")
+        name, started = self.run_name, self.run_started
         self.run_state = "idle"
         self.run_token += 1
         self.show_run_buttons()
         self.say(text, problem)
+        if diagnose:
+            from toolbox_app import modmgr_ui34
+            try:
+                modmgr_ui34.diagnose_after_run(self, started, name, diagnose == "always")
+            except Exception as e:                                  # noqa: BLE001 - the log look is a bonus: it must never break the tab
+                me.mm_log(f"diagnose failed: {e}")
 
     def cancel_launch(self):
         if self.run_state != "waiting":
@@ -2163,11 +2242,13 @@ class ModTab(tk.Frame):
         if not self.q_active:                                      # (not while a mod is being put in: both would write the list)
             self.detect_existing()
         self.fill_installed()
+        self.watch_note()
 
     def fill_installed(self):
         """Show the installed mods that match the search box (inst_ids keeps all of them: the row number is the place in it)."""
         self.inst.delete(*self.inst.get_children())
         self.inst_ids = []
+        self._notes_obj = mv.Notes()
         mgr = self.current_manager()
         can_cfg = mgr is not None and hasattr(mgr, "config_files")
         try:
@@ -2437,7 +2518,7 @@ class ModTab(tk.Frame):
         def work():
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(4) as ex:
-                res = list(ex.map(lambda m: me.check_update(m, sess._text), entries))
+                res = list(ex.map(lambda m: self.check_one(m, sess._text), entries))
             return {str(m["id"]): r for m, r in zip(entries, res)}
 
         self.tool.background(work, lambda r, e: self.updates_done(r, e, auto))
@@ -2949,6 +3030,142 @@ class CrossWorldsTab(GameBananaTab):
     NOTE = me.MOD_NOTE["crossworlds"]
 
 
+class DirectGameTab(GameBananaTab):
+    """Stardew Valley and Palworld: mods are put straight into the game's own folders. The big sites for these games do not offer
+    a list that another program may browse, so the Browse page explains where mods come from instead; mods arrive as files, folders,
+    a Nexus Mods "Mod Manager Download" link (it needs your Nexus key, Settings > Your data) or a modpack link."""
+    SITE = ""
+    SITES = ()
+    HOW = ""
+
+    @property
+    def MANAGER(self):                                             # noqa: N802 - the class of the manager (GameBananaTab calls it like a class)
+        return mv.DIRECT_GAMES[self.KEY][0]
+
+    @property
+    def STEAM_ID(self):                                            # noqa: N802
+        return mv.DIRECT_GAMES[self.KEY][1]
+
+    def build_browse(self, page):
+        super().build_browse(page)
+        bar = self.query_entry.master
+        self.query_entry.configure(state="disabled")
+        self.search_btn.configure(state="disabled")
+        self.sort_box.configure(state="disabled")
+        self.source_box.configure(state="disabled")
+        self.cat_box.configure(state="disabled")
+        for label, url in self.SITES:
+            tk.Button(bar, text=f"Open {label}", command=lambda u=url: webbrowser.open(u)).pack(side="left", padx=(6, 0))
+        self.reload_browse()
+
+    def reload_browse(self):
+        self.stale = False
+        self.page_label.configure(text="")
+        self.prev_btn.configure(state="disabled")
+        self.next_btn.configure(state="disabled")
+        self.title_var.set("Where to get mods")
+        self.sub_var.set("")
+        self.text.configure(state="normal")
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", self.HOW)
+        self.text.configure(state="disabled")
+
+    def go(self, page):
+        self.reload_browse()
+
+    def check_one(self, m, ll_text=None):                          # worker thread
+        return mv.check_entry(m)
+
+    def do_update(self, mgr, m, progress):                         # worker thread
+        raise me.ModError("Download the new version from its page (Open page in the mod's window), then use Import: it replaces this one.")
+
+    def current_pack(self):
+        self.say("Modpacks are not available for this game: its mods come from sites that do not allow downloading by a link. "
+                 "Copy the mods' files to your friend instead.", True)
+        return None
+
+    def import_code(self):
+        self.say("Modpacks are not available for this game.", True)
+
+    def import_file(self):
+        self.say("Modpacks are not available for this game.", True)
+
+    def install_nexus(self, link):
+        """A nxm:// link was opened for this game: download that file with the person's Nexus key and put the mod in."""
+        if self.refuse_busy():
+            return False
+        mgr = self.ready()
+        if mgr is None:
+            return False
+        key = str(load_config().get("nexus_key", "") or "").strip()
+        if not key:
+            self.say("To install from Nexus Mods the Toolbox needs your Nexus personal API key (Settings > Your data > Nexus Mods).", True)
+            return False
+        if not messagebox.askyesno("Nexus Mods", f"Install file {link['file_id']} of Nexus mod {link['mod_id']} ({self.GAME_NAME}) now?", parent=self):
+            return False
+        self.manager = mgr
+        self.set_busy(True)
+        self.bar.configure(value=0)
+        self.say("Asking Nexus Mods for the download...")
+
+        def work():                                                # worker thread
+            info = mv.nexus_download_info(link, key)
+            dest = CACHE / "cache" / self.KEY / me.safe_name(f"nexus_{link['mod_id']}_{link['file_id']}_{os.path.basename(info['url'].split('?')[0]) or 'mod.zip'}")
+            me.download(info["url"], dest, lambda d, t: self.post_ui("bar", min(100, d * 100 // t)) if t else None)
+            name = info.get("name") or f"Nexus mod {link['mod_id']}"
+            mgr.install(f"nexus-{link['mod_id']}", name, dest, "", f"https://www.nexusmods.com/{link['game']}/mods/{link['mod_id']}",
+                        extra={"source": "nexus", "nexus_id": link["mod_id"]})
+            return f"{name} was installed."
+        self.tool.background(work, self.installed_done)
+        return True
+
+
+class StardewTab(DirectGameTab):
+    KEY = "stardew"
+    GAME_NAME = "Stardew Valley"
+    NOTE = ("Stardew Valley mods need SMAPI (smapi.io). The Toolbox puts each mod in the game's Mods folder and starts the game through SMAPI. "
+            "Switching a mod off renames its folder.")
+    SITES = (("Nexus Mods", "https://www.nexusmods.com/stardewvalley"), ("SMAPI", "https://smapi.io"), ("compatibility list", "https://smapi.io/mods"))
+    HOW = ("Mods for Stardew Valley are downloaded from a website, then put in here.\n\n"
+           "1. Install SMAPI first (the Open SMAPI button). Mods do not work without it.\n"
+           "2. Download a mod from Nexus Mods (or another site) as a .zip file.\n"
+           "3. Press Files or archives... on the Installed page and pick the file. It is unpacked into the Mods folder.\n\n"
+           "On Nexus Mods the green Mod Manager Download button can send the mod here directly: turn on Settings > Tools > "
+           "Mod links, and enter your Nexus personal API key under Settings > Your data.\n\n"
+           "Mods that name a GitHub page get update checks. Others show 'Can't tell'.")
+
+    def launch(self):
+        mgr = self.current_manager()
+        exe = mgr.smapi_exe() if mgr is not None and hasattr(mgr, "smapi_exe") else None
+        if exe is None:
+            self.begin_launch(self.GAME_NAME, self.STEAM_ID, [], self.game_path())
+            if self.run_state == "idle":
+                return
+            self.say("SMAPI was not found in the game folder, so the game is started without mods. Install SMAPI from smapi.io.", True)
+            return
+
+        def direct():
+            subprocess.Popen([str(exe)], cwd=str(exe.parent))
+            return "with SMAPI"
+        self.begin_launch(self.GAME_NAME, self.STEAM_ID, [], self.game_path(), direct=direct)
+
+
+class PalworldTab(DirectGameTab):
+    KEY = "palworld"
+    GAME_NAME = "Palworld"
+    NOTE = ("Palworld mods are .pak files (put in Pal/Content/Paks/~mods) or script mods for UE4SS. The Toolbox places them and "
+            "switches them off by renaming.")
+    SITES = (("Nexus Mods", "https://www.nexusmods.com/palworld"), ("UE4SS", "https://github.com/UE4SS-RE/RE-UE4SS"))
+    HOW = ("Mods for Palworld are downloaded from a website, then put in here.\n\n"
+           "1. Download a mod from Nexus Mods (or another site) as a .zip file.\n"
+           "2. Press Files or archives... on the Installed page and pick the file. .pak mods go to the ~mods folder; mods with "
+           "scripts go to the UE4SS Mods folder.\n"
+           "3. Script mods need UE4SS installed in the game first (the Open UE4SS button).\n\n"
+           "On Nexus Mods the green Mod Manager Download button can send the mod here directly: turn on Settings > Tools > "
+           "Mod links, and enter your Nexus personal API key under Settings > Your data.\n\n"
+           "Palworld mods get no update checks here: look at the mod's page.")
+
+
 class R2ModmanTab(ModTab):
     """Thunderstore games through r2modman's own profiles. The games come from Thunderstore's own list; the ones installed in
     Steam on this PC are found and put first."""
@@ -2994,6 +3211,76 @@ class R2ModmanTab(ModTab):
         self.game_box.current(0)
         self.manual = cfg.get("r2_manual", "")
         self.games_loaded = False
+        self.after_games = []
+
+    def run_when_ready(self, fn):
+        """Run fn now, or as soon as the list of games is here."""
+        if self.games:
+            fn()
+            return
+        self.after_games.append(fn)
+        self.shown()
+
+    # ---- opening a mod from a link
+    def install_from_link(self, link):
+        """A Thunderstore 'install' button (or a thunderstore.io address) was opened: the mod goes into the right game and profile."""
+        if self.refuse_busy():
+            return "Wait for the current task to finish, then open the link again."
+        self.run_when_ready(lambda: self.link_find_game(link))
+        return "Looking up the mod..."
+
+    def link_find_game(self, link):
+        if self._busy:
+            self.say("Wait for the current task to finish, then open the link again.", True)
+            return
+        self.say(f"Looking up {link['name']}...")
+        ns, name = link["namespace"], link["name"]
+        self.tool.background(lambda: mv.ts_communities_of(ns, name), lambda r, e: self.link_game_found(link, r, e))
+
+    def link_game_found(self, link, communities, error):
+        if error is not None or not communities:
+            self.say(f"{link['name']} was not found on Thunderstore." if error is None else
+                     (str(error) if isinstance(error, me.ModError) else "Thunderstore could not be asked."), True)
+            return
+        by_id = {g["id"]: g for g in self.games}
+        options = [by_id[c] for c in communities if c in by_id]
+        if not options:
+            self.say(f"{link['name']} is for a game that is not in the list here.", True)
+            return
+        cur = self.community()
+        game = next((g for g in options if cur and g["id"] == cur["id"]), None) or next((g for g in options if g["on_pc"]), options[0])
+        if not cur or cur["id"] != game["id"]:
+            if not game["on_pc"] and self.only_var.get():
+                self.only_var.set(False)
+            self.fill_games(game["id"])
+            self.game_changed(keep_page=True)
+        self.ensure_profile()
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("There is no profile to put the mod in yet. Press New profile, then open the link again.", True)
+            return
+        ver = f" {link['version']}" if link.get("version") else ""
+        if not messagebox.askyesno("Install mod", f"Install {link['namespace']}-{link['name']}{ver} for {game['name']}\n"
+                                   f"in the profile \"{self.profile_box.get()}\" (with what it needs)?", parent=self):
+            self.say("Not installed.")
+            return
+        self.manager = mgr
+        self.q_mgrs[str(mgr.root)] = mgr
+        ns, name, version = link["namespace"], link["name"], link.get("version") or None
+
+        def work():                                                # worker thread
+            done = []
+            for pkg in me.ts_resolve(ns, name, have=mgr.installed_names(), version=version):
+                dest = CACHE / "cache" / "r2modman" / f"{pkg['full_name']}-{pkg['version']}.zip"
+                me.download(pkg["download_url"], dest, self.job_progress)
+                mgr.install_package(pkg, dest)
+                done.append(pkg["name"])
+            return f"{name} was installed." if done else f"{name} is already installed."
+        self.q_jobs.append({"detail": {"id": f"{ns}-{name}", "name": name, "namespace": ns}, "name": name, "work": work, "bytes": 0})
+        self._q_total += 1
+        self.show_queue()
+        if not self.q_active:
+            self.q_next()
 
     # ---- the list of games
     def shown(self):
@@ -3023,6 +3310,9 @@ class R2ModmanTab(ModTab):
         self.fill_games(_cfg().get("r2_game", ""))
         self.say("")
         self.game_changed(first=True)
+        waiting, self.after_games = self.after_games, []
+        for fn in waiting:                                         # things that were asked before the list of games was here (a link)
+            fn()
 
     def fill_games(self, keep=""):
         shown = [g for g in self.games if g["on_pc"] or not self.only_var.get()]
@@ -3864,7 +4154,8 @@ class MinecraftTab(ModTab):
 
 class ModManagerTool(BaseTool):
     TITLE = "Mod manager"
-    TABS = [("deadlock", "Deadlock"), ("r2modman", "r2modman (Thunderstore)"), ("crossworlds", "CrossWorlds"), ("minecraft", "Minecraft (Modrinth)")]
+    TABS = [("deadlock", "Deadlock"), ("r2modman", "r2modman (Thunderstore)"), ("crossworlds", "CrossWorlds"), ("minecraft", "Minecraft (Modrinth)"),
+            ("stardew", "Stardew Valley"), ("palworld", "Palworld")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -3872,15 +4163,63 @@ class ModManagerTool(BaseTool):
         self.tabs.pack(fill="both", expand=True)
         self.tab_objs = []
         for text, cls in (("Deadlock", DeadlockTab), ("r2modman (Thunderstore)", R2ModmanTab), ("CrossWorlds", CrossWorldsTab),
-                          ("Minecraft (Modrinth)", MinecraftTab)):
+                          ("Minecraft (Modrinth)", MinecraftTab), ("Stardew Valley", StardewTab), ("Palworld", PalworldTab)):
             tab = cls(self.tabs, self)
             self.tabs.add(tab, text=text)
             self.tab_objs.append(tab)
         self.register_tabs(self.tabs, [("deadlock", self.tab_objs[0]), ("r2modman", self.tab_objs[1]), ("crossworlds", self.tab_objs[2]),
-                                    ("minecraft", self.tab_objs[3])])
+                                    ("minecraft", self.tab_objs[3]), ("stardew", self.tab_objs[4]), ("palworld", self.tab_objs[5])])
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.after(50, self.current_shown), add="+")
         self.start_polling()
         self.after(150, self.current_shown)
+        self.after(1200, self.show_pending)
+
+    def show_pending(self):
+        """Updates the start-up check found are named once, in the status line of the tab that is showing."""
+        try:
+            items = mv.pending_updates()
+        except OSError:
+            return
+        tab = self.active_tab()
+        if not items or tab is None or tab.busy:
+            return
+        names = ", ".join(i["name"] for i in items[:4]) + (f" and {len(items) - 4} more" if len(items) > 4 else "")
+        tab.say(f"{len(items)} mod update{'s' if len(items) != 1 else ''} found when the Toolbox started: {names}. Press Check for updates.")
+        mv.clear_pending()
+
+    # ---- links (a Thunderstore "install" button, a Nexus "Mod Manager Download" button, a modpack link)
+    def handle_link(self, text):
+        """The Toolbox was opened by a link. Returns a short sentence saying what happened (also shown at the bottom of the tab)."""
+        link = mv.parse_link(text)
+        if not link:
+            return "That link is not one the Mod manager can open."
+        kind = link["kind"]
+        if kind == "thunderstore":
+            tab = self.tab_objs[1]
+            self.tabs.select(tab)
+            return tab.install_from_link(link)
+        if kind == "nexus":
+            tab = {"stardewvalley": self.tab_objs[4], "palworld": self.tab_objs[5]}.get(link["game"])
+            if tab is None:
+                return "Nexus Mods links work for Stardew Valley and Palworld. This one is for another game."
+            self.tabs.select(tab)
+            return "Install started." if tab.install_nexus(link) else "The install did not start."
+        tab = self.tab_for_pack(link["code"])
+        if isinstance(tab, str):
+            return tab
+        self.tabs.select(tab)
+        return tab.open_pack_link(link["code"])
+
+    def tab_for_pack(self, code):
+        try:
+            pack = me.code_to_pack(code)
+        except me.ModError as e:
+            return str(e)
+        for tab in self.tab_objs:
+            if getattr(tab, "PACK_KIND", None) == pack["kind"] and not isinstance(tab, DirectGameTab):
+                tab.link_pack = pack
+                return tab
+        return "That modpack is for a game this Toolbox does not have a tab for."
 
     def current_shown(self):
         try:

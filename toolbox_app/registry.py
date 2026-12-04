@@ -20,233 +20,253 @@ Entry fields:
   id     - optional; the key your renames/pictures/favorites/order are saved under (defaults to `name`).
            When you rename a tool, put its OLD name here so nobody loses their customization.
 """
-from toolbox_app.tools.asciiart import AsciiArtTool
-from toolbox_app.tools.audiosplit import AudioSplitTool
-from toolbox_app.tools.autoinput import AutoClickerTool, AutoKeyTool
-from toolbox_app.tools.converter import ConverterTool
-from toolbox_app.tools.cyoc import CyocTool
-from toolbox_app.tools.spicychat import SpicyChatTool
-from toolbox_app.tools.decryptor import DecryptorTool
-from toolbox_app.tools.dicetool import DiceTool
-from toolbox_app.tools.displaymanager import DisplayManagerTool
-from toolbox_app.tools.discord import DiscordTool
-from toolbox_app.tools.emutool import EmuTool
-from toolbox_app.tools.imagetools import ImageToolsTool
-from toolbox_app.tools.malwarechecker import MalwareCheckerTool
-from toolbox_app.tools.minecraft import MinecraftTool
-from toolbox_app.tools.mp3player import Mp3PlayerTool
-from toolbox_app.tools.modmanager import ModManagerTool
-from toolbox_app.tools.browserext import BrowserExtensionTool
-from toolbox_app.tools.r34 import R34Tool
-from toolbox_app.tools.reminders_tool import RemindersTool
-from toolbox_app.tools.regexplorer import RegistryExplorerTool
-from toolbox_app.tools.rpgm_editor import RpgmEditorTool
-from toolbox_app.tools.nettools import NetworkTool
-from toolbox_app.tools.explorertools import ExplorerTools
-from toolbox_app.tools.scheduler import SchedulerTool
-from toolbox_app.tools.silly import SillyTool
-from toolbox_app.tools.webcamtool import WebcamTool
-from toolbox_app.tools.automation import AutomationTool
-from toolbox_app.tools.qrscanner import QrScannerTool
-from toolbox_app.tools.paint import PaintTool
-from toolbox_app.tools.capture import CaptureTool
-from toolbox_app.tools.pdfeditor import PdfEditorTool
-from toolbox_app.tools.bookreader import BookReaderTool
-from toolbox_app.tools.sftp import SftpTool
-from toolbox_app.tools.soundboard import SoundboardTool
-from toolbox_app.tools.steam import SteamWishlistTool
-from toolbox_app.tools.tempmail import TempMailTool
-from toolbox_app.tools.urlshortener import UrlShortenerTool
-from toolbox_app.tools.videotrim import VideoTrimTool
-from toolbox_app.tools.upscaler import UpscalerTool
-from toolbox_app.tools.youtube import YouTubeTool
+
+import importlib
+
+
+class LazyClass:
+    """Stands in for a tool's class until somebody needs it: the module is only imported then, so Toolbox starts without
+    loading every tool. Calling it makes the tool, and any other attribute (TABS, TITLE, ...) is the real class's."""
+
+    def __init__(self, module, name):
+        self.__dict__["_module"], self.__dict__["_name"], self.__dict__["_real"] = module, name, None
+
+    def resolve(self):
+        if self._real is None:
+            self.__dict__["_real"] = getattr(importlib.import_module(self._module), self._name)
+        return self._real
+
+    def loaded(self):
+        return self._real is not None
+
+    def __call__(self, *args, **kwargs):
+        return self.resolve()(*args, **kwargs)
+
+    def __getattr__(self, name):
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        return getattr(self.resolve(), name)
+
+    def __repr__(self):
+        return f"<lazy {self._module}.{self._name}>"
+
+
+def lazy(module, name):
+    return LazyClass(module, name)
+
+
+class LazyEntry(dict):
+    """A menu entry. Asking it for "cls" hands out the real class (imported at that moment); plain copies of the entry
+    keep the LazyClass, which works the same way when called."""
+
+    def __getitem__(self, key):
+        value = dict.__getitem__(self, key)
+        if key == "cls" and isinstance(value, LazyClass):
+            value = value.resolve()
+            dict.__setitem__(self, "cls", value)
+        return value
+
+    def get(self, key, default=None):
+        return self[key] if dict.__contains__(self, key) else default
+
+    def cls_loaded(self):
+        value = dict.get(self, "cls")
+        return not isinstance(value, LazyClass) or value.loaded()
+
 
 TOOLS = [
-    {"name": "18+ Scraper", "short": "18+ Scraper", "id": "R34 Extractor", "cls": R34Tool, "adult": True,
+    {"name": "18+ Scraper", "short": "18+ Scraper", "id": "R34 Extractor", "cls": lazy("toolbox_app.tools.r34", "R34Tool"), "adult": True,
      "desc": "Search and download adult images & videos from several sites: Rule 34 by tags, plus Xvideos, "
              "Pornhub, XHamster and other video sites",
      "icon": "download", "colors": ("#ff7eb3", "#e0245e")},
-    {"name": "YT to MP3/4", "short": "YT to MP3/4", "id": "YouTube Converter", "cls": YouTubeTool,
+    {"name": "YT to MP3/4", "short": "YT to MP3/4", "id": "YouTube Converter", "cls": lazy("toolbox_app.tools.youtube", "YouTubeTool"),
      "desc": "Convert YouTube or SoundCloud links to MP3 or MP4, optionally just a section of the video",
      "icon": "music", "colors": ("#ffb347", "#d6336c")},
-    {"name": "Steam VS Keys", "short": "Steam VS Keys", "id": "Steam Wishlist Prices", "cls": SteamWishlistTool,
+    {"name": "Steam VS Keys", "short": "Steam VS Keys", "id": "Steam Wishlist Prices", "cls": lazy("toolbox_app.tools.steam", "SteamWishlistTool"),
      "desc": "Compare your Steam wishlist prices with the lowest key prices",
      "icon": "tag", "colors": ("#56ccf2", "#2f6fdb")},
-    {"name": "Discord scraper", "short": "Discord scraper", "id": "Discord Profile Images", "cls": DiscordTool,
+    {"name": "Discord scraper", "short": "Discord scraper", "id": "Discord Profile Images", "cls": lazy("toolbox_app.tools.discord", "DiscordTool"),
      "desc": "Download a user's profile picture and/or banner from their ID",
      "icon": "person", "colors": ("#9aa7ff", "#5b4bd6")},
-    {"name": "Minecraft tools", "short": "Minecraft tools", "id": "Minecraft Tools", "cls": MinecraftTool,
+    {"name": "Minecraft tools", "short": "Minecraft tools", "id": "Minecraft Tools", "cls": lazy("toolbox_app.tools.minecraft", "MinecraftTool"),
      "desc": "Look up a server (players, version, mods), download a player's skin, "
              "convert Nether/Overworld coordinates and turn pictures into map arts",
      "icon": "cube", "colors": ("#7ed957", "#2f7d32")},
-    {"name": "Auto Clicker", "short": "Auto Clicker", "cls": AutoClickerTool,
+    {"name": "Auto Clicker", "short": "Auto Clicker", "cls": lazy("toolbox_app.tools.autoinput", "AutoClickerTool"),
      "desc": "Click the mouse automatically at an interval you set, or record a series of clicks and replay it, "
              "started and stopped with a hotkey",
      "icon": "mouse", "colors": ("#ff8a65", "#d84315")},
-    {"name": "Auto Key Presser", "short": "Key Presser", "cls": AutoKeyTool,
+    {"name": "Auto Key Presser", "short": "Key Presser", "cls": lazy("toolbox_app.tools.autoinput", "AutoKeyTool"),
      "desc": "Press (or hold) a key automatically at an interval you set, started and stopped with a hotkey",
      "icon": "keyboard", "colors": ("#4dd0e1", "#00838f")},
-    {"name": "File Converter", "short": "Converter", "cls": ConverterTool,
+    {"name": "File Converter", "short": "Converter", "cls": lazy("toolbox_app.tools.converter", "ConverterTool"),
      "desc": "Convert documents (PDF, Word, text), pictures, spreadsheets, audio and video "
              "into other formats",
      "icon": "convert", "colors": ("#8e9eff", "#4a3fb5")},
-    {"name": "Temp Mail", "short": "Temp Mail", "cls": TempMailTool,
+    {"name": "Temp Mail", "short": "Temp Mail", "cls": lazy("toolbox_app.tools.tempmail", "TempMailTool"),
      "desc": "Get a throwaway e-mail address with a live inbox - handy for sign-ups and verification codes",
      "icon": "mail", "colors": ("#ffd166", "#ef7d00")},
-    {"name": "AI Upscaler", "short": "AI Upscaler", "cls": UpscalerTool,
+    {"name": "AI Upscaler", "short": "AI Upscaler", "cls": lazy("toolbox_app.tools.upscaler", "UpscalerTool"),
      "desc": "Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, "
              "single pictures or whole folders",
      "icon": "upscale", "colors": ("#c4a1ff", "#6d3fd1")},
-    {"name": "Image tools", "short": "Image tools", "cls": ImageToolsTool,
+    {"name": "Image tools", "short": "Image tools", "cls": lazy("toolbox_app.tools.imagetools", "ImageToolsTool"),
      "keywords": "image picture photo background remover cutout transparent exif metadata gps collage grid batch resize "
                  "convert crop ratio compress webp jpeg png shrink bulk montage slideshow video mp4 slides contact sheet",
      "desc": "Everything for pictures in one place: cut the subject out of a picture (background remover), see and strip "
              "what is written inside your pictures (EXIF), put several pictures on one canvas (collage), or crop, resize, "
              "convert and compress a whole folder at once, turn pictures into an MP4 slideshow, or make a contact sheet of a video",
      "icon": "imgbatch", "colors": ("#fb923c", "#9a3412")},
-    {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": SftpTool,
+    {"name": "File servers", "short": "File servers", "id": "SFTP", "cls": lazy("toolbox_app.tools.sftp", "SftpTool"),
      "keywords": "sftp ftp server share",
      "desc": "Connect to a server over SFTP and move files between it and your computer, like FileZilla - "
              "browse both sides, upload and download files and whole folders - or share a folder with your phone "
              "and other computers on your network with a temporary file server",
      "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66")},
-    {"name": "File editors", "short": "File editors", "id": "PDF Editor", "cls": PdfEditorTool,
+    {"name": "File editors", "short": "File editors", "id": "PDF Editor", "cls": lazy("toolbox_app.tools.pdfeditor", "PdfEditorTool"),
      "keywords": "pdf word docx doc txt text notepad",
      "desc": "Open a PDF, a Word file or a text file and change it: PDFs get notes, drawings, pictures and "
              "signatures, forms and page tools; Word files a Word-like editor; text files the Toolbox text editor. "
              "Because fuck Adobe",
      "icon": "pdf", "colors": ("#ff8a80", "#c62828")},
-    {"name": "Book reader", "short": "Book reader", "cls": BookReaderTool,
+    {"name": "Book reader", "short": "Book reader", "cls": lazy("toolbox_app.tools.bookreader", "BookReaderTool"),
      "desc": "Read EPUB books like a real book: an open book on a desk with two pages, a page that turns when you "
              "click or scroll, paper, sepia and night looks, contents, bookmarks and search. It remembers where you "
              "stopped in every book",
      "icon": "book", "colors": ("#fcd34d", "#92400e")},
-    {"name": "CYOC reader", "short": "CYOC reader", "cls": CyocTool, "secret": "secret_cyoc",
+    {"name": "CYOC reader", "short": "CYOC reader", "cls": lazy("toolbox_app.tools.cyoc", "CyocTool"), "secret": "secret_cyoc",
      "desc": "A whole choose-your-own story in one easy window: every chapter downloaded once (or all at once with one button), the chapters in a collapsible tree, the ways on as "
              "clickable lines at the end of the text, a way back, bookmarks, favorite chapters and marks for what is fully read. Chapters from "
              "CYOC can be added by address, and the Writing.com archive has a tab of its own with a searchable, sortable list",
      "icon": "book", "colors": ("#6ee7b7", "#065f46")},
-    {"name": "SpicyChat", "short": "SpicyChat", "cls": SpicyChatTool, "secret": "secret_spicychat",
+    {"name": "SpicyChat", "short": "SpicyChat", "cls": lazy("toolbox_app.tools.spicychat", "SpicyChatTool"), "secret": "secret_spicychat",
      "desc": "spicychat.ai in a window of its own inside Toolbox: a built-in browser with back, forward, reload and an address bar "
              "that keeps you logged in between visits",
      "icon": "spicychat", "colors": ("#1f1f1f", "#141414")},
-    {"name": "Mod manager", "short": "Mod manager", "cls": ModManagerTool,
+    {"name": "Mod manager", "short": "Mod manager", "cls": lazy("toolbox_app.tools.modmanager", "ModManagerTool"),
      "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
              "handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your "
              "r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the "
              "Installed list",
      "icon": "cube", "colors": ("#f59e0b", "#7c2d12")},
-    {"name": "Browser extension", "short": "Browser extension", "cls": BrowserExtensionTool,
+    {"name": "Browser extension", "short": "Browser extension", "cls": lazy("toolbox_app.tools.browserext", "BrowserExtensionTool"),
      "desc": "Add Toolbox to Firefox, Floorp, Chrome, Brave, Opera, Edge and more: a popup with your tools, one-click video download "
              "(MP4 / MP3) of the page you are on, and a volume slider for any page (up to 600%)",
      "icon": "link", "colors": ("#38bdf8", "#0c4a6e")},
-    {"name": "Paint", "short": "Paint", "cls": PaintTool,
+    {"name": "Paint", "short": "Paint", "cls": lazy("toolbox_app.tools.paint", "PaintTool"),
      "desc": "Draw and edit pictures like Windows Paint, but with layers and transparent backgrounds. "
              "Brushes, shapes, text, fill, selections, and PNG / JPG / WebP / ICO or layered (.ora) files",
      "icon": "paint", "colors": ("#d58cff", "#7b3fe4")},
-    {"name": "Capture Tool", "short": "Capture Tool", "id": "GIF creator", "cls": CaptureTool,
+    {"name": "Capture Tool", "short": "Capture Tool", "id": "GIF creator", "cls": lazy("toolbox_app.tools.capture", "CaptureTool"),
      "desc": "Screenshots and screen recordings in one place. Capture an area (or scroll a whole page) and draw arrows, "
              "boxes, blur and text on it, or copy the text out of it. Record the screen as an MP4 with the computer's "
              "sound and your microphone, pause it, trim it, or record a GIF. Save as PNG, MP4 or GIF, "
              "or make it small enough for a Discord upload",
      "icon": "gif", "colors": ("#fda4af", "#e11d48"),
      "keywords": "screenshot screen capture record recording gif mp4 snip snipping ocr blur annotate scrolling discord"},
-    {"name": "Video trimmer", "short": "Video trimmer", "cls": VideoTrimTool,
+    {"name": "Video trimmer", "short": "Video trimmer", "cls": lazy("toolbox_app.tools.videotrim", "VideoTrimTool"),
      "desc": "Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a "
              "new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the "
              "sound, or turn the piece into a GIF",
      "icon": "trim", "colors": ("#7dd3fc", "#2563eb")},
-    {"name": "Audio splitter", "short": "Audio splitter", "cls": AudioSplitTool,
+    {"name": "Transcriber", "short": "Transcriber", "cls": lazy("toolbox_app.tools.transcriber", "TranscriberTool"),
+     "desc": "Turn speech into text and subtitles: open a sound file, a video or a YouTube link and get the words as text "
+             "and as an .srt / .vtt subtitles file, made on your own PC with a Whisper speech model (downloaded once). "
+             "Can burn the subtitles into a copy of the video, and the Video trimmer uses the .srt that sits next to a video",
+     "icon": "microphone", "colors": ("#f9a8d4", "#be185d"),
+     "keywords": "transcribe transcription subtitles srt vtt whisper speech to text captions youtube audio"},
+    {"name": "Audio splitter", "short": "Audio splitter", "cls": lazy("toolbox_app.tools.audiosplit", "AudioSplitTool"),
      "desc": "Pick one sound output and have everything it plays come out of a second output too, "
              "so two speakers or headphones play at the same time",
      "icon": "audio", "colors": ("#5eead4", "#4f46e5")},
-    {"name": "Mic tools", "id": "Soundboard", "short": "Mic tools", "cls": SoundboardTool,
+    {"name": "Mic tools", "id": "Soundboard", "short": "Mic tools", "cls": lazy("toolbox_app.tools.soundboard", "SoundboardTool"),
      "desc": "Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a "
              "YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, "
              "played into any output or into your microphone through a virtual cable",
      "icon": "microphone", "colors": ("#fb923c", "#db2777")},
-    {"name": "Reminders", "short": "Reminders", "cls": RemindersTool,
+    {"name": "Reminders", "short": "Reminders", "cls": lazy("toolbox_app.tools.reminders_tool", "RemindersTool"),
      "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
              "open the link in your browser. Reminders you haven't read have a red dot",
      "icon": "bell", "colors": ("#fde68a", "#f59e0b")},
-    {"name": "Game launcher", "short": "Game launcher", "id": "RPG Maker save editor", "cls": RpgmEditorTool,
+    {"name": "Game launcher", "short": "Game launcher", "id": "RPG Maker save editor", "cls": lazy("toolbox_app.tools.rpgm_editor", "RpgmEditorTool"),
      "desc": "Keep your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) in one place and launch them, and edit "
              "the saves of RPG Maker (MV/MZ) and Ren'Py games, or search a Wolf RPG save, like saveeditonline.com but "
              "offline. Pick a game and its newest save opens",
      "icon": "gamepad", "colors": ("#86efac", "#15803d")},
-    {"name": "MP3 Player", "short": "MP3 Player", "cls": Mp3PlayerTool,
+    {"name": "MP3 Player", "short": "MP3 Player", "cls": lazy("toolbox_app.tools.mp3player", "Mp3PlayerTool"),
      "desc": "Add music folders or files and browse them with cover art, build your own albums, and play with "
              "shuffle, repeat, skip and rewind",
      "icon": "headphones", "colors": ("#fbbf24", "#7c3aed")},
-    {"name": "EmuTool", "short": "EmuTool", "cls": EmuTool,
+    {"name": "EmuTool", "short": "EmuTool", "cls": lazy("toolbox_app.tools.emutool", "EmuTool"),
      "desc": "Add your emulators (Yuzu, Dolphin, VisualBoyAdvance, melonDS, Snes9x or any other) once, point "
              "each at your games, and launch a game straight into its emulator from one hub",
      "icon": "gamepad", "colors": ("#60a5fa", "#1e3a8a")},
-    {"name": "Dice & Coin", "short": "Dice & Coin", "cls": DiceTool,
+    {"name": "Dice & Coin", "short": "Dice & Coin", "cls": lazy("toolbox_app.tools.dicetool", "DiceTool"),
      "desc": "Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or "
              "advantage) and flip a coin or several, with a history of every result",
      "icon": "dice", "colors": ("#f0abfc", "#a21caf")},
-    {"name": "Malware Checker", "short": "Malware Checker", "cls": MalwareCheckerTool,
+    {"name": "Malware Checker", "short": "Malware Checker", "cls": lazy("toolbox_app.tools.malwarechecker", "MalwareCheckerTool"),
      "desc": "Check files for trojans, viruses and other malware: scans with Windows Defender, can look the file up "
              "on VirusTotal, and runs its own checks for disguised programs, hidden scripts, macros and ZIP tricks. "
              "Anything it finds is moved to a locked quarantine where you can restore, delete or look for copies",
      "icon": "shield", "colors": ("#34d399", "#047857")},
-    {"name": "ASCII Art Generator", "short": "ASCII Art", "cls": AsciiArtTool,
+    {"name": "ASCII Art Generator", "short": "ASCII Art", "cls": lazy("toolbox_app.tools.asciiart", "AsciiArtTool"),
      "desc": "Turn any picture into ASCII art: choose the width and the characters, add colour, then copy it or "
              "save it as text, a web page or a picture",
      "icon": "ascii", "colors": ("#94a3b8", "#334155")},
-    {"name": "URL Shortener", "short": "URL Shortener", "cls": UrlShortenerTool,
+    {"name": "URL Shortener", "short": "URL Shortener", "cls": lazy("toolbox_app.tools.urlshortener", "UrlShortenerTool"),
      "desc": "Make a short link from a long one, and choose how long it keeps working (an hour, a week, a number "
              "of clicks or forever)",
      "icon": "link", "colors": ("#f472b6", "#9d174d")},
-    {"name": "Decryptor", "short": "Decryptor", "cls": DecryptorTool, "keywords": "cipher caesar rot13 vigenere base64 hex morse unicode decode encode encrypt decrypt",
+    {"name": "Decryptor", "short": "Decryptor", "cls": lazy("toolbox_app.tools.decryptor", "DecryptorTool"), "keywords": "cipher caesar rot13 vigenere base64 hex morse unicode decode encode encrypt decrypt",
      "desc": "Turn text into - and back out of - Caesar, ROT13, Vigen\u00e8re, Base64, hex, binary, Morse, Unicode escapes "
              "and many more ciphers and encodings, or let Toolbox work out what a mystery text is",
      "icon": "lock", "colors": ("#34d399", "#047857")},
-    {"name": "Display Manager", "short": "Display Manager", "cls": DisplayManagerTool,
+    {"name": "Display Manager", "short": "Display Manager", "cls": lazy("toolbox_app.tools.displaymanager", "DisplayManagerTool"),
      "desc": "Change a screen's resolution and refresh rate, and keep favourites so you can jump between the "
              "settings you use for different games with one click",
      "icon": "monitor", "colors": ("#818cf8", "#3730a3")},
-    {"name": "Registry Explorer", "short": "Registry Explorer", "cls": RegistryExplorerTool,
+    {"name": "Registry Explorer", "short": "Registry Explorer", "cls": lazy("toolbox_app.tools.regexplorer", "RegistryExplorerTool"),
      "desc": "Browse the Windows registry with quick access to the places you use most, change values with undo "
              "for every change, and switch common settings (like Bing in Start search) on and off in one click",
      "icon": "tree", "colors": ("#fb923c", "#9a3412")},
-    {"name": "Network Tools", "short": "Network Tools", "cls": NetworkTool,
+    {"name": "Network Tools", "short": "Network Tools", "cls": lazy("toolbox_app.tools.nettools", "NetworkTool"),
      "desc": "See every active TCP/UDP connection and which program owns it, find the devices on your local "
              "network with their IP address, MAC address and name, and measure your internet speed (ping, download "
              "and upload) with a history of your earlier results",
      "icon": "nodes", "colors": ("#2dd4bf", "#115e59")},
-    {"name": "Explorer Tools", "short": "Explorer Tools", "cls": ExplorerTools,
+    {"name": "Explorer Tools", "short": "Explorer Tools", "cls": lazy("toolbox_app.tools.explorertools", "ExplorerTools"),
      "desc": "Find out which program is keeping a file from being deleted (and close it), search for files by name, "
              "type, size, date and what is written inside them, lock files and folders with a password, and find "
              "files that exist more than once, sort your Downloads folder into Images, Videos, Documents and Archives "
              "once the files have been scanned, see which folders and files take the most space on a drive, and clear the "
              "temporary files and old update downloads Windows leaves behind",
      "icon": "folder", "colors": ("#60a5fa", "#1e40af")},
-    {"name": "Silly", "short": "Silly", "cls": SillyTool,
+    {"name": "Silly", "short": "Silly", "cls": lazy("toolbox_app.tools.silly", "SillyTool"),
      "desc": "A grid of little fun apps: a virtual fireplace, desktop snow, an earthquake simulator, random facts, a "
              "magic 8 ball, a fidget spinner, a fake Windows update, random Wikipedia, a useless button and a "
              "confetti cannon",
      "icon": "smiley", "colors": ("#facc15", "#a16207")},
-    {"name": "Webcam Filters", "short": "Webcam Filters", "cls": WebcamTool,
+    {"name": "Webcam Filters", "short": "Webcam Filters", "cls": lazy("toolbox_app.tools.webcamtool", "WebcamTool"),
      "desc": "Your webcam with 30 fun effects (like the old QuickCam software), brightness / contrast / colour sliders "
              "and a save-picture button. The camera stays off until you turn it on",
      "icon": "camera", "colors": ("#38bdf8", "#075985")},
-    {"name": "Barcode & QR", "short": "Barcode & QR", "id": "Barcode & QR Scanner", "cls": QrScannerTool,
+    {"name": "Barcode & QR", "short": "Barcode & QR", "id": "Barcode & QR Scanner", "cls": lazy("toolbox_app.tools.qrscanner", "QrScannerTool"),
      "desc": "Read QR codes and barcodes from a picture or live from your camera (which stays off until you turn it "
              "on), with Wi-Fi codes and web links understood. Also makes QR codes and barcodes you can save as pictures",
      "icon": "qr", "colors": ("#a3e635", "#3f6212")},
-    {"name": "Event Scheduler", "short": "Event Scheduler", "cls": SchedulerTool,
+    {"name": "Event Scheduler", "short": "Event Scheduler", "cls": lazy("toolbox_app.tools.scheduler", "SchedulerTool"),
      "desc": "See every scheduled task on this PC in one plain list, make a new one (run a program every day, "
              "every week, when you sign in...), switch one off, run one now or delete it",
      "icon": "calendar", "colors": ("#34d399", "#065f46")},
-    {"name": "Automation Hub", "short": "Automation", "cls": AutomationTool,
+    {"name": "Automation Hub", "short": "Automation", "cls": lazy("toolbox_app.tools.automation", "AutomationTool"),
      "desc": "Rules that start by themselves: when a time comes, a new file appears, a USB stick is plugged in, a program starts "
              "or closes, you press a hotkey, a Discord message arrives, a Steam game starts or a tool finishes a job - then move "
              "or convert files, play a sound, show a notification or run a macro, workflow or scheduled task. Dry run first, "
              "activity log after",
      "icon": "bolt", "colors": ("#fbbf24", "#92400e")},
 ]
+TOOLS = [LazyEntry(_e) for _e in TOOLS]
 
 
 # ---- "Show tabs as separate tools" (Settings > Content) ---------------------------------------------------
@@ -293,6 +313,15 @@ TAB_ENTRIES = {
                          "desc": "Load a video and get one picture of screenshots from different moments, with the file's details "
                                  "and a time label on each. Choose how many pictures, how they are spaced, how big they are "
                                  "and how the labels look"},
+        "watermark": {"name": "Watermark", "short": "Watermark", "icon": "tag", "colors": ("#2dd4bf", "#115e59"),
+                      "desc": "Put your name or a logo on a whole set of pictures at once: pick the place, how strong it is and "
+                              "how big, or repeat it all over the picture. The originals are never changed"},
+        "caption": {"name": "Caption (memes)", "short": "Caption", "icon": "smiley", "colors": ("#facc15", "#a16207"),
+                    "desc": "Write text on a picture: big outlined meme letters at the top and bottom, or plain text on a white "
+                            "band above and below it, with a live preview"},
+        "pdf": {"name": "Pictures and PDF", "short": "Pictures / PDF", "icon": "pdf", "colors": ("#f87171", "#991b1b"),
+                "desc": "Put pictures into one PDF (one page each, in the order you want, as they are or on A4 / Letter) or save "
+                        "the pages of a PDF as PNG or JPEG pictures"},
     },
     "Dice & Coin": {
         "dice": {"name": "Dice roller", "short": "Dice roller", "icon": "dice", "colors": ("#f0abfc", "#a21caf"),
@@ -324,6 +353,10 @@ TAB_ENTRIES = {
                       "desc": "Minecraft mods from Modrinth with the mods they need, in profiles that each have their own mods folder, "
                               "loader (Fabric, Forge, NeoForge, Quilt) and game version. Share a modpack as a file or a code; "
                               "CurseForge and Modrinth packs can be imported"},
+        "stardew": {"name": "Stardew Valley mods", "short": "Stardew mods", "icon": "cube", "colors": ("#a3e635", "#3f6212"),
+                    "desc": "Put Stardew Valley mods in the game's Mods folder, switch them off and on, and start the game through SMAPI"},
+        "palworld": {"name": "Palworld mods", "short": "Palworld mods", "icon": "cube", "colors": ("#38bdf8", "#075985"),
+                     "desc": "Put Palworld pak and script mods in the right folders, and switch them off and on"},
     },
     "Paint": {
         "paint": {"name": "Paint", "short": "Paint", "icon": "paint", "colors": ("#d58cff", "#7b3fe4"),
@@ -521,7 +554,7 @@ TOOL_SETTINGS = {
     "File Converter": ("converter",),
     "Temp Mail": ("tempmail", "tempmail_state"),
     "AI Upscaler": ("upscaler", "compress"),
-    "Image tools": ("bgremover", "exiftool", "imgbatch", "collage", "contactsheet"),
+    "Image tools": ("bgremover", "exiftool", "imgbatch", "collage", "contactsheet", "imgwatermark", "imgcaption", "imgpdf"),
     "SFTP": ("sftp", "sftp_server"),
     "PDF Editor": ("pdfeditor",),
     "Book reader": ("bookreader",),
@@ -529,6 +562,7 @@ TOOL_SETTINGS = {
     "GIF creator": ("gifcreator", "capture"),
     "Audio splitter": ("audiosplit",),
     "Video trimmer": ("videotrim",),
+    "Transcriber": ("transcriber",),
     "Soundboard": ("soundboard",),
     "Reminders": ("reminders_ui",),
     "RPG Maker save editor": ("rpgm_ui", "rpgm_launcher", "renpy_ui", "wolf_ui"),
@@ -583,7 +617,11 @@ def expand_tab_entries(entries):
     out = []
     for entry in entries:
         tabs = _tabs_of(entry)
-        known = {tid for tid, _label in getattr(entry["cls"], "TABS", [])}
+        raw = dict.get(entry, "cls")
+        if isinstance(raw, LazyClass) and not raw.loaded():
+            known = set(tabs or ())              # not loaded yet: believe the list above (a test keeps it in step with TABS)
+        else:
+            known = {tid for tid, _label in getattr(entry["cls"], "TABS", [])}
         if not tabs or len([t for t in tabs if t in known]) < 2:
             out.append(entry)
             continue
@@ -592,7 +630,7 @@ def expand_tab_entries(entries):
             if tab_id not in known:
                 continue
             item = {"name": info["name"], "short": info.get("short", info["name"]), "desc": info["desc"],
-                    "cls": entry["cls"], "icon": info.get("icon"), "id": f"{parent}::{tab_id}",
+                    "cls": dict.get(entry, "cls"), "icon": info.get("icon"), "id": f"{parent}::{tab_id}",
                     "parent": parent, "tab": tab_id}
             if info.get("colors"):
                 item["colors"] = info["colors"]

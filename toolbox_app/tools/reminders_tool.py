@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 from toolbox_app import resizer
 from toolbox_app import core, notify, reminders as rm, unread
 from toolbox_app.core import BaseTool, bind_delete, load_config, save_config
+from toolbox_app.launchswitch import LaunchSwitchRow
 from toolbox_app.theme import PALETTES, apply_theme_tree
 
 SETTINGS_KEY = "reminders_ui"
@@ -82,6 +83,8 @@ class RemindersTool(BaseTool):
         saved = load_config().get(SETTINGS_KEY)
         self.last_open = bool(saved.get("open_link", True)) if isinstance(saved, dict) else True
         b = self.body
+        self.launch_row = LaunchSwitchRow(b, "Reminders")                 # the same setting as Settings > Tools > Launch when Toolbox launches
+        self.launch_row.pack(fill="x", padx=14, pady=(10, 0))
 
         # --- the notifications banner
         self.banner = tk.Frame(b)

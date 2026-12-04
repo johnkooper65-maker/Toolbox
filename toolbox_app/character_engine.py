@@ -376,6 +376,18 @@ class Rvc(Provider):
                                creationflags=NO_WINDOW, env=rvc_setup.child_env())
         except (OSError, subprocess.TimeoutExpired) as e:
             return f"The voice engine can't be started ({e}). Press \"Install the voice engine\" again."
+        if r.returncode != 0 and rvc_setup.is_numpy_abi_problem((r.stderr or "") + (r.stdout or "")) and self.own_engine:
+            # the numpy 1.x / 2.x mix-up: put numpy right once (about a minute), then look again
+            try:
+                if rvc_setup.repair_numpy(self.python, rvc_setup.child_env()):
+                    r = subprocess.run([self.python, "-c", "import infer_rvc_python"], capture_output=True, text=True, timeout=120,
+                                       creationflags=NO_WINDOW, env=rvc_setup.child_env())
+                if r.returncode != 0 and rvc_setup.is_numpy_abi_problem((r.stderr or "") + (r.stdout or "")):
+                    rvc_setup.repair_numpy(self.python, rvc_setup.child_env(), deep=True)
+                    r = subprocess.run([self.python, "-c", "import infer_rvc_python"], capture_output=True, text=True, timeout=120,
+                                       creationflags=NO_WINDOW, env=rvc_setup.child_env())
+            except (OSError, subprocess.TimeoutExpired, rvc_setup.SetupError):
+                pass
         if r.returncode != 0:
             return "The voice engine is damaged or incomplete. Press \"Install the voice engine\" again."
         return ""

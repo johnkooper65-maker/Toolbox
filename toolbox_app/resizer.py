@@ -6,7 +6,9 @@ There is no button: move the mouse to the right edge, the bottom edge or the cor
 resize arrow; press and drag. A picture that sits in the middle of the window grows on both sides, so the edge
 follows the pointer. Double-click an edge to go back to the original size. The size is remembered.
 Only the directions the layout leaves free can be dragged (a box that already fills the window's width keeps its
-width and can still be made taller)."""
+width and can still be made taller).
+
+With wheel=True the picture can also be scaled with Ctrl + mouse wheel (up = bigger, down = smaller, same shape)."""
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
@@ -54,8 +56,10 @@ def forget(key):
 
 
 class Resizer:
+    WHEEL_STEP = 1.1
+
     def __init__(self, widget, key=None, min_size=(120, 80), max_size=None, on_resize=None, default=None,
-                 horizontal=None, vertical=None):
+                 horizontal=None, vertical=None, wheel=False):
         self.w = widget
         self.key = key
         self.min = (max(40, dpi.px(min_size[0])), max(30, dpi.px(min_size[1])))
@@ -72,6 +76,9 @@ class Resizer:
                         ("<ButtonRelease-1>", self._release), ("<Double-Button-1>", self._reset),
                         ("<Leave>", self._leave)):
             widget.bind_class(self.tag, seq, fn)
+        if wheel:
+            for seq, direction in (("<Control-MouseWheel>", None), ("<Control-Button-4>", 1), ("<Control-Button-5>", -1)):
+                widget.bind_class(self.tag, seq, (lambda e, d=direction: self._wheel(e, d)))
         widget.bind("<Destroy>", self._gone, add="+")
         self._cursor_set = False
         if key:
@@ -206,6 +213,25 @@ class Resizer:
         self.reset()
         return "break"
 
+    def _wheel(self, e, direction=None):
+        """Ctrl + wheel over the picture: scale it, keeping its shape (a direction of None means "read e.delta")."""
+        if direction is None:
+            direction = 1 if getattr(e, "delta", 0) > 0 else -1
+        size = self.size()
+        if not size or self.drag is not None:
+            return "break"
+        k = self.WHEEL_STEP if direction > 0 else 1 / self.WHEEL_STEP
+        width, height = size
+        new_w, new_h = int(round(width * k)), int(round(height * k))
+        if new_w == width and new_h == height:
+            new_w, new_h = width + direction, height + direction
+        self.set_size(new_w, new_h)
+        if self.key:
+            now = self.size()
+            if now:
+                remember(self.key, now)
+        return "break"
+
     def _gone(self, e):
         if e.widget is self.w:
             try:
@@ -296,7 +322,7 @@ class Resizer:
 
 
 def make_resizable(widget, key=None, min_size=(120, 80), max_size=None, on_resize=None, default=None,
-                   horizontal=None, vertical=None):
+                   horizontal=None, vertical=None, wheel=False):
     """Let the person drag the edges of `widget` (see the module text). Returns the Resizer.
     `default` = (width, height) the double-click goes back to; `on_resize(w, h)` is called while dragging."""
     if getattr(widget, "_resizer", None) is not None:
@@ -308,4 +334,4 @@ def make_resizable(widget, key=None, min_size=(120, 80), max_size=None, on_resiz
         except tk.TclError:
             default = None
     return Resizer(widget, key=key, min_size=min_size, max_size=max_size, on_resize=on_resize, default=default,
-                   horizontal=horizontal, vertical=vertical)
+                   horizontal=horizontal, vertical=vertical, wheel=wheel)

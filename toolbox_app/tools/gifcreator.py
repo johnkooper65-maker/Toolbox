@@ -315,7 +315,7 @@ class GifCreatorTool(BaseTool):
         left.pack(side="left", anchor="n", padx=(12, 8), pady=(6, 12))
         self.canvas = tk.Canvas(left, width=dpi.px(PREVIEW_W), height=dpi.px(PREVIEW_H), highlightthickness=1, bd=0)
         self.canvas.pack()
-        resizer.make_resizable(self.canvas, key="gif.preview", min_size=(240, 150), on_resize=lambda w, h: self._show(self.cur))
+        resizer.make_resizable(self.canvas, key="gif.preview", min_size=(240, 150), on_resize=lambda w, h: self._show(self.cur), wheel=True)
         bind_delete(self.canvas, self.remove_frame)         # Delete removes the frame you are looking at
         focus_when_idle(self.canvas)
         ctl = tk.Frame(left)

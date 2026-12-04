@@ -39,7 +39,7 @@ check("their tiles have pictures", all(registry.TAB_ENTRIES["Image tools"][t]["i
 # ---- the tool
 app.open_by_id("Image tools"); pump(.6)
 t = app.tool
-check("Image tools has the two new tabs, after the others", [x for x, _ in t.TABS][-2:] == ["slideshow", "contactsheet"] and list(t._tab_frames)[-2:] == ["slideshow", "contactsheet"])
+check("Image tools has the two new tabs, after the others", [x for x, _ in t.TABS][-5:-3] == ["slideshow", "contactsheet"] and list(t._tab_frames)[-5:-3] == ["slideshow", "contactsheet"])
 check("the slideshow tab is the slideshow without a second row of tabs", isinstance(t.slideshow, SlideshowTool) and t.slideshow.nb is None and t.slideshow.sheet_tab is None)
 check("it has its controls", t.slideshow.go_btn.winfo_exists() and t.slideshow.listbox.winfo_exists())
 t.select_tab("slideshow"); pump(.2)

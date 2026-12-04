@@ -1168,8 +1168,19 @@ def fetch_console_cover(key, consoles, title, opener=None):
         if match and download(system, match):
             return dest
     if not offline:
+        got = _igdb_cover(key, title)                       # last chance: IGDB, when the person has given their keys
+        if got is not None:
+            return got
         _remember_missing(key)
     return None
+
+
+def _igdb_cover(key, title):
+    try:
+        from toolbox_app import emu_extras
+        return emu_extras.fetch_igdb_cover(key, title)
+    except Exception:                                       # noqa: BLE001 - a cover is never worth an error
+        return None
 
 
 # ------------------------------------------------------------ PlayStation 1 (DuckStation) cover art
@@ -1439,5 +1450,8 @@ def fetch_ps1_cover(key, serial, title, opener=None, console="ps1"):
             except OSError:
                 return got
     if not offline:
+        got = _igdb_cover(key, title)
+        if got is not None:
+            return got
         _remember_missing(key)
     return None

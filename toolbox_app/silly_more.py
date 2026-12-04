@@ -27,11 +27,15 @@ GIPHY_KEY_CFG = "giphy_key"
 KLIPY_KEY_CFG = "klipy_key"
 
 
+def true_random_kinds(has_giphy=False, has_klipy=False):
+    """Every source "True random" can use (Giphy and Klipy only when their key is saved)."""
+    return ["cats", "reaction", "anime", "duck"] + (["giphy"] if has_giphy else []) + (["klipy"] if has_klipy else [])
+
+
 def true_random(has_giphy=False, has_klipy=False, rng=random):
     """('cats'|'reaction'|'anime'|'duck'|'giphy'|'klipy', reaction name or None) for "True random": every source that can be
     used has the same chance (Giphy and Klipy only when their key is saved)."""
-    kinds = ["cats", "reaction", "anime", "duck"] + (["giphy"] if has_giphy else []) + (["klipy"] if has_klipy else [])
-    kind = rng.choice(kinds)
+    kind = rng.choice(true_random_kinds(has_giphy, has_klipy))
     return kind, None
 
 
