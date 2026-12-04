@@ -1842,26 +1842,51 @@ def match_game_folder(community, name, folders):
     return None
 
 
+# The file BepInEx starts from, by kind of game: Mono games (BepInEx 5 and 6 Mono), IL2CPP games (BepInEx 6 for IL2CPP, e.g. Megabonk)
+# and .NET games. The first one found in the profile's BepInEx/core folder is used.
+BEPINEX_ENTRY = ("BepInEx.Preloader.dll", "BepInEx.Unity.IL2CPP.dll", "BepInEx.Unity.Mono.dll", "BepInEx.NET.CoreCLR.dll",
+                 "BepInEx.NET.Framework.dll", "BepInEx.Preloader.Unity.dll")
+
+
+def bepinex_entry(profile_dir):
+    """The BepInEx start file of a profile (case does not matter), or None when the profile has no BepInEx yet."""
+    core = Path(profile_dir) / "BepInEx" / "core"
+    try:
+        have = {p.name.lower(): p for p in core.iterdir() if p.is_file()}
+    except OSError:
+        return None
+    for name in BEPINEX_ENTRY:
+        if name.lower() in have:
+            return have[name.lower()]
+    return None
+
+
 def r2_prepare_launch(game_dir, profile_dir):
     """Get a game ready to start with a profile's mods, the way r2modman does: the BepInEx loader files of the profile are
-    copied next to the game's exe and the start options name the profile's own BepInEx. Returns the start options."""
+    copied next to the game's exe and the start options name the profile's own BepInEx. IL2CPP games also get their 'dotnet'
+    folder named. Returns the start options."""
     game, prof = Path(game_dir), Path(profile_dir)
-    pre = prof / "BepInEx" / "core" / "BepInEx.Preloader.dll"
+    pre = bepinex_entry(prof)
     if not game.is_dir():
         raise ModError("The game's folder was not found.")
-    if not pre.is_file():
+    if pre is None:
         raise ModError("This profile has no BepInEx loader yet. Install a mod first; the loader comes with it.")
     dll = prof / "winhttp.dll"
     if not dll.is_file() and not (game / "winhttp.dll").is_file():
         raise ModError("The loader's winhttp.dll is missing from this profile. Install the BepInExPack for this game.")
-    for name in ("winhttp.dll", "doorstop_config.ini"):
+    for name in ("winhttp.dll", "doorstop_config.ini", ".doorstop_version"):
         src = prof / name
         if src.is_file():
             try:
                 shutil.copy2(src, game / name)
             except OSError:
                 raise ModError(f"{name} could not be copied into the game's folder (is the game running?).")
-    return ["--doorstop-enabled", "true", "--doorstop-target-assembly", str(pre)]
+    args = ["--doorstop-enabled", "true", "--doorstop-target-assembly", str(pre)]
+    dotnet = prof / "dotnet"
+    if "il2cpp" in pre.name.lower() or (dotnet / "coreclr.dll").is_file():
+        if (dotnet / "coreclr.dll").is_file():
+            args += ["--doorstop-clr-corlib-dir", str(dotnet), "--doorstop-clr-runtime-coreclr-path", str(dotnet / "coreclr.dll")]
+    return args
 
 
 def steam_launch_url(appid, args):

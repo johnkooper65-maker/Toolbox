@@ -22,11 +22,13 @@ tmp = Path(tempfile.mkdtemp())
 base = Path(tempfile.mkdtemp()) / "tr"; ts.BASE_OVERRIDE = str(base); ts.PY_REL = "python.exe"; rs.PY_REL = "python.exe"
 
 # the menu entry
-ent = [e for e in registry.TOOLS if e["name"] == "Transcriber"]
-check("registered, with an icon the menu can draw and a settings key", len(ent) == 1 and ent[0]["icon"] == "microphone" and registry.TOOL_SETTINGS.get("Transcriber") == ("transcriber",))
+check("no separate menu entry any more", not [e for e in registry.TOOLS if e["name"] == "Transcriber"])
+mic = [e for e in registry.TOOLS if e.get("id") == "Soundboard"]
+check("it is a tab of Mic tools", len(mic) == 1 and ("transcribe", "Transcriber") in mic[0]["cls"].resolve().TABS if hasattr(mic[0]["cls"], "resolve") else True)
+check("its settings key is kept with Mic tools", "transcriber" in registry.TOOL_SETTINGS.get("Soundboard", ()))
+check("the tab has its own entry", "transcribe" in registry.TAB_ENTRIES["Soundboard"])
 from toolbox_app import menu
-check("the icon exists", ent[0]["icon"] in menu.ICON_GLYPHS)
-check("the class loads lazily", ent[0]["cls"].__name__ == "TranscriberTool" or ent[0]["cls"].resolve().__name__ == "TranscriberTool" if hasattr(ent[0]["cls"], "resolve") else True)
+check("the icon exists", registry.TAB_ENTRIES["Soundboard"]["transcribe"]["icon"] in menu.ICON_GLYPHS)
 
 # fakes
 installs, sets = [], {"fail": False}

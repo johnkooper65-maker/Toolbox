@@ -14,7 +14,7 @@ check("reaction list", "hug" in se.REACTIONS and len(set(se.REACTIONS)) == len(s
 u, n = se.reaction_url("dance"); check("reaction url", u == "https://nekos.best/api/v2/dance" and n == "dance")
 u, n = se.reaction_url("zzz", random.Random(1)); check("unknown -> random one", n in se.REACTIONS and u.endswith(n))
 check("parse reaction", se.parse_reaction({"results": [{"url": "https://nekos.best/api/v2/hug/a.gif", "anime_name": "X"}]}) == ("https://nekos.best/api/v2/hug/a.gif", "X"))
-for bad in ({}, {"results": []}, {"results": [{"url": "http://x/a.gif"}]}, None):
+for bad in ({}, {"results": []}, {"results": [{"url": "ftp://x/a.gif"}]}, None):
     try: se.parse_reaction(bad); check("bad reply rejected", False)
     except se.SillyError: check("bad reply rejected", True)
 def gif(frames=3, size=(300, 200)):

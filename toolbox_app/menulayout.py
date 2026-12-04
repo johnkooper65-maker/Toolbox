@@ -18,7 +18,7 @@ MAX_WIDGETS = 12
 
 # kind -> (title, (cells wide, cells high), one-line description)
 WIDGET_KINDS = {
-    "nowplaying": ("Now playing", (2, 1), "The song the MP3 Player is playing, with previous, play / pause and next."),
+    "nowplaying": ("Now playing", (2, 1), "The song playing in Spotify or the MP3 Player, with its album picture and previous, play / pause and next."),
     "wishlist": ("Steam wishlist deals", (2, 2), "Games from your wishlist where a key is cheaper than Steam."),
     "events": ("Upcoming events", (2, 2), "Your next scheduled tasks and reminders."),
     "jobs": ("Current jobs", (2, 2), "What is running and waiting in the job queue."),

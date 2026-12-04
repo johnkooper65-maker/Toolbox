@@ -67,7 +67,8 @@ mm.load({"credits": 0}); check("zero credits loads as a fresh start", mm.credits
 # ---- gif sources
 check("waifu url", sm.waifu_url("hug")[0].endswith("/sfw/hug") and sm.waifu_url("nope", random.Random(1))[1] in sm.WAIFU_CATEGORIES)
 check("url field", sm.parse_url_field({"url": "https://i.waifu.pics/a.gif"}) == "https://i.waifu.pics/a.gif")
-for bad in ({}, {"url": "http://x"}, None, {"url": 5}):
+check("an http:// address is used as https://", sm.parse_url_field({"url": "http://random-d.uk/api/55.gif"}) == "https://random-d.uk/api/55.gif")
+for bad in ({}, {"url": "ftp://x"}, None, {"url": 5}):
     try: sm.parse_url_field(bad); ok = bad == {"url": 5} and False
     except se.SillyError: ok = True
     if bad != {"url": 5}: check("url field rejects %r" % (bad,), ok)

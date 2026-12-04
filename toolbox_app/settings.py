@@ -332,6 +332,10 @@ class SettingsWindow:
         box = _card(body, "Theme")
         self.dark = _switch_row(box, "Dark mode", "Dark is the default. Switch it off for the light look.",
                                 launcher.mode == "dark", self.set_dark)
+        self.snow_var, _b = self._choice_row(box, "Snow falling behind the tiles", "Gentle, and off when Reduce motion is on.",
+                                             self.SNOW_CHOICES, launcher.look_settings()["snow"],
+                                             lambda v: launcher.set_look_setting(snow=v))
+        self.snow_box = _b
         box = _card(body, "Search bar")
         self.search_sw = _switch_row(box, "Show the search bar",
                                      "The bar with the rainbow at the bottom of the menu (the top in the list view). "
@@ -375,7 +379,7 @@ class SettingsWindow:
         self._build_look_extras(body)
         self._build_caption(body)
 
-    # ---- light/dark by itself, a colour scheme per season, snow, sharing a theme
+    # ---- light/dark by itself, sharing a theme (the snow choice sits in the Theme card, next to Dark mode)
     AUTO_CHOICES = (("off", "Off - I switch it myself"), ("time", "By the time of day"), ("windows", "Follow Windows"))
     SNOW_CHOICES = (("december", "Only in December"), ("always", "Always"), ("off", "Never"))
 
@@ -415,25 +419,6 @@ class SettingsWindow:
             e.bind("<Return>", lambda _e: self.save_auto_times())
             e.bind("<FocusOut>", lambda _e: self.save_auto_times())
         tk.Label(times, text="(hh:mm)", font=(UI, 9), fg="#666666").pack(side="left", padx=6)
-        box = _card(body, "A colour scheme for each season")
-        self.season_sw = _switch_row(box, "Change the colour scheme with the season",
-                                     "Each season gets the scheme you pick below. Your own choice above is kept and comes "
-                                     "back when this is switched off.", now["season_themes"],
-                                     lambda on: app.set_look_setting(season_themes=bool(on)))
-        self.season_vars = {}
-        names = list(SCHEMES)
-        for season in themes.SEASONS:
-            row = tk.Frame(box)
-            row.pack(fill="x", pady=2)
-            tk.Label(row, text=themes.SEASON_LABELS[season], font=(UI, 9), width=22, anchor="w").pack(side="left")
-            var = tk.StringVar(value=now["season_schemes"][season])
-            cb = ttk.Combobox(row, textvariable=var, values=names, state="readonly", width=14)
-            cb.pack(side="left")
-            cb.bind("<<ComboboxSelected>>", lambda _e: self.save_season_schemes())
-            self.season_vars[season] = var
-        box = _card(body, "Snow")
-        self.snow_var, _b = self._choice_row(box, "Snow falling behind the tiles", "Gentle, and off when Reduce motion is on.",
-                                             self.SNOW_CHOICES, now["snow"], lambda v: app.set_look_setting(snow=v))
         box = _card(body, "Share your theme")
         tk.Label(box, text="Save the current look (light/dark, colour scheme and accent) as a small file, or use one a "
                            "friend sent you.", font=(UI, 9), fg="#666666", anchor="w", justify="left",
@@ -454,9 +439,6 @@ class SettingsWindow:
         self.light_from.set(fixed[0])
         self.dark_from.set(fixed[1])
         self.app.set_look_setting(auto_light_from=fixed[0], auto_dark_from=fixed[1])
-
-    def save_season_schemes(self):
-        self.app.set_look_setting(season_schemes={s: v.get() for s, v in self.season_vars.items()})
 
     ask_save_theme = staticmethod(lambda parent, name: filedialog.asksaveasfilename(
         parent=parent, title="Export this theme", defaultextension=themes.FILE_EXT, initialfile=f"{name}{themes.FILE_EXT}",

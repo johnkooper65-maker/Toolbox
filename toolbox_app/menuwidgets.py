@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from toolbox_app import jobs, menulayout as ml
+from toolbox_app import jobs, menulayout as ml, spotify
 from toolbox_app.core import load_config, log_error
 
 WISHLIST_KEY = "wishlist_deals"
@@ -203,23 +203,43 @@ def track_text(tool):
         return "", "", False
 
 
+def track_art(tool):
+    """The cover picture file of the song the MP3 Player has loaded, or ''."""
+    try:
+        path = getattr(tool, "now_path", None) or tool.queue.current()
+        art = (tool.library.tracks.get(path) or {}).get("art")
+        return str(art) if art and os.path.isfile(art) else ""
+    except Exception:                          # noqa: BLE001
+        return ""
+
+
 # ---------------------------------------------------------------- the content of each widget
 def content(host, kind, now=None):
     now = now or datetime.now()
     title = ml.WIDGET_KINDS[kind][0]
-    c = {"title": title, "big": "", "rows": [], "empty": "", "buttons": [], "tools": [], "open": ""}
+    c = {"title": title, "big": "", "rows": [], "empty": "", "buttons": [], "tools": [], "open": "", "image_path": ""}
     if kind == "clock":
         sw = host.stopwatch
         c["big"] = now.strftime("%H:%M:%S")
         c["rows"] = [f"Stopwatch  {mmss(sw.elapsed())}"]
         c["buttons"] = [("Stop" if sw.running() else "Start", "sw_toggle"), ("Reset", "sw_reset")]
     elif kind == "nowplaying":
+        sp = spotify.state()
+        if sp["playing"]:                       # Spotify is playing: its controls, and the MP3 controls stay away until it pauses
+            c["title"] = title + " - Spotify"
+            c["big"] = clip(sp["title"], 26)
+            c["rows"] = [clip(sp["artist"], 34)] if sp["artist"] else []
+            c["buttons"] = [("⏮", "sp_prev"), ("⏸", "sp_play"), ("⏭", "sp_next")]
+            c["image_path"] = spotify.art_path(sp["artist"], sp["title"])
+            c["open"] = ""
+            return c
         tool = now_playing(host)
         name, artist, playing = track_text(tool) if tool is not None else ("", "", False)
         if name:
             c["big"] = clip(name, 26)
             c["rows"] = [clip(artist, 34)] if artist else []
             c["buttons"] = [("⏮", "prev"), ("⏸" if playing else "▶", "play"), ("⏭", "next")]
+            c["image_path"] = track_art(tool)
         else:
             c["empty"] = "Nothing is playing."
             c["buttons"] = [("Open MP3 Player", "open")]
@@ -258,6 +278,11 @@ def act(host, kind, action):
     if action == "sw_reset":
         host.stopwatch.reset()
         return True
+    if kind == "nowplaying" and action in ("sp_prev", "sp_play", "sp_next"):
+        sp = spotify.state()
+        if not sp["running"]:
+            return False
+        return spotify.send(action[3:], sp["hwnd"])
     if kind == "nowplaying" and action in ("prev", "play", "next"):
         tool = now_playing(host)
         if tool is None:

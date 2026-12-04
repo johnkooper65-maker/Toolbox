@@ -7,7 +7,7 @@ remove(), backup_files(), scan_folder()), so the profiles, kept versions, clean-
 on it as they are.
 
 What is where:
-  <profiles folder>/<profile>/profile.json       {"name", "loader", "mc_version", "created"}
+  <profiles folder>/<profile>/profile.json       {"name", "loader", "mc_version", "created", "loader_version", "memory_mb", "java_args"}
   <profiles folder>/<profile>/mods/              the mod .jar files (a mod that is switched off ends in .jar.disabled)
   <profiles folder>/<profile>/toolbox_mods.json  the manager's own list of what it installed
 
@@ -359,7 +359,7 @@ def read_profile(root):
         return {}
 
 
-def create_profile(base, name, loader, mc_version):
+def create_profile(base, name, loader, mc_version, loader_version=""):
     """A new profile folder with its own mods folder. Returns its Path. Raises ModError (the name is taken, a loader that is not known...)."""
     name = clean_profile_name(name)
     if not name:
@@ -373,11 +373,29 @@ def create_profile(base, name, loader, mc_version):
         raise ModError("A profile with that name already exists.")
     try:
         (root / MOD_FOLDER).mkdir(parents=True)
-        (root / PROFILE_FILE).write_text(json.dumps({"name": name, "loader": loader, "mc_version": mc_version, "created": int(time.time())}, indent=1),
-                                         encoding="utf-8")
+        meta = {"name": name, "loader": loader, "mc_version": mc_version, "created": int(time.time())}
+        if str(loader_version or "").strip():
+            meta["loader_version"] = str(loader_version).strip()[:40]
+        (root / PROFILE_FILE).write_text(json.dumps(meta, indent=1), encoding="utf-8")
     except OSError as e:
         raise ModError("The profile folder could not be created.") from e
     return root
+
+
+def set_profile_values(root, **values):
+    """Change what profile.json says (loader_version, memory_mb, java_args). A value of None removes the key."""
+    meta = read_profile(root)
+    if not meta:
+        raise ModError("The profile could not be read.")
+    for k, v in values.items():
+        if v is None:
+            meta.pop(k, None)
+        else:
+            meta[k] = v
+    try:
+        (Path(root) / PROFILE_FILE).write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    except OSError as e:
+        raise ModError("The profile could not be saved.") from e
 
 
 def unique_profile_name(base, wanted):
@@ -401,12 +419,15 @@ class MCProfile:
         self.name = str(meta.get("name") or self.root.name)
         self.loader = meta.get("loader") if meta.get("loader") in LOADER_KEYS else ""
         self.mc_version = str(meta.get("mc_version") or "")
+        self.loader_version = str(meta.get("loader_version") or "")
+        self.memory_mb = meta.get("memory_mb") if isinstance(meta.get("memory_mb"), int) else 0
+        self.java_args = str(meta.get("java_args") or "")
 
     def valid(self):
         return self.root.is_dir() and bool(self.loader)
 
     def label(self):
-        return f"{loader_label(self.loader)} {self.mc_version}".strip()
+        return f"{loader_label(self.loader)} {self.mc_version}".strip() + (f" ({self.loader_version})" if self.loader_version else "")
 
     # -- what is in it
     def installed_names(self):

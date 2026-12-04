@@ -2005,8 +2005,9 @@ class ToolGrid(tk.Frame):
         entry, x, y, w, h = meta
         c, pal, S = self.canvas, self.host.pal, self._S
         data = self.host.widget_content(entry)
+        ipath = data.get("image_path") or ""
         sig = repr((data["title"], data["big"], data["rows"], data["empty"], data["buttons"],
-                    [(self.host.entry_key(e), a) for e, a in data["tools"]], pal["bg"], w, h))
+                    [(self.host.entry_key(e), a) for e, a in data["tools"]], pal["bg"], w, h, ipath))
         if sig == self._wlast.get(i):
             return
         self._wlast[i] = sig
@@ -2026,22 +2027,31 @@ class ToolGrid(tk.Frame):
         if data["tools"]:
             foot = max(foot, S(52))
         limit = y + h - foot - S(6)
+        art_photo, art_size = None, 0
+        if ipath:                                              # a cover picture at the right (the song's album)
+            art_size = max(S(30), min(S(64), int(limit - (y + S(10)))))
+            art_photo = self._widget_art(ipath, art_size)
+            if art_photo is not None:
+                c.create_image(x + w - pad - art_size, y + S(10), image=art_photo, anchor="nw", tags=tg)
+            else:
+                art_size = 0
+        inner_text = inner - (art_size + S(8) if art_size else 0)
         if data["big"]:
-            text, _cut = fit_text(data["big"], _font(f_big), inner, 1)
+            text, _cut = fit_text(data["big"], _font(f_big), inner_text, 1)
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_big, tags=tg)
             cy += lh_b + S(2)
         shown = 0
         for row in data["rows"]:
             if cy + lh_r > limit + S(4):
                 break
-            text, _cut = fit_text(row, _font(f_row), inner, 1)
+            text, _cut = fit_text(row, _font(f_row), inner_text, 1)
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_row, tags=tg)
             cy += lh_r + S(3)
             shown += 1
         if not shown and not data["big"] and not data["tools"] and data["empty"]:
             text, _cut = fit_text(data["empty"], _font(f_row), inner, max(1, int((limit - cy) // lh_r)))
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["muted"], font=f_row, tags=tg)
-        photos = []
+        photos = [art_photo] if art_photo is not None else []
         if data["tools"]:
             size = S(34)
             gap = S(10)
@@ -2074,6 +2084,17 @@ class ToolGrid(tk.Frame):
         self._wregions[i] = regions
         self._wphotos = getattr(self, "_wphotos", {})
         self._wphotos[i] = photos
+
+    @staticmethod
+    def _widget_art(path, size):
+        """A cover picture file as a square PhotoImage (None when it cannot be read)."""
+        try:
+            from PIL import Image, ImageOps, ImageTk
+            with Image.open(path) as im:
+                im = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (size, size))
+            return ImageTk.PhotoImage(im)
+        except Exception:                                      # noqa: BLE001 - a broken picture: no picture
+            return None
 
     def _start_wtick(self):
         if self._wjob is None:

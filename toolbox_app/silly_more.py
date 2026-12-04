@@ -50,6 +50,8 @@ def parse_url_field(data):
         url = str(data["url"])
     except (KeyError, TypeError):
         raise SillyError("The GIF website sent something unexpected.") from None
+    if url.lower().startswith("http://"):
+        url = "https://" + url[7:]                         # random-d.uk answers with http:// addresses; its https works too
     if not url.lower().startswith("https://"):
         raise SillyError("The GIF website sent something unexpected.")
     return url

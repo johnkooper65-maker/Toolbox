@@ -17,6 +17,7 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import extbridge, ll_engine, mc_engine as mc
+from toolbox_app import mc_launch as ml
 from toolbox_app import modmgr_engine as me
 from toolbox_app import modmgr_extras as mx
 from toolbox_app import modmgr_v34 as mv
@@ -1060,7 +1061,7 @@ class ModTab(tk.Frame):
             tk.Button(packs, text=text, command=cmd).pack(side="left", padx=(6, 0))
         self.build_extras_row(page)
         tk.Label(page, text="Double-click a mod for its details, pictures and creator.", anchor="w").pack(fill="x", padx=8, pady=(6, 2))
-        self.inst = ttk.Treeview(page, columns=("name", "version", "update", "cfg", "state"), show="headings", height=7, selectmode="browse")
+        self.inst = ttk.Treeview(page, columns=("name", "version", "update", "cfg", "state"), show="headings", height=7, selectmode="extended")
         for col, text, w in (("name", "Mod", 230), ("version", "Version", 70), ("update", "Update", 130), ("cfg", "", 34), ("state", "State", 130)):
             self.inst.heading(col, text=text)
             self.inst.column(col, width=w, anchor="center" if col == "cfg" else "w", stretch=col != "cfg")
@@ -1071,6 +1072,8 @@ class ModTab(tk.Frame):
         self.inst.bind("<Motion>", self.inst_motion)
         self.inst.bind("<Double-1>", self.inst_double)
         self.inst.bind("<Return>", lambda e: self.open_info(self.selected_mod()))
+        self.inst.bind("<Control-a>", self.inst_select_all)
+        self.inst.bind("<Control-A>", self.inst_select_all)
         self.inst_ids = []
 
     # ------------------------------------------------------------------ search, profiles, going back, clean-up (32.3)
@@ -2294,9 +2297,37 @@ class ModTab(tk.Frame):
     def current_manager(self):
         return None
 
+    def inst_select_all(self, event=None):
+        self.inst.selection_set(self.inst.get_children())
+        return "break"
+
+    def selected_mods(self):
+        """The mods picked in the list (Ctrl-click and Shift-click pick several)."""
+        out = []
+        for i in self.inst.selection():
+            if str(i).isdigit() and int(i) < len(self.inst_ids):
+                out.append(self.inst_ids[int(i)])
+        return out
+
     def inst_pick(self):
-        sel = self.inst.selection()
-        m = self.inst_ids[int(sel[0])] if sel else None
+        sel = self.selected_mods()
+        m = sel[0] if len(sel) == 1 else None
+        if len(sel) > 1:
+            own = [x for x in sel if not x.get("foreign")]
+            usable = [x for x in own if not x.get("missing")]
+            ups = [x for x in own if self.has_update(x)]
+            any_on = any(x.get("enabled") for x in usable)
+            self.toggle_btn.configure(state="normal" if usable else "disabled", text=f"Switch {'off' if any_on else 'on'} ({len(usable)})")
+            self.remove_btn.configure(state="normal" if own else "disabled", text=f"Remove ({len(own)})")
+            self.update_btn.configure(state="normal" if ups else "disabled", text=f"Update ({len(ups)})")
+            self.config_btn.configure(state="disabled")
+            self.back_btn.configure(state="disabled")
+            self.pick_extra(None)
+            if time.time() > getattr(self, "_say_hold", 0):
+                self.say(f"{len(sel)} mods picked.")
+            return
+        self.remove_btn.configure(text="Remove")
+        self.update_btn.configure(text="Update")
         self.toggle_btn.configure(state="normal" if m and not m.get("foreign") and not m.get("missing") else "disabled",
                                   text=("Switch off" if m and m.get("enabled") else "Switch on") if m else "Switch off / on")
         self.remove_btn.configure(state="normal" if m and not m.get("foreign") else "disabled")
@@ -2313,11 +2344,79 @@ class ModTab(tk.Frame):
         """Games with their own buttons on the Installed page enable them here."""
 
     def selected_mod(self):
-        sel = self.inst.selection()
-        return self.inst_ids[int(sel[0])] if sel else None
+        """The one mod picked, or None when none or several are picked."""
+        sel = self.selected_mods()
+        return sel[0] if len(sel) == 1 else None
+
+    def reselect(self, ids):
+        """After the list was rebuilt: pick the same mods again."""
+        want = {str(i) for i in ids}
+        rows = [str(k) for k, m in enumerate(self.inst_ids) if str(m["id"]) in want and self.inst.exists(str(k))]
+        if rows:
+            self.inst.selection_set(rows)
+            self.inst_pick()
 
     def toggle(self):
+        sel = self.selected_mods()
+        if len(sel) > 1:
+            self.toggle_many(sel)
+            return
         self.toggle_mod(self.selected_mod())
+
+    def toggle_many(self, mods):
+        """Switch every picked mod off (when one of them is on) or on (when all are off)."""
+        mgr = self.current_manager()
+        usable = [m for m in mods if not m.get("foreign") and not m.get("missing")]
+        if not usable or mgr is None:
+            return False
+        want = not any(m.get("enabled") for m in usable)
+        done, failed = 0, []
+        for m in usable:
+            if bool(m.get("enabled")) == want:
+                continue
+            try:
+                mgr.set_enabled(m["id"], want)
+                done += 1
+            except me.ModError as e:
+                me.mm_log(f"switch failed: {m['name']}: {e}")
+                failed.append(f"{m['name']}: {e}")
+        me.mm_log(f"{done} mods switched {'on' if want else 'off'}")
+        ids = [m["id"] for m in mods]
+        self.refresh_installed()
+        self.reselect(ids)
+        self._say_hold = time.time() + 1.0          # (the list's own "picked" message must not cover this one)
+        self.say(f"{done} mod{'s' if done != 1 else ''} switched {'on' if want else 'off'}." + (" Could not switch: " + "; ".join(failed[:3]) if failed else ""),
+                 bool(failed))
+        return not failed
+
+    def remove_many(self, mods, parent=None):
+        mgr = self.current_manager()
+        mods = [m for m in mods if not m.get("foreign")]
+        if not mods or mgr is None:
+            return False
+        picked = {str(m["id"]).lower() for m in mods}
+        needed = set()
+        for m in mods:
+            needed.update(n for n in mx.dependents(mgr, m["id"]) if n not in {x["name"] for x in mods})
+        names = "\n".join("- " + m["name"] for m in mods[:10]) + (f"\n... and {len(mods) - 10} more" if len(mods) > 10 else "")
+        ask = f"Remove these {len(mods)} mods from the game?\n\n{names}"
+        if needed:
+            ask += f"\n\n{', '.join(sorted(needed)[:4])}{' and more' if len(needed) > 4 else ''} need some of them and may stop working."
+        if not messagebox.askyesno("Remove mods", ask, parent=parent or self):
+            return False
+        done, failed = 0, []
+        for m in mods:
+            try:
+                mgr.remove(m["id"])
+                self.updates.pop(str(m["id"]), None)
+                done += 1
+            except me.ModError as e:
+                me.mm_log(f"remove failed: {m['name']}: {e}")
+                failed.append(f"{m['name']}: {e}")
+        me.mm_log(f"{done} mods removed")
+        self.refresh_installed()
+        self.say(f"{done} mod{'s' if done != 1 else ''} removed." + (" Could not remove: " + "; ".join(failed[:3]) if failed else ""), bool(failed))
+        return not failed and bool(picked)
 
     def toggle_mod(self, m):
         mgr = self.current_manager()
@@ -2335,6 +2434,10 @@ class ModTab(tk.Frame):
         return True
 
     def remove(self):
+        sel = self.selected_mods()
+        if len(sel) > 1:
+            self.remove_many(sel)
+            return
         self.remove_mod(self.selected_mod())
 
     def remove_mod(self, m, parent=None):
@@ -2374,7 +2477,7 @@ class ModTab(tk.Frame):
         return None
 
     def inst_click(self, event):
-        row = self.gear_row(event)
+        row = self.gear_row(event) if not (getattr(event, "state", 0) & 0x5) else None          # (Ctrl or Shift: picking, not the gear)
         if row:
             self.inst.selection_set(row)
             self.inst_pick()
@@ -2543,9 +2646,9 @@ class ModTab(tk.Frame):
                  + (f" {bad} could not be checked (no connection, or the page would not open)." if bad else ""))
 
     def update_selected(self):
-        m = self.selected_mod()
-        if m:
-            self.begin_update([m])
+        mods = self.selected_mods()
+        if mods:
+            self.begin_update(mods)
 
     def update_all(self):
         mods = [m for m in self.inst_ids if self.has_update(m) and not m.get("foreign")]
@@ -3789,10 +3892,12 @@ class MinecraftTab(ModTab):
     PACK_KIND = "modrinth"
     IMPORT_TYPES = [("Minecraft mods", "*.jar *.zip"), ("All files", "*.*")]
     NOTE = ("Make a profile for the loader and Minecraft version you play (New profile). Mods and the mods they need are put into "
-            "that profile's own mods folder, so different versions never mix. Use the folder as the game folder of your launcher "
-            "(Open mods folder shows where it is), or copy the switched-on mods to the launcher's mods folder with Copy mods to... "
-            "(nothing there is deleted). Modpacks go out as a file or a code; Modrinth (.mrpack) and CurseForge packs can be "
-            "imported (CurseForge needs your free API key).")
+            "that profile, so different versions never mix. Start game downloads Minecraft, Java and the loader (once) and starts the "
+            "game from the profile: its worlds, config, resource packs, screenshots and logs all stay in the profile folder (Open profile "
+            "folder). Play settings is for your account, memory and Java arguments; Loader version... moves the profile to an older or "
+            "newer Forge, NeoForge, Fabric or Quilt. Copy mods to... puts the switched-on mods in another launcher's mods folder instead "
+            "(nothing there is deleted). Modpacks go out as a file or a code; Modrinth (.mrpack) and CurseForge packs can be imported "
+            "(CurseForge needs your free API key).")
 
     def build_header(self, parent):
         row = tk.Frame(parent)
@@ -3804,13 +3909,22 @@ class MinecraftTab(ModTab):
         tk.Button(row, text="New profile...", command=self.new_profile).pack(side="left")
         self.delete_btn = tk.Button(row, text="Delete profile", command=self.delete_profile)
         self.delete_btn.pack(side="left", padx=4)
+        self.lv_btn = tk.Button(row, text="Loader version...", command=self.open_loader_version)
+        self.lv_btn.pack(side="left")
         row2 = tk.Frame(parent)
         row2.pack(fill="x", pady=(6, 0))
         self.where_label = tk.Label(row2, text="", anchor="w")
         self.where_label.pack(side="left")
+        self.start_btn = tk.Button(row2, text="Start game", command=self.launch)
+        self.start_btn.pack(side="left", padx=(8, 0))
+        self.build_run_buttons(row2, self.start_btn)
+        tk.Button(row2, text="Play settings...", command=self.open_play_settings).pack(side="left", padx=(8, 0))
+        tk.Button(row2, text="Open profile folder", command=self.open_game_folder).pack(side="left", padx=(8, 0))
         tk.Button(row2, text="Open mods folder", command=self.open_profile).pack(side="left", padx=8)
         tk.Button(row2, text="Copy mods to...", command=self.copy_to_folder).pack(side="left")
         tk.Button(row2, text="CurseForge key...", command=self.curseforge_key).pack(side="left", padx=8)
+        self.preparing = False
+        self.news_checked = set()
         self.fill_profiles(_cfg().get("mc_profile", ""))
 
     # ---- profiles
@@ -3832,6 +3946,7 @@ class MinecraftTab(ModTab):
         mgr = self.current_manager()
         self.where_label.configure(text=f"{mgr.label()}   ({len(mgr.store.mods)} mods)" if mgr else "No profile yet: press New profile.")
         self.delete_btn.configure(state="normal" if mgr else "disabled")
+        self.lv_btn.configure(state="normal" if mgr else "disabled")
 
     def profile_changed(self):
         _set_cfg(mc_profile=self.profile_box.get())
@@ -3854,7 +3969,8 @@ class MinecraftTab(ModTab):
         return self.manager if self.manager.valid() else None
 
     def ask_new_profile(self):
-        """The window for a new profile: name, loader, Minecraft version. Returns (name, loader key, version) or None."""
+        """The window for a new profile: name, loader, Minecraft version, loader version. Returns (name, loader key, version,
+        loader version) or None."""
         win = tk.Toplevel(self)
         win.title("New profile")
         win.transient(self.winfo_toplevel())
@@ -3874,8 +3990,46 @@ class MinecraftTab(ModTab):
         if ver["values"]:
             ver.current(0)
         ver.grid(row=2, column=1, pady=3, padx=(8, 0))
+        tk.Label(body, text="Loader version:", anchor="w").grid(row=3, column=0, sticky="w", pady=3)
+        lver = ttk.Combobox(body, width=26, values=[])
+        lver.grid(row=3, column=1, pady=3, padx=(8, 0))
         hint = tk.Label(body, text="Loading the list of versions...", anchor="w", fg="#888888")
-        hint.grid(row=3, column=0, columnspan=2, sticky="w")
+        hint.grid(row=4, column=0, columnspan=2, sticky="w")
+        hint2 = tk.Label(body, text="", anchor="w", fg="#888888", wraplength=380, justify="left")
+        hint2.grid(row=5, column=0, columnspan=2, sticky="w")
+        gen, last = [0], [None]
+
+        def load_lv(_e=None):
+            v = ver.get().strip()
+            lk = mc.LOADERS[loader.current()][1] if loader.current() >= 0 else ""
+            if not v or not lk or last[0] == (lk, v):
+                return
+            last[0] = (lk, v)
+            gen[0] += 1
+            g = gen[0]
+            lver.set("")
+            lver.configure(values=[])
+            hint2.configure(text=f"Loading the versions of {mc.loader_label(lk)}...")
+
+            def got_lv(result, error):
+                try:
+                    if g != gen[0] or not win.winfo_exists():
+                        return
+                except tk.TclError:
+                    return
+                if error is None and result:
+                    lver.configure(values=result[:80])
+                    lver.current(0)
+                    hint2.configure(text="The newest is picked. Pick an older one if you need it; it can be changed later (Loader version...).")
+                else:
+                    hint2.configure(text=(str(error) if isinstance(error, me.ModError) else "The list could not be loaded.")
+                                    + " Leave it empty for the newest.")
+            self.tool.background(lambda: ml.loader_versions(lk, v), got_lv)
+
+        loader.bind("<<ComboboxSelected>>", load_lv)
+        ver.bind("<<ComboboxSelected>>", load_lv)
+        ver.bind("<FocusOut>", load_lv)
+        ver.bind("<Return>", load_lv)
 
         def got(result, error):
             try:
@@ -3890,12 +4044,13 @@ class MinecraftTab(ModTab):
                 if not keep:
                     ver.current(0)
                 hint.configure(text="")
+                load_lv()
             else:
                 hint.configure(text="The list could not be loaded: type the version, for example 1.20.1.")
         self.tool.background(mc.mr_game_versions, got)
 
         def ok():
-            out["r"] = (name.get(), mc.LOADERS[loader.current()][1] if loader.current() >= 0 else "", ver.get().strip())
+            out["r"] = (name.get(), mc.LOADERS[loader.current()][1] if loader.current() >= 0 else "", ver.get().strip(), lver.get().strip())
             win.destroy()
         row = tk.Frame(win)
         row.pack(fill="x", padx=14, pady=(0, 12))
@@ -3904,6 +4059,8 @@ class MinecraftTab(ModTab):
         theme.apply_theme_tree(win, theme.LAST_PAL)
         name.focus_set()
         win.grab_set()
+        if ver.get().strip():
+            win.after(50, load_lv)
         self.wait_window(win)
         return out.get("r")
 
@@ -3935,6 +4092,132 @@ class MinecraftTab(ModTab):
         self.fill_profiles()
         self.profile_changed()
         self.say(f"Profile {mgr.name} was deleted.")
+
+    def open_game_folder(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first.", True)
+        elif not open_folder(str(mgr.root)):
+            self.say("The folder could not be opened.", True)
+
+    # ---- the loader version, the account, and starting the game (34)
+    def get_play(self):
+        c = _cfg().get("mc_play", {})
+        return c if isinstance(c, dict) else {}
+
+    def set_play(self, **kw):
+        c = dict(self.get_play())
+        c.update(kw)
+        _set_cfg(mc_play=c)
+
+    @staticmethod
+    def account_store():
+        return ml.AccountStore(CACHE / "mc_account.json")
+
+    @staticmethod
+    def game_base():
+        """Where the game itself (versions, libraries, assets, Java) is kept; the profile folders hold everything else."""
+        return CACHE / "minecraft_game"
+
+    def open_loader_version(self):
+        from toolbox_app import mc_ui
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return
+        mc_ui.LoaderVersionWindow(self, mgr)
+
+    def open_play_settings(self):
+        from toolbox_app import mc_ui
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return
+        mc_ui.PlaySettingsWindow(self, mgr)
+
+    def loader_version_changed(self, mgr, version):
+        self.manager = None
+        self.show_where()
+        self.say(f"{mc.loader_label(mgr.loader)} {version} is used the next time you start the game.")
+
+    def check_loader_news(self):
+        """Say once per profile when a newer version of its loader is out."""
+        mgr = self.current_manager()
+        if mgr is None or not mgr.loader_version or (str(mgr.root), mgr.loader_version) in self.news_checked:
+            return
+        self.news_checked.add((str(mgr.root), mgr.loader_version))
+        loader, mcv, cur, name = mgr.loader, mgr.mc_version, mgr.loader_version, mgr.name
+
+        def done(result, error):
+            if error is None and result and result[0] != cur and ml._key(result[0]) > ml._key(cur) and self.profile_box.get() == name:
+                self.say(f"A newer {mc.loader_label(loader)} ({result[0]}) is out. Loader version... lets you move up (or back).")
+        self.tool.background(lambda: ml.loader_versions(loader, mcv), done)
+
+    def can_start_game(self):
+        return True
+
+    def start_game(self):
+        self.launch()
+
+    def finish_run(self, text, problem=False, diagnose=""):
+        if diagnose == "found" and self.run_dir:
+            text += " It closed right away: logs/toolbox_launch.log in the profile folder says why."
+            problem, diagnose = True, ""
+        super().finish_run(text, problem, diagnose)
+
+    def launch(self):
+        mgr = self.current_manager()
+        if mgr is None:
+            self.say("Make a profile first (New profile).", True)
+            return
+        if self.preparing:
+            return
+        if self.run_state != "idle":
+            self.say(f"{self.run_name} is already being started or running.", True)
+            return
+        if self.q_active or self._busy:
+            self.say("Wait for the current task to finish, then start the game.", True)
+            return
+        cfg, store = self.get_play(), self.account_store()
+        loader, mcv, lv, root = mgr.loader, mgr.mc_version, mgr.loader_version, mgr.root
+        mem, extra = mgr.memory_mb or ml.DEFAULT_MEMORY_MB, mgr.java_args
+        self.preparing = True
+        self.start_btn.configure(state="disabled")
+        self.bar.configure(value=0)
+        self.say("Getting the game ready (the first start downloads Minecraft, Java and the loader)...")
+
+        def work():                                                # worker thread
+            prep = ml.prepare(self.game_base(), loader, mcv, lv, lambda t: self.post_ui("say", t),
+                              lambda: getattr(self, "_stop", False), lambda v: self.post_ui("bar", v))
+            if prep["loader_version"] != lv:
+                mc.set_profile_values(root, loader_version=prep["loader_version"])
+            if store.signed_in():
+                try:
+                    acc = store.account(cfg.get("ms_client_id", ""))
+                except me.ModError as e:
+                    raise me.ModError(f"{e} Sign in again in Play settings, or sign out there to play offline.") from None
+            else:
+                acc = ml.offline_account(cfg.get("player", "Player"))
+            cmd = ml.build_command(self.game_base(), prep["version"], prep["java"], root, acc, prep["classpath"], prep["assets_root"],
+                                   prep["game_assets"], mem, extra, prep["log_arg"])
+            return {"cmd": cmd, "java": prep["java"], "acc": acc, "root": root}
+        self.tool.background(work, self.prepared)
+
+    def prepared(self, result, error):
+        self.preparing = False
+        self.bar.configure(value=0)
+        self.show_run_buttons()
+        if error is not None:
+            me.mm_log(f"minecraft prepare failed: {error}")
+            self.say(str(error) if isinstance(error, me.ModError) else f"Minecraft could not be made ready: {error}", True)
+            return
+        acc, cmd, root = result["acc"], result["cmd"], result["root"]
+        java_dir = Path(result["java"]).resolve().parent.parent
+
+        def direct():
+            self.mc_proc = ml.start_process(cmd, root)
+            return f"{acc['name']}, {'signed in' if acc.get('online') else 'offline'}"
+        self.begin_launch("Minecraft", 0, [], str(java_dir), direct=direct)
 
     def open_profile(self):
         mgr = self.current_manager()
@@ -3970,6 +4253,7 @@ class MinecraftTab(ModTab):
         if not self.profile_box.get():
             self.say("Press New profile to start: pick the loader and the Minecraft version you play.")
         self.refresh_installed()
+        self.check_loader_news()
 
     # ---- browsing
     def go(self, page):
@@ -4110,7 +4394,8 @@ class MinecraftTab(ModTab):
         if not messagebox.askyesno("Import modpack", f"This modpack is for {mc.loader_label(want_l)} {want_v}. {here}\n\nMake a new profile for it?", parent=self):
             return None
         try:
-            root = mc.create_profile(self.profiles_root(), mc.unique_profile_name(self.profiles_root(), pack["name"]), want_l, want_v)
+            root = mc.create_profile(self.profiles_root(), mc.unique_profile_name(self.profiles_root(), pack["name"]), want_l, want_v,
+                                     pack.get("loader_version") or "")
         except me.ModError as e:
             self.say(str(e), True)
             return None

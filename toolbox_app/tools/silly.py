@@ -1262,6 +1262,19 @@ class GifApp(App):
         self.entry.bind("<Return>", lambda e: self.fetch())
         self.key_note = tk.Label(row, text="", fg="#888888")
         self.key_note.pack(side="left")
+        keys = tk.Frame(self.frame)
+        keys.pack(fill="x", pady=(0, 2))
+        tk.Label(keys, text="Giphy key:").pack(side="left")
+        self.giphy_var = tk.StringVar(value=type(tool).gif_key(sm.GIPHY_KEY_CFG))
+        self.giphy_entry = tk.Entry(keys, textvariable=self.giphy_var, width=22, show="*")
+        self.giphy_entry.pack(side="left", padx=(4, 10))
+        tk.Label(keys, text="Klipy key:").pack(side="left")
+        self.klipy_var = tk.StringVar(value=type(tool).gif_key(sm.KLIPY_KEY_CFG))
+        self.klipy_entry = tk.Entry(keys, textvariable=self.klipy_var, width=22, show="*")
+        self.klipy_entry.pack(side="left", padx=(4, 6))
+        self.keys_btn = tk.Button(keys, text="Save keys", command=self.save_keys)
+        self.keys_btn.pack(side="left")
+        tk.Label(keys, text="(free keys: giphy.com/developers, partner.klipy.com)", fg="#888888").pack(side="left", padx=8)
         self.pic_holder = tk.Frame(self.frame)
         self.pic_holder.pack(pady=6, expand=True)
         self.media = InlineMedia(self, self.pic_holder, self.SMALL)
@@ -1287,9 +1300,17 @@ class GifApp(App):
         cls = type(self.tool)
         if label in sm.SEARCH_SOURCES:
             cfg_key = sm.GIPHY_KEY_CFG if label == sm.LABEL_GIPHY else sm.KLIPY_KEY_CFG
-            self.key_note.config(text="" if cls.gif_key(cfg_key) else "Needs your free key (Settings > Your data).")
+            self.key_note.config(text="" if cls.gif_key(cfg_key) else "Needs your free key (type it below).")
         else:
             self.key_note.config(text="")
+
+    def save_keys(self):
+        """The Giphy and Klipy keys typed here are kept (the same ones Settings > Your data shows)."""
+        giphy, klipy = self.giphy_var.get().strip(), self.klipy_var.get().strip()
+        save_config({sm.GIPHY_KEY_CFG: giphy, sm.KLIPY_KEY_CFG: klipy})
+        self.source_changed(fetch=False)
+        self.status.config(text="Keys saved." if giphy or klipy else "Keys cleared.", fg="#2e8b57")
+        return True
 
     def kind(self):
         """What to fetch: ('cats'|'reaction'|'anime'|'duck'|'giphy'|'klipy', reaction name or None)."""
@@ -1357,7 +1378,7 @@ class GifApp(App):
         # earlier search used to make Giphy / Klipy say "found nothing" now and then)
         query = " ".join(self.query.get().split()) if kind in ("giphy", "klipy") and not true_random else ""
         if kind in ("giphy", "klipy") and not type(self.tool).gif_key(sm.GIPHY_KEY_CFG if kind == "giphy" else sm.KLIPY_KEY_CFG):
-            self.status.config(text="%s needs your own free API key (Settings > Your data)." % kind.capitalize(), fg="#d9534f")
+            self.status.config(text="%s needs your own free API key: type it in the key field and press Save keys." % kind.capitalize(), fg="#d9534f")
             return False
         self.tool.cfg["gif_source"] = self.source.get()
         self.tool.cfg["gif_query"] = self.query.get()

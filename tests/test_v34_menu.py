@@ -147,6 +147,8 @@ app.set_look_setting(snow="december"); pump(.3)
 check("december mode follows the date", bool(g().canvas.find_withtag("snow")) == (date.today().month == 12))
 # ---- automatic look
 app.set_look(mode="dark", scheme="Default"); app.set_look_setting(auto_mode="off", season_themes=False)
+_orig_auto = app.auto_look
+app.auto_look = lambda now=None, **kw: _orig_auto(now or datetime(2026, 12, 3, 22, 0), **kw)     # (the real clock must not decide: the loop calls it every second)
 check("nothing automatic by default", app.auto_look() is False)
 app.set_look_setting(auto_mode="time")
 app.set_look(mode="dark", save=False)               # (the automatic switch on the line above already followed the real clock)
@@ -179,7 +181,24 @@ except ValueError: check("a bad file is refused and changes nothing", app.scheme
 # ---- settings
 app.open_settings(); pump(.5); sw = app._settings
 sw.show_page("appearance"); pump(.3)
-check("settings has the new cards", all(hasattr(sw, n) for n in ("auto_var", "season_sw", "season_vars", "snow_var", "theme_msg")))
+check("settings has the new cards", all(hasattr(sw, n) for n in ("auto_var", "snow_var", "theme_msg")))
+check("the season card is gone from Settings", not hasattr(sw, "season_vars") and not hasattr(sw, "season_sw"))
+def _texts(w):
+    out = []
+    for c in w.winfo_children():
+        try: out.append(str(c.cget("text")))
+        except Exception: pass
+        out += _texts(c)
+    return out
+page_texts = _texts(sw.pages["appearance"][1])
+check("no season text on the Appearance page", not any("season" in t.lower() for t in page_texts))
+def _ancestors(w):
+    out = []
+    while w is not None:
+        out.append(w); w = w.master
+    return out
+shared = [a for a in _ancestors(sw.snow_box) if a in _ancestors(sw.dark)]
+check("snow is in the same card as Dark mode (Theme)", len(shared) > 0 and shared[0] is not sw.pages["appearance"][1] and shared[0].winfo_class() == "Frame" and shared[0].winfo_children().__len__() >= 2, shared[:1])
 sw.auto_var.set("By the time of day"); sw._b = None
 from tkinter import ttk
 box = [w for w in sw.pages["appearance"][1].winfo_children()]
@@ -195,6 +214,6 @@ sw.light_from.set("9:5"); sw.dark_from.set("22:00"); sw.save_auto_times()
 check("times are tidied and saved", sw.light_from.get() == "07:00" and load_config()["auto_dark_from"] == "22:00", (sw.light_from.get(), load_config().get("auto_dark_from")))
 sw.light_from.set("6:45"); sw.save_auto_times()
 check("a good time is kept", sw.light_from.get() == "06:45" and load_config()["auto_light_from"] == "06:45")
-sw.season_vars["summer"].set("Graphite"); sw.save_season_schemes()
-check("season choice saved", load_config()["season_schemes"]["summer"] == "Graphite")
+sw.snow_var.set("Always"); sw.snow_box.event_generate("<<ComboboxSelected>>"); pump(.2)
+check("the snow choice in the Theme card still works", load_config().get("snow") == "always" or app.look_settings()["snow"] == "always", app.look_settings()["snow"])
 print("FAILS", fails) if fails else print("ALL OK")

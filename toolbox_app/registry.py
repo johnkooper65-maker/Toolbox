@@ -169,12 +169,6 @@ TOOLS = [
              "new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the "
              "sound, or turn the piece into a GIF",
      "icon": "trim", "colors": ("#7dd3fc", "#2563eb")},
-    {"name": "Transcriber", "short": "Transcriber", "cls": lazy("toolbox_app.tools.transcriber", "TranscriberTool"),
-     "desc": "Turn speech into text and subtitles: open a sound file, a video or a YouTube link and get the words as text "
-             "and as an .srt / .vtt subtitles file, made on your own PC with a Whisper speech model (downloaded once). "
-             "Can burn the subtitles into a copy of the video, and the Video trimmer uses the .srt that sits next to a video",
-     "icon": "microphone", "colors": ("#f9a8d4", "#be185d"),
-     "keywords": "transcribe transcription subtitles srt vtt whisper speech to text captions youtube audio"},
     {"name": "Audio splitter", "short": "Audio splitter", "cls": lazy("toolbox_app.tools.audiosplit", "AudioSplitTool"),
      "desc": "Pick one sound output and have everything it plays come out of a second output too, "
              "so two speakers or headphones play at the same time",
@@ -182,8 +176,10 @@ TOOLS = [
     {"name": "Mic tools", "id": "Soundboard", "short": "Mic tools", "cls": lazy("toolbox_app.tools.soundboard", "SoundboardTool"),
      "desc": "Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a "
              "YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, "
-             "played into any output or into your microphone through a virtual cable",
-     "icon": "microphone", "colors": ("#fb923c", "#db2777")},
+             "played into any output or into your microphone through a virtual cable, and a transcriber that turns speech in a sound "
+             "file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC",
+     "icon": "microphone", "colors": ("#fb923c", "#db2777"),
+     "keywords": "transcribe transcription subtitles srt vtt whisper speech to text captions youtube audio soundboard voice changer"},
     {"name": "Reminders", "short": "Reminders", "cls": lazy("toolbox_app.tools.reminders_tool", "RemindersTool"),
      "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
              "open the link in your browser. Reminders you haven't read have a red dot",
@@ -389,6 +385,9 @@ TAB_ENTRIES = {
                            "SoundCloud link or an mp3, favorite and search them, and play them into any output"},
         "voice": {"name": "Voice changer", "short": "Voice changer", "icon": "headphones", "colors": ("#fdba74", "#be123c"),
                   "desc": "Change your voice live through your microphone with effects like pitch, robot, radio, echo and an equalizer"},
+        "transcribe": {"name": "Transcriber", "short": "Transcriber", "icon": "microphone", "colors": ("#f9a8d4", "#be185d"),
+                       "desc": "Turn speech into text and subtitles: open a sound file, a video or a YouTube link and get the words as "
+                               "text and as an .srt / .vtt file, made on your own PC with a Whisper speech model (downloaded once)"},
     },
     "SFTP": {
         "sftp": {"name": "SFTP", "short": "SFTP", "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66"),
@@ -578,8 +577,7 @@ TOOL_SETTINGS = {
     "GIF creator": ("gifcreator", "capture"),
     "Audio splitter": ("audiosplit",),
     "Video trimmer": ("videotrim",),
-    "Transcriber": ("transcriber",),
-    "Soundboard": ("soundboard",),
+    "Soundboard": ("soundboard", "transcriber"),
     "Reminders": ("reminders_ui",),
     "RPG Maker save editor": ("rpgm_ui", "rpgm_launcher", "renpy_ui", "wolf_ui"),
     "MP3 Player": ("mp3player",),

@@ -214,7 +214,7 @@ class TileGrid(tk.Canvas):
 # ================================================================ the tool
 class SoundboardTool(BaseTool):
     TITLE = "Mic tools"
-    TABS = [("sounds", "Soundboard"), ("voice", "Voice changer")]
+    TABS = [("sounds", "Soundboard"), ("voice", "Voice changer"), ("transcribe", "Transcriber")]
     # Tests (and nothing else) replace these three:
     backend_factory = staticmethod(lambda: ae.PawBackend())
     problem_check = staticmethod(ae.library_problem)
@@ -266,11 +266,43 @@ class SoundboardTool(BaseTool):
     def _build_tabs(self):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=4, pady=(4, 0))
-        self.tab_sounds, self.tab_voice = tk.Frame(nb), tk.Frame(nb)
+        self.tab_sounds, self.tab_voice, self.tab_trans = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
         nb.add(self.tab_sounds, text="  Soundboard  ")
         nb.add(self.tab_voice, text="  Voice changer  ")
+        nb.add(self.tab_trans, text="  Transcriber  ")
         self.notebook = nb
-        self.register_tabs(nb, [("sounds", self.tab_sounds), ("voice", self.tab_voice)])
+        self.transcriber = None
+        self.register_tabs(nb, [("sounds", self.tab_sounds), ("voice", self.tab_voice), ("transcribe", self.tab_trans)])
+        nb.bind("<<NotebookTabChanged>>", lambda e: self._tab_shown(), add="+")
+        self.after_idle(self._tab_shown)
+
+    def _tab_shown(self):
+        """The Transcriber is built the first time its tab is opened (the other two tabs open without waiting for it)."""
+        try:
+            if self.notebook.select() == str(self.tab_trans):
+                self.ensure_transcriber()
+        except tk.TclError:
+            pass
+
+    def ensure_transcriber(self):
+        if self.transcriber is not None:
+            return self.transcriber
+        from toolbox_app.tools.transcriber import TranscriberTool
+        t = TranscriberTool(self.tab_trans, self.go_back)
+        t.top_bar.pack_forget()                                   # the Mic tools header is the one that counts
+        t.pack(fill="both", expand=True)
+        if theme.LAST_PAL:
+            theme.apply_theme_tree(t, theme.LAST_PAL)
+        self.transcriber = t
+        return t
+
+    def is_working(self):
+        t = getattr(self, "transcriber", None)
+        return super().is_working() or bool(t is not None and t.is_working())
+
+    def needs_saving(self):
+        t = getattr(self, "transcriber", None)
+        return bool(t is not None and t.needs_saving())
 
     def _build_voice_tab(self):
         from toolbox_app.tools.voicepage import VoicePage

@@ -94,7 +94,7 @@ def pump(t=.25, cond=None):
 pump(.5)
 e = [t for t in TOOLS if t.get("id", t["name"]) == "Soundboard"][0]
 app.open_entry(e); pump(.9); t = app.tool; vp = t.voice_page
-check("two main tabs: Soundboard and Voice changer", [x[1] for x in t.TABS] == ["Soundboard", "Voice changer"] and len(t.notebook.tabs()) == 2)
+check("main tabs: Soundboard, Voice changer and Transcriber", [x[1] for x in t.TABS] == ["Soundboard", "Voice changer", "Transcriber"] and len(t.notebook.tabs()) == 3)
 check("the sounds tab still has the grid and the add bar", t.grid_canvas.winfo_exists() and t.add_btn.winfo_exists())
 check("voice changer starts off with no effects", not t.voice.enabled and not t.voice.chain.nodes)
 check("without a cable the install button is offered", str(vp.install_btn.cget("state")) == "normal" and "one click" in vp.install_btn.cget("text") and str(vp.setup_btn.cget("state")) == "disabled")

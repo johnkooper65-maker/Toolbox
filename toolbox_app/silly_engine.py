@@ -1230,6 +1230,8 @@ def parse_reaction(data):
         url = str(item["url"])
     except (KeyError, IndexError, TypeError):
         raise SillyError("The GIF website sent something unexpected.") from None
+    if url.lower().startswith("http://"):
+        url = "https://" + url[7:]
     if not url.lower().startswith("https://"):
         raise SillyError("The GIF website sent something unexpected.")
     note = str(item.get("anime_name") or "").strip()

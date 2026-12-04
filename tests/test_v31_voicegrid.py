@@ -85,7 +85,7 @@ pump(.5)
 e = [t for t in TOOLS if t.get("id", t["name"]) == "Soundboard"][0]
 app.open_entry(e); pump(.9); t = app.tool; vp = t.voice_page
 kids = [w for w in t.body.winfo_children()]
-check("the two tabs are the first thing in the tool, at the top", kids[0] is t.notebook and [x[1] for x in t.TABS] == ["Soundboard", "Voice changer"])
+check("the two tabs are the first thing in the tool, at the top", kids[0] is t.notebook and [x[1] for x in t.TABS][:2] == ["Soundboard", "Voice changer"])
 check("the output card now lives inside the Soundboard tab", str(t.out_box.winfo_parent()).startswith(str(t.tab_sounds)) and str(t.grid_canvas.winfo_parent()).startswith(str(t.tab_sounds)))
 check("nothing of the soundboard sits outside the tabs", all(w is t.notebook for w in kids), kids)
 check("the voice tab has its own device pickers sharing the Soundboard's choices", vp.out_box.cget("textvariable") == str(t.out_var) and vp.mic_box.cget("textvariable") == str(t.mic_var))
