@@ -111,8 +111,9 @@ def spotify_windows():
             continue
         if cls.startswith("Chrome_WidgetWin") or " - " in title:
             wins.append((hwnd, title))
-    # the windows that show a song come first, so one with a real title is not hidden behind an idle one
-    wins.sort(key=lambda w: 0 if " - " in w[1] else 1)
+    # the windows that show a song come first, then the ones with a title (the main window: "Spotify Premium"), then the
+    # untitled helper windows of the same program: the buttons are sent to the first one
+    wins.sort(key=lambda w: 0 if " - " in w[1] else (1 if w[1].strip() else 2))
     return wins
 
 
@@ -159,7 +160,8 @@ foreach ($s in $mgr.GetSessions()) {
 }
 ConvertTo-Json -Compress -InputObject @($out)
 """
-SMTC_EVERY_PLAYING, SMTC_EVERY_IDLE, SMTC_FRESH = 3.0, 8.0, 15.0
+SMTC_EVERY_PLAYING, SMTC_EVERY_IDLE, SMTC_FRESH = 3.0, 8.0, 6.0
+_title_seen = {"song": False}                  # the window title has shown a song at least once: it can be trusted, Windows' answer is not needed
 _smtc = {"asked": 0.0, "got": 0.0, "data": None, "busy": False}
 
 
@@ -233,11 +235,15 @@ def state(windows_fn=None, smtc_fn=None):
             continue
         best = (hwnd, t)
         break
-    if best is None:
+    if best is None and not _title_seen["song"]:
         sm = (smtc_fn or smtc_state)()
         if sm and sm.get("playing") and (sm.get("title") or sm.get("artist")):
             return {"running": True, "playing": True, "title": sm.get("title", ""), "artist": sm.get("artist", ""), "hwnd": wins[0][0]}
         return {"running": True, "playing": False, "title": "", "artist": "", "hwnd": wins[0][0]}
+    if best is None:
+        return {"running": True, "playing": False, "title": "", "artist": "", "hwnd": wins[0][0]}
+    if " - " in best[1]:
+        _title_seen["song"] = True
     artist, song = parse_title(best[1])
     return {"running": True, "playing": True, "title": song, "artist": artist, "hwnd": best[0]}
 

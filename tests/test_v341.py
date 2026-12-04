@@ -122,11 +122,18 @@ if sw is not None:
 W = [(1, "Daft Punk - One More Time")]
 st_ = lambda w, sm=None: spotify.state(lambda: list(w), (lambda: sm))
 check("a song title is seen", st_(W)["playing"] and st_(W)["title"] == "One More Time")
+spotify._title_seen["song"] = False
 idle = [(5, "Spotify Premium")]
 check("an idle title is not a song", not st_(idle)["playing"] and st_(idle)["running"])
 check("... but Windows says it plays: then it plays", st_(idle, {"playing": True, "artist": "Band", "title": "Tune"})["playing"] and st_(idle, {"playing": True, "artist": "Band", "title": "Tune"})["title"] == "Tune")
 check("Windows says paused: not playing", not st_(idle, {"playing": False, "artist": "Band", "title": "Tune"})["playing"])
 check("not running at all", not st_([])["running"])
+spotify._title_seen["song"] = True
+check("once the title has shown a song it is trusted: paused is paused at once, Windows' (older) answer is not asked",
+      not st_(idle, {"playing": True, "artist": "Band", "title": "Tune"})["playing"] and st_(idle)["running"])
+spotify._title_seen["song"] = False
+main_idle = [(460428, "Spotify Premium"), (198574, ""), (198575, "")]
+check("the buttons go to the window with a title, not to an empty helper", st_(main_idle)["hwnd"] == 460428)
 class FakeAll:
     rows = [(10, "", "Chrome_WidgetWin_1"), (11, "Artist - Song", "Chrome_WidgetWin_1"), (12, "GDI+ Window (Spotify.exe)", "GDI+ Hook Window Class"),
             (13, "Default IME", "IME"), (14, "Other - Thing", "SomeNewClass"), (15, "Spotify Free", "Chrome_WidgetWin_0")]
@@ -134,8 +141,8 @@ real_all = spotify.all_windows
 spotify.all_windows = lambda: list(FakeAll.rows)
 got = spotify.spotify_windows()
 check("any Chrome_WidgetWin class counts, a new class with a song title too, helper windows do not",
-      [h for h, _t in got] == [11, 14, 10, 15], got)
-check("the window with the song comes first", got[0][1] == "Artist - Song")
+      [h for h, _t in got] == [11, 14, 15, 10], got)
+check("the window with the song comes first, the untitled helper last", got[0][1] == "Artist - Song" and got[-1][1] == "")
 check("the diagnostics line shows what the windows look like, never the song", "Artist" not in spotify.debug_text() or os.name != "nt")
 spotify.all_windows = real_all
 check("parse the media session answer", spotify.parse_smtc('[{"artist":"A","title":"T","status":"Playing"}]') == {"playing": True, "artist": "A", "title": "T"}
