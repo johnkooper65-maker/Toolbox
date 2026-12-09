@@ -276,7 +276,7 @@ class CrackSecret:
 # ---------------------------------------------------------------- the film of a PC restarting
 HANG_S, SHUTDOWN_S, BLACK_S, POST_S, BOOT_S, WELCOME_S = 7.5, 2.8, 1.0, 3.2, 4.6, 3.0
 TOTAL_S = HANG_S + SHUTDOWN_S + BLACK_S + POST_S + BOOT_S + WELCOME_S
-POST_LINES = ("Predator BIOS v34.2   (C) Pred Systems",
+POST_LINES = ("Predator BIOS v34.3   (C) Pred Systems",
               "CPU: Toolbox Core  3.40 GHz   Cores: 8",
               "Memory test: 16384K OK",
               "Detecting drives ... Disk 0: TOOLBOX-SSD  1TB",

@@ -25,6 +25,32 @@ def names():
     return sorted(DATA)
 
 
+def canonical(wav):
+    """The same sound as a plain 16-bit mono WAV with the usual 44-byte header. The packs' files carry an extra LIST chunk, so the
+    samples did not start at byte 44 (the volume code treated the chunk names as samples and broke the file: silence)."""
+    import struct
+    if len(wav) < 12 or wav[:4] != b"RIFF" or wav[8:12] != b"WAVE":
+        raise ValueError("not a WAV")
+    pos, fmt, data = 12, None, None
+    while pos + 8 <= len(wav):
+        cid, size = wav[pos:pos + 4], struct.unpack("<I", wav[pos + 4:pos + 8])[0]
+        body = wav[pos + 8:pos + 8 + size]
+        if cid == b"fmt ":
+            fmt = body
+        elif cid == b"data":
+            data = body
+            break
+        pos += 8 + size + (size & 1)
+    if fmt is None or data is None or len(fmt) < 16:
+        raise ValueError("no fmt or data chunk")
+    tag, channels, rate, _br, _ba, bits = struct.unpack("<HHIIHH", fmt[:16])
+    if (tag, channels, bits) != (1, 1, 16):
+        raise ValueError("not 16-bit mono PCM")
+    data = data[:len(data) // 2 * 2]
+    return (b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+            + b"data" + struct.pack("<I", len(data)) + data)
+
+
 def get(name):
     """The WAV bytes of a sound (None for an unknown name)."""
     if name in _CACHE:
@@ -32,7 +58,7 @@ def get(name):
     try:
         from toolbox_app.arcade_sound_data import DATA
         raw = DATA.get(name)
-        wav = zlib.decompress(base64.b64decode("".join(raw))) if raw else None
+        wav = canonical(zlib.decompress(base64.b64decode("".join(raw)))) if raw else None
     except Exception:                                    # noqa: BLE001 - a missing sound is not worth a crash
         wav = None
     _CACHE[name] = wav
@@ -60,8 +86,9 @@ def scale_wav(wav, factor):
     import array
     if factor >= 0.999:
         return wav
+    wav = canonical(wav)                                   # the samples always start at byte 44
     body = array.array("h")
-    body.frombytes(wav[44:44 + (len(wav) - 44) // 2 * 2])
+    body.frombytes(wav[44:])
     body = array.array("h", (int(v * factor) for v in body))
     return wav[:44] + body.tobytes()
 

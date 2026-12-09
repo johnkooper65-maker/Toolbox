@@ -31,6 +31,11 @@ check("a story is turned into chapters", title == "Giantess Pan" and start == "I
 check("the intro leads to the first chapter", ch["Intro"]["choices"] == [{"label": "Begin the story", "to": "1"}] and ch["1"]["parent"] == "Intro")
 check("choices lead to the chapter with the parent's address plus the number", [c["to"] for c in ch["1"]["choices"]] == ["", "12", "13", "14"] and ch["12"]["parent"] == "1", ch["1"]["choices"])
 check("html becomes plain text", "<" not in ch["1"]["text"] and ch["1"]["text"].startswith("First off"))
+# a chapter that contains the words "</script>" (some do) must not cut the story's data short
+import json as _j
+_data = {"info": {"title": "T", "source_url": "https://x/1"}, "chapters": {"Intro": {"title": "I", "content": "<p>a</p><script>x</script><span>b</span>", "choices": ["go"]}, "1": {"title": "One", "content": "hi", "choices": []}}}
+_page = '<html><script>var a=1;</script><script id="embedded-story-data" type="application/json">' + _j.dumps(_data) + '</script><script>var z=2;</script></html>'
+_t, _s, _c, _u = wa.parse_story(_page); check("a chapter holding </script> still reads", len(_c) == 2 and "b" in _c["Intro"]["text"], _c)
 try: wa.parse_story("<html></html>"); check("a page without the story is refused", False)
 except wa.ArchiveError: check("a page without the story is refused", True)
 # the tab
@@ -86,7 +91,7 @@ check("the tree is nested", rd.tree.parent("12") == "1" and rd.tree.parent("1") 
 check("kept apart from the CYOC library, no 'Download all' for a story that is whole", "wc:1001178" in rd.lib.ids() and "wc:1001178" not in t.lib.ids() and not rd.dl_all_btn.winfo_ismapped())
 n = len(story_asked); w.grid.selection_set("1001178"); w.open_selected(); pump(.5)
 check("a story that is saved isn't fetched again", len(story_asked) == n)
-rd.lib.erase_chapters(); rd.open_story("wc:1001178"); pump(2, lambda: rd.story is not None and rd.story.chapters)
+rd.lib.erase_chapters(); rd.open_story("wc:1001178"); pump(2, lambda: rd.story is not None and rd.story.chapters and rd.cid)
 check("after erasing the saved chapters it is fetched again", len(story_asked) == n + 1 and rd.cid and len(rd.story.chapters) == 94, (story_asked, rd.cid))
 check("find stories goes to the search tab", rd.add_story() and w.tabs.select() == str(w.find_page))
 w.fetch_text = staticmethod(lambda url: (_ for _ in ()).throw(OSError("offline")))

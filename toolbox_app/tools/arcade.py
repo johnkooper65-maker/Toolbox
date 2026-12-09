@@ -19,7 +19,7 @@ TOP_ROW = 5                                               # cards on the first r
 MOVED_KEYS = ("mines", "pong", "slots", "ttt_mode", "ttt_level", "ttt_side")     # settings these games kept in Silly before
 INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
         "snake": ("Snake", "Eat the apples, don't bite your tail."),
-        "mines": ("Minesweeper", "Any size, any number of mines. Remembers your best times."),
+        "mines": ("Minesweeper", "Any size, any number of mines. Best times, and a game you leave is kept."),
         "pong": ("Pong", "The classic. Against the computer (three levels) or a friend."),
         "pinball": ("Pinball", "Space table: bumpers, lanes, kickers and two flippers."),
         "pacman": ("Pac-Man", "Eat every dot and keep away from the ghosts."),

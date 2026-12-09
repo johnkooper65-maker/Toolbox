@@ -104,6 +104,41 @@ class Board:
                         changed.append((xx, yy))
         return changed
 
+    def state_data(self):
+        """Everything needed to carry on this game later: the size, where the mines are and what is opened / flagged."""
+        return {"w": self.w, "h": self.h, "mines": self.mines, "placed": self.placed,
+                "mine": [i for i, m in enumerate(self.mine) if m], "cells": "".join(str(v) for v in self.state)}
+
+    @classmethod
+    def from_state(cls, data, rng=None):
+        """A board picked up where state_data() left off, or None when the saved data does not fit (or the game was over)."""
+        try:
+            w, h, n = int(data["w"]), int(data["h"]), int(data["mines"])
+            if clamp_config(w, h, n) != (w, h, n):
+                return None
+            b = cls(w, h, n, rng)
+            size = w * h
+            cells = str(data["cells"])
+            mines = sorted({int(i) for i in data["mine"]})
+            if len(cells) != size or any(ch not in "012" for ch in cells) or not data.get("placed") or len(mines) != n \
+                    or any(not 0 <= i < size for i in mines):
+                return None
+            for i in mines:
+                b.mine[i] = True
+            for y in range(h):
+                for x in range(w):
+                    b.count[b.idx(x, y)] = sum(b.mine[b.idx(a, c)] for a, c in b.around(x, y))
+            b.state = [int(ch) for ch in cells]
+            if any(b.state[i] == OPEN for i in mines):           # a game that was lost is not a game to carry on
+                return None
+            b.placed = True
+            b.opened = sum(1 for i in range(size) if b.state[i] == OPEN)
+            if b.opened == size - n:                              # nothing left to open: it was won
+                return None
+            return b
+        except (KeyError, TypeError, ValueError):
+            return None
+
     def toggle_flag(self, x, y):
         if self.over or not self.inside(x, y):
             return False

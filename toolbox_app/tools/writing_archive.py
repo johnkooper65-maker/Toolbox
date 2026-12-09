@@ -35,11 +35,26 @@ class ArchiveError(Exception):
     pass
 
 
-def fetch_text(url, limit=80 * 1024 * 1024):
+GOT = {"bytes": 0}                                           # how much of the page that is being fetched has arrived (for the status line)
+
+
+def fetch_text(url, limit=1024 * 1024 * 1024):
+    """A page as text. It is read piece by piece (GOT says how far it is): the biggest stories are over 100 MB."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    GOT["bytes"] = 0
+    parts = []
     with urllib.request.urlopen(req, timeout=60) as r:
-        data = r.read(limit)
         charset = r.headers.get_content_charset() or "utf-8"
+        while True:
+            piece = r.read(1024 * 1024)
+            if not piece:
+                break
+            parts.append(piece)
+            GOT["bytes"] += len(piece)
+            if GOT["bytes"] > limit:
+                raise ArchiveError("That page is too big.")
+    data = b"".join(parts)
+    del parts
     return data.decode(charset, errors="replace")
 
 
@@ -135,18 +150,20 @@ def parse_story(page):
     A chapter's address on writing.com is its parent's plus the number of the choice that leads to it, so the choices of a
     chapter (which are only words in the data) lead to the chapters with those addresses; those that were never archived are
     kept as words without a way on."""
-    m = re.search(r'(?s)<script id="embedded-story-data"[^>]*>(.*?)</script>', page or "")
+    page = page or ""
+    m = re.search(r'<script id="embedded-story-data"[^>]*>', page)
     if not m:
         raise ArchiveError("The story's page doesn't hold the story.")
-    try:
-        data = json.loads(m.group(1))
+    try:                                                 # not "up to the first </script>": a chapter may contain those very words
+        data, _end = json.JSONDecoder().raw_decode(page, m.end() + len(page[m.end():m.end() + 64]) - len(page[m.end():m.end() + 64].lstrip()))
     except ValueError:
         raise ArchiveError("The story's data isn't readable.")
     info, raw = data.get("info") or {}, data.get("chapters") or {}
     if not isinstance(raw, dict) or not raw:
         raise ArchiveError("This story has no chapters in the archive.")
     chapters = {}
-    for cid, v in raw.items():
+    for cid in list(raw):
+        v = raw[cid]
         v = v if isinstance(v, dict) else {}
         choices = []
         for i, label in enumerate(v.get("choices") or [], 1):
@@ -197,17 +214,35 @@ class ArchiveReader(CyocTool):
             return False
         self.busy = True
         self.say("Getting the story from the archive...")
+        GOT["bytes"] = 0
+        words = {}
+        self.clear_reader("Getting the story from the archive...\n\nThe biggest stories are over 100 MB, so that can take a minute. "
+                          "The story is kept on this computer afterwards.")
+
+        def tick():                                      # a big story takes a while: show that something is coming in
+            if not self.busy:
+                return
+            mb = GOT["bytes"] / 1048576
+            self.say("Getting the story from the archive..." + (f" {mb:.0f} MB" if mb >= 1 else "")
+                     if not words.get("parsing") else "Reading the story...")
+            self.after(400, tick)
 
         def work():
-            return parse_story(self.fetch_story(aid))
+            page = self.fetch_story(aid)
+            words["parsing"] = True
+            return parse_story(page)
+        self.after(400, tick)
 
         def done(result, error):
             self.busy = False
             if error is not None:
                 self.say("")
+                self.clear_reader(f"The story couldn't be fetched: {error}\n\nOpen it again from \"Find a story\" to try again.")
                 self.inform(self, "Writing.com", f"The story couldn't be fetched: {error}")
                 return
             name, start, chapters, url = result
+            self.say("Saving the story...")
+            self.update_idletasks()
 
             class _Site:
                 key, name = "wc", "Writing.com"

@@ -78,6 +78,7 @@ class MinesApp(App):
             sp.bind("<KeyRelease>", lambda e: self.custom_edit())
             self.spins[key] = sp
         tk.Button(top, text="New game", command=self.new_game).pack(side="left", padx=4)
+        tk.Button(top, text="Save & quit", command=self.save_and_quit).pack(side="left", padx=4)
         info = tk.Frame(self.frame)
         info.pack(fill="x", pady=2)
         self.left_label = tk.Label(info, text="", font=("Segoe UI", 11, "bold"))
@@ -90,8 +91,8 @@ class MinesApp(App):
         self.canvas.pack(fill="both", expand=True, pady=4)
         self.status = tk.Label(self.frame, text="", font=("Segoe UI", 11))
         self.status.pack()
-        tk.Label(self.frame, text="Click: open   Right-click: flag   Middle-click or double-click a number: open around it",
-                 fg="#888888").pack(pady=(0, 4))
+        tk.Label(self.frame, text="Click: open   Right-click: flag   Middle-click or double-click a number: open around it\n"
+                 "Save & quit keeps a game that is going (the timer waits until you carry on)", fg="#888888").pack(pady=(0, 4))
         c = self.canvas
         c.bind("<Button-1>", lambda e: self.click(e, "open"))
         c.bind("<Double-Button-1>", lambda e: self.click(e, "chord"))
@@ -104,7 +105,79 @@ class MinesApp(App):
         self.tick_job = None
         self.cell = 24
         self.org = (0, 0)
-        self.new_game()
+        self.resume_base = None                       # seconds already played in a game that was picked up again (the clock waits for the next move)
+        self.saved_at = 0.0
+        if not self.resume_saved(saved.get("save")):
+            self.new_game()
+
+    # ---- saving: a game that is going is kept when the person leaves, with the time it took so far, and picked up again next time
+    def played(self):
+        """Seconds played in this game so far (the clock does not run while the game is away or waiting)."""
+        if self.started is not None:
+            return max(0.0, time.time() - self.started)
+        return float(self.resume_base or 0.0)
+
+    def in_progress(self):
+        b = self.board
+        return b is not None and b.placed and not b.over
+
+    def save_game(self):
+        """Keep the game that is going (or forget the saved one when there is none)."""
+        saved = self.tool.cfg.get("mines")
+        saved = dict(saved) if isinstance(saved, dict) else {}
+        saved.update({"preset": self.preset.get(), "w": self.board.w, "h": self.board.h, "n": self.board.mines, "best": self.best})
+        if self.in_progress():
+            saved["save"] = {"board": self.board.state_data(), "elapsed": round(self.played(), 1)}
+        else:
+            saved.pop("save", None)
+        self.tool.cfg["mines"] = saved
+        self.saved_at = time.time()
+        write = getattr(self.tool, "save", None)
+        if write:
+            write()
+
+    def resume_saved(self, data):
+        """Pick up a kept game. Returns False (and changes nothing) when there is none or it does not fit."""
+        if not isinstance(data, dict):
+            return False
+        board = ge.Board.from_state(data.get("board") or {})
+        if board is None:
+            return False
+        try:
+            elapsed = max(0.0, min(float(data.get("elapsed", 0)), 99 * 3600.0))
+        except (TypeError, ValueError):
+            elapsed = 0.0
+        self.board = board
+        for key, val in (("w", board.w), ("h", board.h), ("n", board.mines)):
+            self.vars[key].set(val)
+        if ge.PRESETS.get(self.preset.get()) != (board.w, board.h, board.mines):
+            self.preset.set(next((k for k, v in ge.PRESETS.items() if v == (board.w, board.h, board.mines)), CUSTOM))
+        self.started = None
+        self.resume_base = elapsed
+        self.elapsed = int(elapsed)
+        self.status.config(text="Your game is back. The timer waits until your next move.")
+        self.show_counts()
+        self.draw_all()
+        return True
+
+    def save_and_quit(self):
+        """Keep the game (the timer stops here) and go back to the list of games."""
+        if self.board is not None:
+            self.save_game()
+        leave = getattr(self.tool, "show_menu", None)
+        if leave:
+            leave()
+
+    def leaving(self):
+        if self.board is not None:
+            self.save_game()
+
+    def close(self):
+        try:
+            self.leaving()
+        except Exception:                                    # noqa: BLE001
+            pass
+        super().close()
 
     # ---- the setup
     def preset_changed(self):
@@ -135,6 +208,7 @@ class MinesApp(App):
             self.preset.set(CUSTOM)
         self.board = ge.Board(w, h, n)
         self.started = None
+        self.resume_base = None
         self.elapsed = 0
         self.status.config(text="")
         self.tool.cfg["mines"] = {"preset": self.preset.get(), "w": w, "h": h, "n": n, "best": self.best}
@@ -165,10 +239,14 @@ class MinesApp(App):
             changed = b.chord(*pos)
         else:
             changed = [pos] if b.toggle_flag(*pos) else []
-        if not was_placed and b.placed and self.started is None:
-            self.started = time.time()
+        if self.started is None and b.placed and (not was_placed or self.resume_base is not None):
+            self.started = time.time() - float(self.resume_base or 0.0)     # a picked-up game carries on from the time it had
+            self.resume_base = None
+            self.status.config(text="")
             self.tick_job = self.later(250, self.tick)
         self.after_move(changed)
+        if self.in_progress() and time.time() - self.saved_at > 4:           # now and then, in case the program is closed in a hurry
+            self.save_game()
 
     def after_move(self, changed):
         b = self.board
@@ -199,7 +277,7 @@ class MinesApp(App):
             self.status.config(text=note)
         else:
             self.status.config(text="Boom. Press New game to try again.")
-        self.tool.cfg["mines"] = {"preset": self.preset.get(), "w": b.w, "h": b.h, "n": b.mines, "best": self.best}
+        self.save_game()                                      # (a finished game is not kept: this also forgets the saved one)
 
     # ---- drawing
     def draw_all(self):

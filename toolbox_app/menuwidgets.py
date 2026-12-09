@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from toolbox_app import jobs, menulayout as ml, spotify, widgets_extra as wx
+from toolbox_app import jobs, mediasession, menulayout as ml, spotify, widgets_extra as wx
 from toolbox_app.core import load_config, log_error
 
 WISHLIST_KEY = "wishlist_deals"
@@ -245,9 +245,12 @@ def content(host, kind, now=None):
         sp = spotify.state()
         tool0 = now_playing(host)
         mp3_on = tool0 is not None and track_text(tool0)[2]
+        other = mediasession.best()                          # whatever else Windows says is playing (a browser, VLC, Media Player...)
+        other_on = bool(other and other["playing"])
         # Spotify is running: its controls stay (also while it is paused, the song stays named and the button says play).
-        # The MP3 Player takes over when Spotify is not running, or when only the MP3 Player is really playing.
-        if sp["running"] and (sp["playing"] or not mp3_on):
+        # The MP3 Player takes over when Spotify is not running, or when only the MP3 Player is really playing; any other program
+        # that is really playing takes over from a paused Spotify / an idle MP3 Player.
+        if sp["running"] and (sp["playing"] or not (mp3_on or other_on)):
             c["title"] = title + " - Spotify"
             name, artist = (sp["title"], sp["artist"]) if sp["playing"] else (sp.get("last_title", ""), sp.get("last_artist", ""))
             c["big"] = clip(name, 26) if name else "Spotify"
@@ -261,7 +264,19 @@ def content(host, kind, now=None):
             return c
         tool = now_playing(host)
         name, artist, playing = track_text(tool) if tool is not None else ("", "", False)
-        if name:
+        if other and not mp3_on and (other_on or not name):
+            c["title"] = title + " - " + other["name"]
+            c["big"] = clip(other["title"] or other["artist"], 26)
+            line = other["artist"] if other["title"] else ""
+            if other["paused"]:
+                line = (clip(line, 26) + "  (paused)") if line else "Paused"
+            else:
+                line = clip(line, 34)
+            c["rows"] = [line] if line else []
+            c["buttons"] = [("⏮", "md_prev"), ("⏸" if other["playing"] else "▶", "md_play"), ("⏭", "md_next")]
+            c["image_path"] = other["art"]
+            return c                                       # (clicking the widget does not open the MP3 Player for another program's song)
+        elif name:
             c["big"] = clip(name, 26)
             c["rows"] = [clip(artist, 34)] if artist else []
             c["buttons"] = [("⏮", "prev"), ("⏸" if playing else "▶", "play"), ("⏭", "next")]
@@ -364,6 +379,8 @@ def act(host, kind, action):
         if not sp["running"]:
             return False
         return spotify.send(action[3:], sp["hwnd"])
+    if kind == "nowplaying" and action in ("md_prev", "md_play", "md_next"):
+        return spotify.send(action[3:], 0)                      # the media key: Windows hands it to the program that is playing
     if kind == "nowplaying" and action in ("prev", "play", "next"):
         tool = now_playing(host)
         if tool is None:
