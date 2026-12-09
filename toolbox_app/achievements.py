@@ -18,6 +18,29 @@ HOUR_STEPS = (1, 5, 50)
 LONG_OPEN_HOURS = 12
 VIEW_STYLES = ("grid", "list", "workspace")
 GOLD = "#FFD700"
+# The hidden things: id -> (achievement title, what it was about, what it unlocks). Nothing here says how to find one: the
+# description is only shown once it is earned, and the list shows "???" until then.
+SECRETS = (
+    ("pickaxe", "Mining the matrix", "You broke the menu with a pickaxe and saw what is behind it.",
+     "Bragging rights. The red button has retired."),
+    ("konami", "Cheat code accepted", "You typed a famous cheat code.", "The Mini arcade, a new tool in your menu."),
+    ("matrix", "Crack in the matrix", "You found the crack and broke the window.",
+     "The hammer in Silly, to put cracks in the Toolbox."),
+    ("windy", "Gone with the wind", "You caught the cursor that dashes across the screen.",
+     "Cursor skins in Settings > Appearance."),
+    ("plus", "Broken free", "You poked the + button until it broke free.", "You can move the + button to any corner."),
+    ("colour", "Colourful and free", "You gave every letter of the title a colour.",
+     "Title colours in Settings > Appearance."),
+)
+SECRET_IDS = tuple(s[0] for s in SECRETS)
+SECRET_PREFIX = "secret:"
+LOCKED_TITLE, LOCKED_TEXT = "???", "A secret achievement. Keep poking around."
+
+
+def secret_info(sid):
+    return next((s for s in SECRETS if s[0] == sid), None)
+
+
 def _hash(text):
     return hashlib.sha256(("toolbox-achievements:" + str(text)).encode("utf-8")).hexdigest()
 
@@ -32,7 +55,8 @@ def code_unlocks(text):
 
 _HIDDEN = {"7fe0008ee4c5a47ae0ec4745e31e95c5999e490d0ee67e489dd2f6b549b05653": "cyoc",
            "07371a60ba15043716cd14ba536dc0475eab67348e9f496485417ac24f9d215a": "pickaxe",
-           "abde921fe7f7c262f76eec876f5d45d3c9fbedefba27e12c7d14c6f69d9a094b": "spicychat"}
+           "abde921fe7f7c262f76eec876f5d45d3c9fbedefba27e12c7d14c6f69d9a094b": "spicychat",
+           "5c7ea4e0b0b34f9a5e2fb7f38fd7fe02609e1ef7b5e0fac6277b584bf158be03": "cursor"}
 HIDDEN_LISTENERS = []                      # called with the name of a hidden thing when its code was typed in the password prompt
 
 
@@ -58,6 +82,20 @@ def note(name):
         INSTANCE.event(name)
 
 
+def secret(sid):
+    """A hidden thing was finished: its achievement (and a pop-up that says what it unlocks)."""
+    if INSTANCE is not None:
+        return INSTANCE.secret_found(sid)
+    return False
+
+
+def secrets_found():
+    """The ids of the hidden things found so far (kept also while achievements are switched off)."""
+    if INSTANCE is not None:
+        return set(INSTANCE.secrets_found())
+    return set()
+
+
 def count(name):
     """A counter went up (the useless button)."""
     if INSTANCE is not None:
@@ -80,6 +118,8 @@ def set_enabled(on):
     system.set_setting(SETTING, bool(on))
     if on and not was and INSTANCE is not None:
         INSTANCE.started = INSTANCE.clock()       # "open for 12 hours straight" counts from the moment it was switched on
+    if on and INSTANCE is not None:
+        INSTANCE.sync_secrets()                  # secrets found while achievements were off count now (quietly)
     if INSTANCE is not None and getattr(INSTANCE, "on_change", None):
         INSTANCE.on_change()
     for fn in list(LISTENERS):
@@ -105,6 +145,8 @@ def fixed_list():
     for h in HOUR_STEPS:
         out.append((f"hours{h}", f"{h} hour{'s' if h != 1 else ''} well wasted", f"Use Toolbox for {h} hour{'s' if h != 1 else ''} in total."))
     out.append(("open12", "Never sleeps", f"Keep Toolbox open for {LONG_OPEN_HOURS} hours in a row (the tray counts)."))
+    for sid, title, what, unlock in SECRETS:
+        out.append((SECRET_PREFIX + sid, title, what + " Unlocks: " + unlock))
     return out
 
 
@@ -187,6 +229,13 @@ class Achievements:
                 return t, _d
         return aid, ""
 
+    def announcement(self, aid):
+        """(title, text, header) of the pop-up for an achievement: a secret also says what it unlocks."""
+        title, text = self.title_of(aid)
+        if aid.startswith(SECRET_PREFIX):
+            return title, text, "Secret achievement unlocked"
+        return title, text, None
+
     def award(self, aid, quiet=False):
         """Earn an achievement (once). Returns True when it was new. Does nothing while the switch is off."""
         if not enabled() or aid in self.done:
@@ -195,16 +244,49 @@ class Achievements:
         self._dirty = True
         self.save()
         if not quiet and enabled():
-            title, text = self.title_of(aid)
-            self.announce(title, text)
+            title, text, header = self.announcement(aid)
+            self._announce(title, text, header)
         if self.complete() and not self._state.get("gold"):
             self._state["gold"] = True
             self._dirty = True
             self.save()
             if not quiet and enabled():
-                self.announce("Achievement hunter", "You have every achievement. The title bar is gold now.")
+                self._announce("Achievement hunter", "You have every achievement. The title bar is gold now.")
         self._changed()
         return True
+
+    def _announce(self, title, text, header=None):
+        try:
+            self.announce(title, text, header)
+        except TypeError:                                     # an announcer that only takes (title, text)
+            self.announce(title, text)
+
+    def secrets_found(self):
+        d = self._state.get("secrets")
+        return {k for k in d if k in SECRET_IDS} if isinstance(d, dict) else set()
+
+    def secret_found(self, sid):
+        """A hidden thing was finished. Remembered always; the achievement is earned when achievements are on (and when they are
+        switched on later). The pop-up says what it unlocks. Returns True the first time."""
+        info = secret_info(sid)
+        if info is None:
+            return False
+        found = self._state.setdefault("secrets", {})
+        new = sid not in found
+        if new:
+            found[sid] = int(self.clock())
+            self._dirty = True
+            self.save()
+        aid = SECRET_PREFIX + sid
+        if enabled():
+            return self.award(aid)
+        if new:
+            self._announce("Secret found: " + info[1], "Unlocked: " + info[3], "Secret unlocked")
+        return new
+
+    def sync_secrets(self):
+        for sid in self.secrets_found():
+            self.award(SECRET_PREFIX + sid, quiet=True)
 
     def tool_opened(self, tool_id):
         if not tool_id:
@@ -295,6 +377,8 @@ class Achievements:
         out = []
         for i, t, d in everything(self.tools, self.adult()):
             when = self.done.get(i)
+            if when is None and i.startswith(SECRET_PREFIX):
+                t, d = LOCKED_TITLE, LOCKED_TEXT                  # a secret stays a secret until it is found
             out.append((t, d, when is not None, when))
         return out
 

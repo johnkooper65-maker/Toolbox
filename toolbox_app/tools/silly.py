@@ -47,12 +47,23 @@ TILES = (("fireplace", "Virtual Fireplace", "A cosy crackling fire for your scre
          ("tictactoe", "Tic-tac-toe", "Against a friend or the computer, with four levels."),
          ("slots", "Slot machine", "Fake credits, five lines, a paytable. Nothing is real."),
          ("typing", "Typing test", "How many words a minute? Pick 15 to 120 seconds and keep your best."),
-         ("pong", "Pong", "The classic. Against the computer (three levels) or a friend."),
-         ("mines", "Minesweeper", "Any size, any number of mines. Remembers your best times."),
          ("dualsense", "DualSense trackpad", "Use a connected PlayStation controller's touch pad as a laptop trackpad."),
-         ("achievements", "Achievements", "The useless achievements you can collect."))
+         ("achievements", "Achievements", "The useless achievements you can collect."),
+         ("hammer", "The Hammer", "Put cracks in the Toolbox. They do nothing."))
 ADULT_TILES = ("r34",)
 SECRET_TILES = ("achievements",)                     # only there while the "super secret setting" is on
+FLAG_TILES = {"hammer": "secret_hammer"}             # only there once that secret was found
+
+
+def _tile_ok(key):
+    """May this tile be shown / opened right now (apart from the 18+ one)?"""
+    if key in SECRET_TILES and not _secret_on():
+        return False
+    flag = FLAG_TILES.get(key)
+    if flag:
+        from toolbox_app import system
+        return bool(system.get_setting(flag, False))
+    return True
 
 
 def _secret_on():
@@ -2668,6 +2679,8 @@ class UselessApp(App):
             text = (self.logic.wake_message() if woke else "") or self.logic.modifier_message(shift, ctrl, alt) \
                 or self.logic.night_message(time.localtime().tm_hour)
         self._mods = (False, False, False)
+        if not text and n > 4:                                   # the first few presses stay quiet
+            text = self.logic.maybe_hint(self.found_secrets())          # now and then it lets something slip
         if text:
             self.msg.config(text=text)
         self.tool.cfg["useless_count"] = n
@@ -2749,6 +2762,14 @@ class UselessApp(App):
         self.msg.config(text=self.logic.wheel_message())
 
     # ---- the mouse comes near, stays, or carries the button away
+    @staticmethod
+    def found_secrets():
+        try:
+            from toolbox_app import achievements
+            return achievements.secrets_found()
+        except Exception:                                        # noqa: BLE001
+            return set()
+
     def hover_enter(self, event=None):
         self.touch()
         self.hover_cancel()
@@ -2778,7 +2799,7 @@ class UselessApp(App):
     def hover_say(self):
         self.hover_job = None
         if self.strike_left <= 0 and not self._loading and not self.sleeping:
-            self.msg.config(text=self.logic.hover_message())
+            self.msg.config(text=self.logic.maybe_hint(self.found_secrets(), se.HOVER_HINT_CHANCE) or self.logic.hover_message())
 
     def drag_motion(self, event):
         if self._press_xy is None:
@@ -3058,6 +3079,8 @@ from toolbox_app.tools import silly_apps as _more_apps                       # n
 APPS.update(_more_apps.APPS)
 from toolbox_app.tools import silly_games as _games                           # noqa: E402
 APPS.update(_games.APPS)
+from toolbox_app.tools import silly_hammer as _hammer                          # noqa: E402
+APPS.update(_hammer.APPS)
 
 
 # ------------------------------------------------------------------------------------------------ the tool
@@ -3126,7 +3149,7 @@ class SillyTool(BaseTool):
         """The secret setting was flipped while Silly is open: show / hide the Achievements tab."""
         if not self.alive:
             return
-        if self.app_key in SECRET_TILES and not _secret_on():
+        if self.app_key and not _tile_ok(self.app_key):
             self.show_grid()
         elif self.app is None:
             self.show_grid()
@@ -3197,7 +3220,7 @@ class SillyTool(BaseTool):
         grid = tk.Frame(self.content)
         grid.pack(fill="both", expand=True)
         shown = [t for t in TILES if (t[0] not in ADULT_TILES or type(self).adult_on())
-                 and (t[0] not in SECRET_TILES or _secret_on())]
+                 and _tile_ok(t[0])]
         for i, (key, name, desc) in enumerate(shown):
             tile = tk.Frame(grid)
             tile._card = True
@@ -3219,7 +3242,7 @@ class SillyTool(BaseTool):
         if key == "snow":
             return self.toggle_snow()
         if key not in APPS or (key in ADULT_TILES and not type(self).adult_on()) \
-                or (key in SECRET_TILES and not _secret_on()):
+                or not _tile_ok(key):
             return False
         self.clear_app()
         self.back_btn.pack(side="left")

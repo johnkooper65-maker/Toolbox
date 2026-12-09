@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from toolbox_app import dpi, menulayout as ml
+from toolbox_app.secret_crack import CrackSecret
 from toolbox_app.menu import ToolGrid, TILE_H, TILE_PAD, TILE_W, WidgetTip, popup, themed_menu
 
 OPEN_MS = 170
@@ -421,6 +422,8 @@ class AppScreen(GridWindow):
         super().__init__(host, "App screen", self.entries, self.context, None, self._header, origin=None,
                          empty_text="No hidden apps. Right-click an app and pick “Hide this app”, and it waits here.")
         self.after(30, self.redraw)
+        hub = getattr(host, "secrets", None)
+        self.crack = CrackSecret(self, hub) if hub is not None else None      # a crack that only this window has
 
     def entries(self):
         return list(self.host.hidden_tools())
@@ -457,8 +460,13 @@ class AddPanel(tk.Toplevel):
                 if can else "Widgets live on the Android view. Switch to it to add them.")
         tk.Label(body, text=note, fg="#888888", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(2, 8))
         self.buttons = {}
+        from toolbox_app.scroll import ScrollFrame
+        sf = ScrollFrame(body)                                   # 13 kinds are too tall for a small screen: the list scrolls
+        sf.canvas.configure(height=min(dpi.px(420), max(dpi.px(180), host.root.winfo_screenheight() // 2 - dpi.px(60))), width=dpi.px(470))
+        sf.pack(fill="x")
+        list_ = sf.inner
         for kind, (title, size, desc) in ml.WIDGET_KINDS.items():
-            row = tk.Frame(body)
+            row = tk.Frame(list_)
             row.pack(fill="x", pady=3)
             text = tk.Frame(row)
             text.pack(side="left", fill="x", expand=True)

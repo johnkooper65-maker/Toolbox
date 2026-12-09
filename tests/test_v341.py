@@ -127,6 +127,8 @@ idle = [(5, "Spotify Premium")]
 check("an idle title is not a song", not st_(idle)["playing"] and st_(idle)["running"])
 check("... but Windows says it plays: then it plays", st_(idle, {"playing": True, "artist": "Band", "title": "Tune"})["playing"] and st_(idle, {"playing": True, "artist": "Band", "title": "Tune"})["title"] == "Tune")
 check("Windows says paused: not playing", not st_(idle, {"playing": False, "artist": "Band", "title": "Tune"})["playing"])
+r_ = st_(idle, {"playing": False, "artist": "Band", "title": "Tune"})
+check("... and the song that was playing is still named", r_["last_title"] == "Tune" and r_["last_artist"] == "Band" and r_["title"] == "")
 check("not running at all", not st_([])["running"])
 spotify._title_seen["song"] = True
 check("once the title has shown a song it is trusted: paused is paused at once, Windows' (older) answer is not asked",
@@ -215,7 +217,7 @@ tool2 = S(root, lambda: None); tool2.pack(fill="both", expand=True); pump(.3)
 tool2.open_app("useless"); u = tool2.app; pump(.4)
 check("no double click binding any more", "Double" not in u.btn.bind())
 u.msg.config(text=""); u.hover_enter(); u.hover_cancel(); u.hover_say(); pump(.1)
-check("hovering says something", u.msg.cget("text") in se.HOVER_MESSAGES, u.msg.cget("text"))
+check("hovering says something (a hint now and then)", u.msg.cget("text") in se.HOVER_MESSAGES or u.msg.cget("text") in {t for t, w in se.hint_pool(())}, u.msg.cget("text"))
 u.msg.config(text=""); u.wheel(); check("the wheel says something", u.msg.cget("text") in se.WHEEL_MESSAGES)
 u.last_wheel = 0; u.msg.config(text=""); u.middle_click(); check("middle click too", u.msg.cget("text") in se.MIDDLE_CLICK)
 u.last_wheel = time.time(); u.msg.config(text="x"); u.wheel(); check("the wheel is not answered every notch", u.msg.cget("text") == "x")
@@ -225,7 +227,7 @@ class Ev:
 u.msg.config(text=""); u.hold_start(Ev(state=0x4)); u.hold_end(); u.press(); pump(.1)
 check("a Ctrl press has its own answer", u.msg.cget("text") in se.CTRL_CLICK, u.msg.cget("text"))
 u.msg.config(text=""); u.logic.count = 1; u.hold_start(Ev(state=0)); u.hold_end(); u.press(); pump(.1)
-check("a plain press says nothing new", u.msg.cget("text") in ("", ) or u.msg.cget("text") in se.NIGHT_MESSAGES, u.msg.cget("text"))
+check("a plain press says nothing new (apart from a hint now and then)", u.msg.cget("text") in ("", ) or u.msg.cget("text") in se.NIGHT_MESSAGES or u.msg.cget("text") in {t for t, w in se.hint_pool(())}, u.msg.cget("text"))
 # drag
 n0 = u.logic.count
 u.hold_start(Ev(x=500, y=500)); u.drag_motion(Ev(x=520, y=500)); u.drag_motion(Ev(x=600, y=520)); pump(.1)

@@ -14,7 +14,7 @@ FOLDER = "folder:"
 WIDGET = "widget:"
 MAX_NAME = 40
 DEFAULT_FOLDER_NAME = "Folder"
-MAX_WIDGETS = 12
+MAX_WIDGETS = 16
 
 # kind -> (title, (cells wide, cells high), one-line description)
 WIDGET_KINDS = {
@@ -24,6 +24,13 @@ WIDGET_KINDS = {
     "jobs": ("Current jobs", (2, 2), "What is running and waiting in the job queue."),
     "clock": ("Clock and stopwatch", (2, 1), "The time, and a stopwatch you can start and stop right here."),
     "recent": ("Quick launch", (2, 1), "The tools you opened last, one click away."),
+    "calendar": ("Calendar", (3, 2), "The month with a dot on every day that has a reminder, scheduled task or countdown."),
+    "steamnow": ("Steam game", (2, 1), "The Steam game you are in right now and for how long."),
+    "battery": ("Battery and power plan", (2, 1), "Battery level, charging state and the Windows power plan, with a button to switch plan."),
+    "dice": ("Dice and coin", (2, 1), "Roll a d6, d20 or d100 or flip a coin."),
+    "downloads": ("Downloads", (2, 2), "Your 5 newest downloads. Click one to open it, or drag it out to a folder or a chat."),
+    "countdown": ("Countdowns", (2, 2), "Days left until a game release, a birthday or any date you add."),
+    "quote": ("Quote or fact of the day", (2, 2), "A fresh quote or fact every day, read from a free site that needs no key."),
 }
 
 

@@ -717,6 +717,11 @@ class PickaxeSecret:
         self.t0 = time.perf_counter()
         system.set_setting(KEY, "off")                       # spent: the red button stays away until RESET
         system.set_setting(DONE_KEY, "1")
+        try:
+            from toolbox_app import achievements
+            achievements.secret("pickaxe")                   # the hacker screen was seen to the end
+        except Exception:                                    # noqa: BLE001
+            pass
         for g in self.glitch:
             self.c.delete(g)
         self.glitch = []

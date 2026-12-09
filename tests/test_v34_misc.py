@@ -49,7 +49,8 @@ except me.ModError as e: check("no loader still says so", "no BepInEx loader" in
 W = []
 _real_state = spotify.state
 st = lambda *a, **k: _real_state(lambda: list(W))
-check("Spotify not running", st() == {"running": False, "playing": False, "title": "", "artist": "", "hwnd": 0})
+_ns = st()
+check("Spotify not running", not _ns["running"] and not _ns["playing"] and _ns["title"] == "" and _ns["artist"] == "" and _ns["hwnd"] == 0, _ns)
 W[:] = [(11, "Spotify Free")]
 check("running, nothing playing (the idle title)", st()["running"] and not st()["playing"] and st()["hwnd"] == 11)
 W[:] = [(11, "Spotify Premium"), (12, "Spotify")]
@@ -100,9 +101,9 @@ check("no MP3 buttons while Spotify plays", not any(b[1] in ("prev", "play", "ne
 check("the buttons reach Spotify", mw.act(host, "nowplaying", "sp_play") and mw.act(host, "nowplaying", "sp_next") and calls == [("play", 11), ("next", 11)], calls)
 W[:] = [(11, "Spotify Free")]
 c = mw.content(host, "nowplaying")
-check("Spotify paused: the MP3 widget is back", "sp_play" not in [b[1] for b in c["buttons"]] and c["image_path"] == "" and "Spotify" not in c["title"], c)
+check("Spotify paused: the widget stays Spotify (song, buttons), marked as paused", "sp_play" in [b[1] for b in c["buttons"]] and c["big"] == "One More Time" and "Spotify" in c["title"] and "paused" in c["rows"][0], c)
 W[:] = []
-check("Spotify closed: the same", mw.content(host, "nowplaying")["empty"] == "Nothing is playing.")
+check("Spotify closed: the MP3 player's widget is back", mw.content(host, "nowplaying")["empty"] == "Nothing is playing.")
 check("with Spotify gone its buttons do nothing", mw.act(host, "nowplaying", "sp_play") is False)
 # an MP3 with a cover gets the picture too
 cover = T / "cover.jpg"; cover.write_bytes(JPGB)

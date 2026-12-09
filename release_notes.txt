@@ -1,14 +1,12 @@
-V34.1: Fidget spinner customizing, copy the browser extension's path, Surprise me with a folder of your choice and GIFs / videos, more things the useless button reacts to, webcam check at start, Spotify in the Now playing widget seen better, steady snow
+V34.2: Seven new menu widgets, tutorial tips, Spotify pause fix, more for the useless button, new secrets and achievements
 ADDED
-- Fidget spinner: a Customize button. Put your own picture on the middle of the spinner or let only the picture (a round disc) spin, and pick the colour of the spinner.
-- Browser extension: "Copy path" buttons (one for each browser and two general ones, Firefox and Chrome / Edge). They copy the place where the extension is saved, to paste into the browser's file window when you load it as a temporary add-on.
-- Main menu, Background button: "Change the folder Surprise me picks from" and "Go back to my Pictures folder".
-- Useless button: it now reacts to hovering for a while, a mouse that comes too close, the mouse wheel, middle click, Shift / Ctrl / Alt clicks, being dragged around and dropped, being held for six seconds, being left alone for a while (it falls asleep), and pressing it in the small hours. There are also 17 more counts with their own small show.
-- Settings > Content: "Always show Webcam Filters".
-- Copy diagnostics: a short line about what the Toolbox sees of the Spotify program.
+- Main menu widgets: Calendar (fed by the Event Scheduler), Steam "now playing" (the game you are in and for how long), Battery and power plan (laptops), Dice or coin, Downloads folder (the latest 5 files, drag them out), Countdown (game releases, birthdays) and Quote or fact of the day (no key needed).
+- Tutorial tips: the first time you open a tool, a few small cards point out what it is and how to get around. Every card has a Skip button, and "Turn tips off" stops them everywhere. Settings > Tools has the switch and "Show every tip again".
+- Secrets: new things to find, each with its own achievement (the pickaxe's hacker screen has one too). The pop-up of a secret now also says what it unlocked. What they unlock shows up in the menu, in Silly and in Settings > Appearance.
+- Cursor skins, with two more cursors to pick from, and a code that unlocks them directly.
+- Useless button: now and then it lets a hint slip, about the testers window and about the secrets.
 CHANGED
-- Surprise me (random background) can pick GIFs and MP4 / WebM / MOV videos as well as pictures.
-- Webcam Filters: when Toolbox starts it looks for a connected webcam; with none, the tile is left out of the menu. The switch in Settings > Content keeps it.
-- Main menu, Now playing widget: Spotify is seen in more cases (another window name, and Windows' own "now playing" as a second way).
-- Snow on the main menu no longer starts over, and no longer changes, when you click or select something.
-- Useless button: the message for a double click is gone, so the other messages stay on screen.
+- Main menu, Now playing widget: pausing Spotify no longer turns the widget back into the MP3 player. The MP3 player only shows when Spotify is not running.
+- The + button and the search bar never take the same place on the menu.
+REMOVED
+- Silly: Pong and Minesweeper are no longer there.

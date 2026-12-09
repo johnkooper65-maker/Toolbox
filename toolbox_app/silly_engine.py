@@ -287,6 +287,47 @@ def button_look(count):
     return look[1], look[2], look[3]
 
 
+# ---- hints (now and then the button lets something slip). Nothing here is an instruction: they only point a direction.
+HINT_CHANCE = 0.07                   # of the presses that have nothing else to say
+HOVER_HINT_CHANCE = 0.12             # of the hovers
+TESTER_HINTS = ("Psst. The version number at the top is lonely. Give it three quick clicks.",
+                "Ever wondered who tested all this? The version number knows. Click it, then click it again, and again.",
+                "The testers hang out behind the version number. Knock three times.",
+                "Don't tell anyone, but the version number is a door.")
+SECRET_HINTS = {
+    "pickaxe": ("Moved the search bar somewhere else lately? Something red used to hide behind it.",
+                "A red button, a pickaxe, and a menu that can't take a hit. The search bar's old spot is worth a look.",
+                "If a big red button ever shows up, press it. Then bring something sharp."),
+    "konami": ("Old cheat codes still work here. Think arrows first, then two letters, then Enter.",
+               "30 lives. Up, up, down, down... you know the rest. Try it on the menu.",
+               "Somewhere there is an arcade. It only opens for people who know the old code."),
+    "matrix": ("The hidden apps window looks a bit fragile. Look in its corners.",
+               "Windows crack when you poke a flaw in them. Hidden apps have one.",
+               "Something is wrong with the glass in the hidden apps window."),
+    "windy": ("Keep an eye on the screen. Now and then a cursor that isn't yours flies past.",
+              "If a stray cursor zips by, catch it. If it falls, pick it up again.",
+              "A cursor with a mind of its own sometimes blows across the Toolbox. Be quick."),
+    "plus": ("The + button has feelings. Poke it a few times in a row and see how it reacts.",
+             "Poke the + button over and over. When it starts to shake, it's close to something.",
+             "The + button wants to leave its corner. Give it a little push. Then one more."),
+    "colour": ("The title in the corner looks so plain. Give its letters a click.",
+               "Every letter of the title wants its own colour. All of them.",
+               "Toolbox by Pred: press the letters. All thirteen."),
+}
+ALL_FOUND_HINTS = ("You've found every secret I know about. Suspicious. Or there are more.",
+                   "Nothing left to hint at. The rest is up to you, detective.")
+
+
+def hint_pool(found=()):
+    """(text, weight) pairs: a hint for every secret that is not found yet (weight 3) and for the testers (weight 1)."""
+    found = set(found)
+    pool = [(h, 3) for sid, hs in SECRET_HINTS.items() if sid not in found for h in hs]
+    pool += [(h, 1) for h in TESTER_HINTS]
+    if len(found) >= len(SECRET_HINTS):
+        pool += [(h, 2) for h in ALL_FOUND_HINTS]
+    return pool
+
+
 class UselessButton:
     """Does nothing. At 5 presses it complains; every 5 presses after that it makes a snarky comment. On top of that: the
     look of the button changes with the count, some presses start a small show (milestones), a few random presses make it
@@ -352,6 +393,18 @@ class UselessButton:
 
     def wheel_message(self):
         return self._pick(WHEEL_MESSAGES)
+
+    def hint(self, found=()):
+        """A hint at a secret (or at the testers). `found`: the ids of the secrets already found; those are left out."""
+        pool = hint_pool(found)
+        texts = [t for t, _w in pool if t != getattr(self, "_hinted", None)] or [t for t, _w in pool]
+        weights = [w for t, w in pool if t in texts]
+        self._hinted = self.rng.choices(texts, weights=weights, k=1)[0]
+        return self._hinted
+
+    def maybe_hint(self, found=(), chance=HINT_CHANCE):
+        """Now and then a hint, else ''."""
+        return self.hint(found) if self.rng.random() < chance else ""
 
     def middle_message(self):
         return self._pick(MIDDLE_CLICK)

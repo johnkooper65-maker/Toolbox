@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from toolbox_app import jobs, menulayout as ml, spotify
+from toolbox_app import jobs, menulayout as ml, spotify, widgets_extra as wx
 from toolbox_app.core import load_config, log_error
 
 WISHLIST_KEY = "wishlist_deals"
@@ -109,6 +109,24 @@ def scheduler_loader():
 
 
 # ---------------------------------------------------------------- reading the data
+def event_datetimes(host, now=None, tasks=None):
+    """[(datetime, title, kind)] of every reminder and scheduled task that is still to come (not cut to a few)."""
+    from toolbox_app import reminders as rem
+    rows = []
+    try:
+        for r in cached("reminders", 5.0, rem.load):
+            d = rem.due_datetime(r)
+            if d is None or r.get("fired"):
+                continue
+            rows.append((d, r.get("title") or r.get("link") or "Reminder", "Reminder"))
+    except Exception:                          # noqa: BLE001
+        log_error()
+    for when, title in (tasks or []):
+        rows.append((when, title, "Task"))
+    rows.sort(key=lambda r: r[0])
+    return rows
+
+
 def upcoming_events(host, now=None, tasks=None):
     """[(when text, title)] of the next reminders and tasks, soonest first."""
     from toolbox_app import reminders as rem
@@ -225,12 +243,20 @@ def content(host, kind, now=None):
         c["buttons"] = [("Stop" if sw.running() else "Start", "sw_toggle"), ("Reset", "sw_reset")]
     elif kind == "nowplaying":
         sp = spotify.state()
-        if sp["playing"]:                       # Spotify is playing: its controls, and the MP3 controls stay away until it pauses
+        tool0 = now_playing(host)
+        mp3_on = tool0 is not None and track_text(tool0)[2]
+        # Spotify is running: its controls stay (also while it is paused, the song stays named and the button says play).
+        # The MP3 Player takes over when Spotify is not running, or when only the MP3 Player is really playing.
+        if sp["running"] and (sp["playing"] or not mp3_on):
             c["title"] = title + " - Spotify"
-            c["big"] = clip(sp["title"], 26)
-            c["rows"] = [clip(sp["artist"], 34)] if sp["artist"] else []
-            c["buttons"] = [("⏮", "sp_prev"), ("⏸", "sp_play"), ("⏭", "sp_next")]
-            c["image_path"] = spotify.art_path(sp["artist"], sp["title"])
+            name, artist = (sp["title"], sp["artist"]) if sp["playing"] else (sp.get("last_title", ""), sp.get("last_artist", ""))
+            c["big"] = clip(name, 26) if name else "Spotify"
+            if sp["playing"]:
+                c["rows"] = [clip(artist, 34)] if artist else []
+            else:
+                c["rows"] = [(clip(artist, 26) + "  (paused)") if artist else "Paused"]
+            c["buttons"] = [("⏮", "sp_prev"), ("⏸" if sp["playing"] else "▶", "sp_play"), ("⏭", "sp_next")]
+            c["image_path"] = spotify.art_path(artist, name) if name else ""
             c["open"] = ""
             return c
         tool = now_playing(host)
@@ -267,6 +293,61 @@ def content(host, kind, now=None):
                  and not host.is_disabled(by_id[eid])][:RECENT_SHOWN]
         c["tools"] = [(e, "open:" + entry_id(e)) for e in shown]
         c["empty"] = "Open a tool and it shows up here."
+    elif kind == "calendar":
+        tasks = getattr(host, "task_cache", None)
+        tasks_rows = tasks.rows if tasks else None
+        shown = getattr(host, "calendar_month", None) or (now.year, now.month)
+        year, month = shown
+        evs = event_datetimes(host, now, tasks_rows)
+        marked = {d.day for d, _t, _k in evs if d.year == year and d.month == month} | wx.countdown_days_in_month(year, month, now.date())
+        c["calendar"] = {"title": wx.month_title(year, month), "weekdays": wx.WEEKDAYS,
+                         "weeks": wx.month_grid(year, month, marked, now.date())}
+        c["rows"] = [f"{w}   {t}" for w, t in upcoming_events(host, now, tasks_rows)[:3]]
+        c["buttons"] = [("◀", "cal_prev"), ("Today", "cal_today"), ("▶", "cal_next")]
+        c["open"] = "Reminders"
+    elif kind == "steamnow":
+        st = wx.steam_now()
+        if st["playing"]:
+            c["big"] = clip(st["name"], 24)
+            c["rows"] = [f"In game for {wx.duration_text(st['seconds'])}"]
+        else:
+            c["big"] = "Not in a game"
+            c["rows"] = [st["last"]] if st["last"] else []
+            c["empty"] = ""
+        c["open"] = ""
+    elif kind == "battery":
+        wx.POWER.want()
+        big, rows = wx.power_rows(wx.POWER.data)
+        c["big"], c["rows"] = big, rows
+        nxt = wx.next_plan(wx.POWER.data.get("plans") or [])
+        if nxt:
+            c["buttons"] = [(f"Plan: {nxt[1]} ▸", "plan_next")]
+        c["open"] = ""
+    elif kind == "dice":
+        r = wx.ROLLS
+        c["big"], c["rows"] = r.big, list(r.rows)
+        c["buttons"] = [("d6", "roll6"), ("d20", "roll20"), ("d100", "roll100"), ("Flip", "flip")]
+        c["open"] = ""
+    elif kind == "downloads":
+        folder = wx.downloads_folder()
+        files = wx.latest_files(folder, 5)
+        t = time.time()
+        c["files"] = [(path, clip(os.path.basename(path), 30), f"{wx.age_text(m, t)}  {wx.size_text(sz)}") for path, m, sz in files]
+        c["empty"] = "No downloads yet."
+        c["buttons"] = [("Open folder", "dl_folder"), ("Change", "dl_change")]
+        c["open"] = ""
+    elif kind == "countdown":
+        c["rows"] = [t for t, _d in wx.countdown_rows(now.date(), 7)]
+        c["empty"] = "Add a date (a game release, a birthday ...)."
+        c["buttons"] = [("+ Add", "cd_add"), ("Edit", "cd_edit")]
+        c["open"] = ""
+    elif kind == "quote":
+        mode = getattr(host, "quote_mode", "quote")
+        text, author, _live = wx.DAILY.get(mode)
+        c["title"] = "Fact of the day" if mode == "fact" else "Quote of the day"
+        c["rows"] = wx.wrap_words(text, 34)[:6] + ([f"— {author}"] if author else [])
+        c["buttons"] = [("Show a fact" if mode == "quote" else "Show a quote", "quote_swap")]
+        c["open"] = ""
     return c
 
 
@@ -293,6 +374,37 @@ def act(host, kind, action):
             log_error()
             return False
         return True
+    if kind == "calendar" and action in ("cal_prev", "cal_next", "cal_today"):
+        now = datetime.now()
+        y, m = getattr(host, "calendar_month", None) or (now.year, now.month)
+        host.calendar_month = (now.year, now.month) if action == "cal_today" else wx.shift_month(y, m, -1 if action == "cal_prev" else 1)
+        return True
+    if kind == "dice" and action.startswith("roll"):
+        wx.ROLLS.roll(int(action[4:] or 6))
+        return True
+    if kind == "dice" and action == "flip":
+        wx.ROLLS.flip()
+        return True
+    if kind == "battery" and action == "plan_next":
+        nxt = wx.next_plan(wx.POWER.data.get("plans") or [])
+        if nxt and wx.set_plan(nxt[0]):
+            wx.POWER.data["plans"] = [(g, n, g == nxt[0]) for g, n, _a in wx.POWER.data["plans"]]
+            wx.POWER.refresh_soon()
+            return True
+        return False
+    if kind == "quote" and action == "quote_swap":
+        host.quote_mode = "fact" if getattr(host, "quote_mode", "quote") == "quote" else "quote"
+        return True
+    if kind == "downloads" and action == "dl_folder":
+        return _open_path(wx.downloads_folder())
+    if kind == "downloads" and action == "dl_change":
+        fn = getattr(host, "choose_downloads_folder", None)
+        return bool(fn and fn())
+    if kind == "downloads" and action.startswith("file:"):
+        return _open_path(action[5:])
+    if kind == "countdown" and action in ("cd_add", "cd_edit"):
+        fn = getattr(host, "countdown_dialog", None)
+        return bool(fn and fn())
     if action == "open":
         return open_related(host, kind)
     if action.startswith("open:"):
@@ -302,6 +414,20 @@ def act(host, kind, action):
                 host.open_entry(e)
                 return True
     return False
+
+
+def _open_path(path):
+    """Open a file or a folder the way a double-click does."""
+    try:
+        if hasattr(os, "startfile"):
+            os.startfile(path)                # noqa: S606 - the person's own file or folder
+            return True
+        import subprocess
+        subprocess.Popen(["xdg-open", path])
+        return True
+    except Exception:                          # noqa: BLE001
+        log_error()
+        return False
 
 
 def open_related(host, kind):
@@ -320,4 +446,5 @@ def open_related(host, kind):
 
 
 def content_target(kind):
-    return {"nowplaying": "MP3 Player", "wishlist": "Steam Wishlist Prices", "events": "Reminders", "jobs": "@jobs"}.get(kind, "")
+    return {"nowplaying": "MP3 Player", "wishlist": "Steam Wishlist Prices", "events": "Reminders", "jobs": "@jobs",
+            "calendar": "Reminders"}.get(kind, "")

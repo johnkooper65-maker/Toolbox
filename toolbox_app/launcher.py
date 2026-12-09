@@ -17,13 +17,16 @@ from toolbox_app import fx
 from toolbox_app.core import COMBINE_KEY, delete_config_keys, load_config, log_error, save_config
 from toolbox_app import dpi, palette, pictures, portable, rgbmode
 from toolbox_app import menulayout as ml
-from toolbox_app import menuwidgets, menupanels
+from toolbox_app import menuwidgets, menupanels, widgets_extra
+from toolbox_app.secrets_hub import Secrets
+from toolbox_app.title_colors import TitleBar
 from toolbox_app import windowstate
 from toolbox_app import pagedl
 from toolbox_app import workspace
 from toolbox_app import i18n
 from toolbox_app import themes
 from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime, automation
+from toolbox_app import tool_tips
 from toolbox_app.about import VERSION, show_testers
 from toolbox_app.clock import ClockBox, StopwatchWindow, count_open
 from toolbox_app.menu import (REORDER_TIP, WidgetTip, ICON_PX, IMAGE_FILETYPES, ReorderDialog, ToolGrid, ask_name, delete_quietly, make_tool_icon,
@@ -135,6 +138,9 @@ class Launcher:
         self.container = tk.Frame(root)
         self.container.pack(fill="both", expand=True)
         self.grid_widget = None
+        self.tip_card = None                              # the first-open tour card of a tool, while there is one
+        self.secrets = Secrets(self)                           # the cheat code, the windy cursor, cursor skins ...
+        root.after(300, self.secrets.apply_cursor_skin)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<Destroy>", self._root_destroyed, add="+")
         self.pending_update = None          # an update found while the window was hidden
@@ -407,6 +413,8 @@ class Launcher:
             self.refresh_grid(animate=True)
         elif action == "pickaxe" and self.grid_widget is not None:
             self.grid_widget.secret.reset_code()
+        elif action == "cursor":
+            self.secrets.unlock_cursor_skins(by_code=True)
 
     def refresh_gold(self):
         """The title bar turns gold once every achievement is earned, or the colour picked in Settings (Windows 11 only)."""
@@ -421,8 +429,8 @@ class Launcher:
         except Exception:                                    # noqa: BLE001
             pass
 
-    def show_achievement(self, title, text):
-        """A small pop-up in the corner of the window (stays 4 seconds)."""
+    def show_achievement(self, title, text, header=None):
+        """A small pop-up in the corner of the window (stays 4 seconds; 6 when it says what a secret unlocked)."""
         try:
             old = getattr(self, "_ach_toast", None)
             if old is not None and old.winfo_exists():
@@ -435,7 +443,7 @@ class Launcher:
             frame = tk.Frame(top, bg=pal.get("surface", "#202020"), highlightthickness=2,
                              highlightbackground=achievements.GOLD)
             frame.pack()
-            tk.Label(frame, text="\U0001F3C6  Achievement unlocked", font=("Segoe UI", 9, "bold"), fg=achievements.GOLD,
+            tk.Label(frame, text="\U0001F3C6  " + (header or "Achievement unlocked"), font=("Segoe UI", 9, "bold"), fg=achievements.GOLD,
                      bg=pal.get("surface", "#202020")).pack(anchor="w", padx=12, pady=(8, 0))
             tk.Label(frame, text=title, font=("Segoe UI", 11, "bold"), fg=pal.get("fg", "#ffffff"),
                      bg=pal.get("surface", "#202020")).pack(anchor="w", padx=12)
@@ -446,7 +454,7 @@ class Launcher:
             y = root.winfo_rooty() + root.winfo_height() - top.winfo_reqheight() - 24
             top.geometry(f"+{max(0, x)}+{max(0, y)}")
             self._ach_toast = top
-            top.after(4000, lambda: top.winfo_exists() and top.destroy())
+            top.after(6500 if header else 4000, lambda: top.winfo_exists() and top.destroy())
         except tk.TclError:
             pass
         self.refresh_gold()
@@ -1592,6 +1600,20 @@ class Launcher:
             self.custom["search_anchor"] = anchor
             self._save_custom()
 
+    @property
+    def plus_anchor(self):
+        return self.custom.get("plus_anchor")
+
+    def plus_free(self):
+        """The + button broke free (a secret): it can be carried to any anchor."""
+        return bool(system.get_setting("secret_plus_free", False))
+
+    def set_plus_anchor(self, anchor):
+        from toolbox_app.menu import SEARCH_ANCHORS
+        if anchor in SEARCH_ANCHORS and anchor != self.custom.get("plus_anchor"):
+            self.custom["plus_anchor"] = anchor
+            self._save_custom()
+
     def toggle_search(self, on=None):
         """Hide or show the search bar (and its rainbow) in both the grid and the list view."""
         want = (not self.search_visible) if on is None else bool(on)
@@ -1646,8 +1668,8 @@ class Launcher:
         left = tk.Frame(tb)
         title = tk.Frame(left)
         title.pack(side="left", padx=(8, 6))
-        tk.Label(title, text="Toolbox", font=("Segoe UI", 11, "bold")).pack(side="left")
-        tk.Label(title, text="by Pred", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(4, 0), pady=(2, 0))
+        self.title_bar_small = TitleBar(title, self.secrets, sizes=(11, 9))
+        self.title_bar_small.pack(side="left")
         self._tb_version = tk.Label(title, text=f"v{VERSION}", font=("Segoe UI", 8), fg="#666666")
         self._tb_version.pack(side="left", padx=(4, 0), pady=(3, 0))
         self._tb_version.bind("<Triple-Button-1>", lambda e: self.open_testers())
@@ -2186,6 +2208,50 @@ class Launcher:
 
     def widget_open(self, entry):
         menuwidgets.open_related(self, entry["widget"])
+
+    calendar_month = None                      # the month the Calendar widget shows (None = this one)
+    quote_mode = "quote"                       # the Quote widget shows a "quote" or a "fact"
+
+    def drag_out(self, paths):
+        """Take real files out of the menu (the Downloads widget) with the mouse, like dragging from Explorer. Falls back to
+        putting them on the clipboard when the drag cannot be started."""
+        paths = [str(p) for p in paths if os.path.isfile(str(p))]
+        if not paths:
+            return False
+        from toolbox_app import virtualdrag, fileclip
+        folder = os.path.dirname(paths[0])
+        try:
+            if virtualdrag.available() and all(os.path.dirname(p) == folder for p in paths):
+                items, tops = [], []
+                for p in paths:
+                    st = os.stat(p)
+                    t = time.localtime(st.st_mtime)
+                    name = os.path.basename(p)
+                    items.append({"rel": name, "arc": name, "is_dir": False, "size": st.st_size,
+                                  "mtime": (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)})
+                    tops.append(name)
+                if virtualdrag.start_drag(virtualdrag.Offer(items, tops, lambda: folder)):
+                    return True
+        except Exception:                                    # noqa: BLE001
+            log_error()
+        try:
+            return bool(fileclip.copy_files(paths))
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def choose_downloads_folder(self):
+        path = filedialog.askdirectory(parent=self.root, title="Folder for the Downloads widget",
+                                       initialdir=widgets_extra.downloads_folder())
+        if not path:
+            return False
+        save_config({"downloads_widget_folder": path})
+        return True
+
+    def countdown_dialog(self):
+        """Add or remove countdown dates (game releases, birthdays ...)."""
+        from toolbox_app.countdown_ui import CountdownWindow
+        CountdownWindow(self)
+        return True
 
     def add_widget(self, kind):
         if ml.add_widget(self.custom, kind) is None:
@@ -3488,13 +3554,14 @@ class Launcher:
         self.query = ""
         self.plugins_refresh(redraw=False)                     # a plugin dropped into the folder shows up
         self.root.title("Toolbox")
+        self.secrets.screen_changed()
         if killswitch.configured():
             killswitch.check_async()        # start-up and every return to the home screen
 
         bar = tk.Frame(self.container)
         bar.pack(fill="x", padx=16, pady=(12, 0))
-        tk.Label(bar, text="Toolbox", font=("Segoe UI", 20, "bold")).pack(side="left")
-        tk.Label(bar, text="by Pred", font=("Segoe UI", 15, "bold")).pack(side="left", padx=(7, 0), anchor="s", pady=(0, 2))
+        self.title_bar = TitleBar(bar, self.secrets)            # "Toolbox by Pred", a label per letter
+        self.title_bar.pack(side="left")
         self.version_label = tk.Label(bar, text=f"v{VERSION}", font=("Segoe UI", 10), fg="#666666")
         self.version_label.pack(side="left", padx=(8, 0), anchor="s", pady=(0, 3))
         self.version_label.bind("<Triple-Button-1>", lambda e: self.open_testers())
@@ -3593,6 +3660,14 @@ class Launcher:
                 testers.destroy()              # the testers window has done its job
             self._admin = killswitch.AdminWindow(self)
 
+    def _first_open_tips(self, tool, entry, eid, title):
+        """The tour of a tool that was just opened for the first time (a few small cards, with a Skip button)."""
+        try:
+            if self.tool is tool and tool.winfo_exists():
+                tool_tips.maybe_show(self, tool, entry, eid, title)
+        except tk.TclError:
+            pass
+
     def open_entry(self, entry):
         if entry.get("folder"):
             if self.layout == "list":
@@ -3613,6 +3688,7 @@ class Launcher:
             return
         eid = entry_id(entry)
         self.ach.tool_opened(eid)
+        self.secrets.screen_changed()
         pick = getattr(self, "_pick", None)
         if pick and eid not in (entry_id(pick["entry"]), "MP3 Player"):
             self._abandon_pick()                                 # went somewhere else instead of choosing a song
@@ -3653,6 +3729,7 @@ class Launcher:
         tool.pack(fill="both", expand=True)
         self.tool = tool
         self._opened_tool = tool
+        self.root.after(450, lambda t=tool, e=entry, i=eid, n=title: self._first_open_tips(t, e, i, n))
         self._note_recent(entry)
         if hasattr(tool, "title_label"):
             tool.title_label.configure(text=title)

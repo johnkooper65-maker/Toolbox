@@ -378,6 +378,126 @@ class SettingsWindow:
         self._build_clock(body)
         self._build_look_extras(body)
         self._build_caption(body)
+        self.secret_box = tk.Frame(body)                          # the cards a found secret adds (cursor skins, title colours)
+        self.secret_box.pack(fill="x")
+        self._fill_secret_cards()
+
+    # ---- cards that exist only once their secret was found
+    def secrets_changed(self):
+        """A secret was just found while Settings is open: add its card."""
+        for w in self.secret_box.winfo_children():
+            w.destroy()
+        self._fill_secret_cards()
+
+    def _fill_secret_cards(self):
+        from toolbox_app import cursor_skins, title_colors
+        box = self.secret_box
+        if system.get_setting(cursor_skins.UNLOCK_SETTING, False):
+            self._build_cursor_card(box)
+        if system.get_setting("secret_title_colours", False):
+            self._build_title_card(box)
+        try:
+            self.app.apply_theme(box)
+        except Exception:                                    # noqa: BLE001
+            pass
+
+    def _build_cursor_card(self, parent):
+        from toolbox_app import cursor_skins
+        box = _card(parent, "Cursor skins")
+        tk.Label(box, text="Change the pointer inside Toolbox. It follows the mouse like the normal one.", font=(UI, 9),
+                 fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        names = ["Normal pointer"] + [s[1] for s in cursor_skins.SKINS]
+        ids = [""] + list(cursor_skins.IDS)
+        now = str(system.get_setting(cursor_skins.SETTING, "") or "")
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        self.skin_var = tk.StringVar(value=names[ids.index(now)] if now in ids else names[0])
+        combo = ttk.Combobox(row, textvariable=self.skin_var, values=names, state="readonly", width=24)
+        combo.pack(side="left")
+        self.skin_preview = tk.Label(row, bd=0)
+        self.skin_preview.pack(side="left", padx=14)
+
+        def show(sid):
+            try:
+                from PIL import ImageTk
+                pic = cursor_skins.render(sid, 32) if sid else None
+                if pic is not None:
+                    self._skin_img = ImageTk.PhotoImage(pic.resize((48, 48)))
+                    self.skin_preview.configure(image=self._skin_img, text="")
+                else:
+                    self._skin_img = None
+                    self.skin_preview.configure(image="", text="")
+            except Exception:                                # noqa: BLE001
+                pass
+
+        def chosen(_e=None):
+            sid = ids[names.index(self.skin_var.get())]
+            hub = getattr(self.app, "secrets", None)
+            if hub is not None:
+                hub.set_cursor_skin(sid)
+            show(sid)
+
+        combo.bind("<<ComboboxSelected>>", chosen)
+        show(now)
+
+    def _build_title_card(self, parent):
+        from toolbox_app import title_colors as tc
+        box = _card(parent, "Title colours")
+        tk.Label(box, text="The letters of \u201cToolbox by Pred\u201d. Press a letter to pick its colour.", font=(UI, 9),
+                 fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        letters = "Toolbox" + "byPred"
+        self.title_btns = []
+        colors = tc.load_colors()
+
+        def refresh():
+            cur = tc.load_colors()
+            for i, b in enumerate(self.title_btns):
+                b._fg_override = cur.get(i) or "#888888"
+                b.configure(fg=b._fg_override)
+            tb = getattr(self.app, "title_bar", None)
+            if tb is not None:
+                tb.reload()
+
+        def pick(i):
+            cur = tc.load_colors()
+            res = colorchooser.askcolor(color=cur.get(i) or "#ffffff", parent=self.dlg, title="Letter colour")
+            if res and res[1]:
+                cur[i] = str(res[1]).lower()
+                tc.save_colors(cur)
+                refresh()
+
+        for i, ch in enumerate(letters):
+            b = tk.Label(row, text=ch, width=2, font=(UI, 12, "bold"), relief="solid", bd=1, cursor="hand2")
+            b._fg_override = colors.get(i) or "#888888"
+            b.configure(fg=b._fg_override)
+            b.bind("<Button-1>", lambda e, n=i: pick(n))
+            b.pack(side="left", padx=(0 if i != 7 else 10, 2))
+            self.title_btns.append(b)
+        actions = tk.Frame(box)
+        actions.pack(fill="x", pady=(8, 0))
+
+        def all_one():
+            res = colorchooser.askcolor(parent=self.dlg, title="Colour for every letter")
+            if res and res[1]:
+                tc.save_colors({i: str(res[1]).lower() for i in range(tc.LETTER_COUNT)})
+                refresh()
+
+        def rainbow():
+            tc.save_colors({i: tc.rainbow_color(i, 0.0) for i in range(tc.LETTER_COUNT)})
+            refresh()
+
+        def randomise():
+            tc.save_colors({i: tc.random_color() for i in range(tc.LETTER_COUNT)})
+            refresh()
+
+        def reset():
+            tc.save_colors({})
+            refresh()
+
+        for text, fn in (("One colour\u2026", all_one), ("Rainbow", rainbow), ("Random", randomise), ("Back to normal", reset)):
+            tk.Button(actions, text=text, font=(UI, 9), padx=8, pady=2, command=fn).pack(side="left", padx=(0, 6))
 
     # ---- light/dark by itself, sharing a theme (the snow choice sits in the Theme card, next to Dark mode)
     AUTO_CHOICES = (("off", "Off - I switch it myself"), ("time", "By the time of day"), ("windows", "Follow Windows"))
@@ -2214,6 +2334,21 @@ class SettingsWindow:
         body = self._new_page("tools", "Tools", "Choose which tools stay open (and keep working) when you go back to the "
                                                 "menu. Coming back to such a tool shows it exactly as you left it. "
                                                 "\"Clear settings\" makes one tool forget what it remembered.")
+        from toolbox_app import tool_tips
+        tips = _card(body, "Tips")
+        self.tips_switch = _switch_row(
+            tips, "Show tips the first time I open a tool",
+            "On by default. A few small cards point out what a tool is and how to get around in it. Each one has a Skip button.",
+            tool_tips.enabled(), tool_tips.set_enabled)
+        _line(tips)
+        def tips_again():
+            tool_tips.reset_seen()
+            tool_tips.set_enabled(True)
+            self.tips_switch.on = True
+            self.tips_switch._pos = 1.0
+            self.tips_switch.draw()
+
+        tk.Button(tips, text="Show every tip again", font=(UI, 9), padx=8, pady=2, command=tips_again).pack(anchor="w")
         cfg = self.app.recent_keep_settings()
         recent = _card(body, "Recently used tools")
         self.recent_switch = _switch_row(

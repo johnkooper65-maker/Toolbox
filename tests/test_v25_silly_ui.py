@@ -63,7 +63,7 @@ def fm_init(self, folder, get=se.http_get, ffmpeg=None, videos=None, sounds=None
 se.FireMedia.__init__ = fm_init
 
 tool = S(root, lambda: None); tool.pack(fill="both", expand=True); pump(.3)
-check("grid has every thing (the 18+ one stays hidden)", set(tool.tiles) == {k for k, _n, _d in sl.TILES if k not in sl.ADULT_TILES and k not in sl.SECRET_TILES} and len(tool.tiles) == len(sl.TILES) - 2)
+check("grid has every thing (the 18+ one stays hidden)", set(tool.tiles) == {k for k, _n, _d in sl.TILES if k not in sl.ADULT_TILES and k not in sl.SECRET_TILES and k not in sl.FLAG_TILES} and len(tool.tiles) == len(sl.TILES) - 3)
 check("grid shown, no back button", not tool.back_btn.winfo_ismapped())
 def go(key): tool.open_app(key); pump(.15)
 def back(): tool.show_grid(); pump(.1)

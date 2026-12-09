@@ -1329,6 +1329,11 @@ class ToolGrid(tk.Frame):
         self._wmeta = {}                       # tile index -> (entry, x, y, w, h) of a widget
         self._wregions = {}                    # tile index -> [(x1, y1, x2, y2, action)] clickable parts of a widget
         self._wlast = {}                       # tile index -> what the widget showed last (to skip needless repaints)
+        self._plus_glide = None                # the + button gliding to its new corner: {'box': ...}
+        self._plus_secret = {"clicks": 0, "last": 0.0, "shaking": False, "until": 0.0}
+        self._plus_jit = (0.0, 0.0)            # how far the shaking + button is off its place
+        self._pd = None                        # the + button being carried (Shift + drag) once it broke free
+        self._fdrag = None                     # a press on a download in the Downloads widget (click opens it, a drag takes it out)
         self._wjob = None
         self._adrag = None                     # an Android-view drag in progress
         self._plus_cur = None
@@ -1918,15 +1923,51 @@ class ToolGrid(tk.Frame):
     def _plus_wanted(self):
         return bool(getattr(self.host, "plus_visible", lambda: False)())
 
-    def _plus_box(self):
-        """Where the button goes (view coordinates): a corner the search bar is not in."""
+    def _plus_anchor_box(self, a):
+        """The button's box (view coordinates) at one of the eight anchors (the same places the search bar can go)."""
         width, height, H, _W, _WE = self._sb_dims()
         m = SEARCH_MARGIN
-        sbox = self._sb_target() if self._sb_visible() else None
+        top, bottom = 12, height - H - 16
+        x_l, x_r, x_c = m, width - m - H, (width - H) / 2
+        y_c = (height - H) / 2
+        pos = {"tl": (x_l, top), "t": (x_c, top), "tr": (x_r, top), "l": (x_l, y_c), "r": (x_r, y_c),
+               "bl": (x_l, bottom), "b": (x_c, bottom), "br": (x_r, bottom)}[a]
+        return (pos[0], pos[1], pos[0] + H, pos[1] + H)
+
+    def _plus_clash(self, box, sbox):
+        """Do the button and the search bar's box get in each other's way?"""
+        if sbox is None:
+            return False
+        return not (box[2] + 8 < sbox[0] or box[0] - 8 > sbox[2] or box[3] + 8 < sbox[1] or box[1] - 8 > sbox[3])
+
+    def _sb_wide_box(self):
+        """The most room the search bar can take where it is now (a side icon opens wider): used to keep the + out of it."""
+        if not self._sb_visible():
+            return None
+        a = self._sb_anchor()
+        x0, y0, x1, y1 = self._sb_target(a, True if a in SEARCH_SIDES else None)
+        return (x0, y0, x1, y1)
+
+    def _plus_anchor(self):
+        a = getattr(self.host, "plus_anchor", None)
+        return a if a in SEARCH_ANCHORS and getattr(self.host, "plus_free", lambda: False)() else None
+
+    def _plus_box(self):
+        """Where the button goes (view coordinates): its own anchor once it broke free, else a corner the search bar is not in."""
+        if self._plus_glide is not None:
+            return self._plus_glide["box"]
+        width, height, H, _W, _WE = self._sb_dims()
+        m = SEARCH_MARGIN
+        sbox = self._sb_wide_box()
+        a = self._plus_anchor()
+        if a is not None:
+            box = self._plus_anchor_box(a)
+            if not self._plus_clash(box, sbox):
+                return box
         cands = [(width - m - H, height - H - 16), (m, height - H - 16), (width - m - H, 12), (m, 12)]
         for x, y in cands:
             box = (x, y, x + H, y + H)
-            if sbox is None or box[2] + 8 < sbox[0] or box[0] - 8 > sbox[2] or box[3] + 8 < sbox[1] or box[1] - 8 > sbox[3]:
+            if not self._plus_clash(box, sbox):
                 return box
         x, y = cands[0]
         return (x, y, x + H, y + H)
@@ -1937,6 +1978,8 @@ class ToolGrid(tk.Frame):
             return 0, 0
         box = self._plus_box()
         room = (box[3] - box[1]) + 26
+        if self._plus_anchor() in ("l", "r"):
+            return 0, 0                                      # at a side the button just floats over the edge
         return (room, 0) if box[1] < self.canvas.winfo_height() / 2 else (0, room)
 
     def _place_plus(self, pal=None):
@@ -1950,6 +1993,8 @@ class ToolGrid(tk.Frame):
         top = c.canvasy(0)
         y0, y1 = y0 + top, y1 + top
         self._plus_cur = (x0, y0, x1, y1)
+        x0, x1 = x0 + self._plus_jit[0], x1 + self._plus_jit[0]
+        y0, y1 = y0 + self._plus_jit[1], y1 + self._plus_jit[1]
         c.itemconfigure("plus", state="normal")
         c.coords(self._p_shadow, x0 + 1, y0 + 4, x1 + 1, y1 + 4)
         c.coords(self._p_border, x0 - 1, y0 - 1, x1 + 1, y1 + 1)
@@ -1978,11 +2023,175 @@ class ToolGrid(tk.Frame):
         cx, cy = self.canvas.canvasx(x), self.canvas.canvasy(y)
         return box[0] - margin <= cx <= box[2] + margin and box[1] - margin <= cy <= box[3] + margin
 
+    PLUS_POKES = 5                 # pokes in a row that make the button shake
+    PLUS_GAP_S = 2.5               # a longer pause between two pokes starts counting again
+    PLUS_SHAKE_S = 20.0            # it shakes this long, waiting for one more poke
+
     def _plus_click(self, event):
-        if self.secret.busy():
+        if self.secret.busy() or self._pd is not None:
             return
         self.tip.cancel()
-        self.host.open_add_panel()
+        if getattr(self.host, "plus_free", lambda: False)():
+            self.host.open_add_panel()
+            return
+        sec = self._plus_secret
+        now = time.time()
+        if sec["shaking"] and now <= sec["until"]:                 # the one more poke: it breaks free
+            self._plus_stop_shaking()
+            self._plus_break_free()
+            return
+        if sec["shaking"]:
+            self._plus_stop_shaking()
+        sec["clicks"] = sec["clicks"] + 1 if now - sec["last"] <= self.PLUS_GAP_S else 1
+        sec["last"] = now
+        if sec["clicks"] == 1:
+            self.host.open_add_panel()                              # the first poke is a normal press
+        elif sec["clicks"] >= self.PLUS_POKES:
+            sec["clicks"] = 0
+            try:
+                self.host.close_panels()
+            except Exception:                                       # noqa: BLE001
+                pass
+            self._plus_start_shaking()
+
+    def _plus_start_shaking(self):
+        sec = self._plus_secret
+        sec["shaking"], sec["until"] = True, time.time() + self.PLUS_SHAKE_S
+        self._plus_shake_tick()
+
+    def _plus_shake_tick(self):
+        sec = self._plus_secret
+        if not sec["shaking"]:
+            return
+        if time.time() > sec["until"]:
+            self._plus_stop_shaking()
+            return
+        t = time.time() * 38
+        self._plus_jit = (math.sin(t) * 3.0, math.cos(t * 1.3) * 2.0)
+        try:
+            self._place_plus()
+            self._plus_job = self.after(30, self._plus_shake_tick)
+        except tk.TclError:
+            sec["shaking"] = False
+
+    def _plus_stop_shaking(self):
+        self._plus_secret["shaking"] = False
+        self._plus_jit = (0.0, 0.0)
+        try:
+            self._place_plus()
+        except tk.TclError:
+            pass
+
+    def _plus_other_corner(self):
+        """The corner the button breaks free to: across from where it is (same edge first), never one the search bar is in."""
+        cur = self._plus_box()
+        width, height = self._sb_dims()[:2]
+        right, bottom = cur[0] > width / 2, cur[1] > height / 2
+        sbox = self._sb_wide_box()
+        order = [("b" if bottom else "t") + ("l" if right else "r"), ("t" if bottom else "b") + ("l" if right else "r"),
+                 ("t" if bottom else "b") + ("r" if right else "l"), ("b" if bottom else "t") + ("r" if right else "l")]
+        for a in order:
+            if not self._plus_clash(self._plus_anchor_box(a), sbox):
+                return a
+        return order[0]
+
+    def _plus_break_free(self):
+        """The sixth poke: the button jumps to the other corner, and from now on it can be carried."""
+        target = self._plus_other_corner()
+        start = self._plus_box()
+        end = self._plus_anchor_box(target)
+        t0 = time.perf_counter()
+
+        def step():
+            k = min(1.0, (time.perf_counter() - t0) / 0.5)
+            e = 1 - (1 - k) ** 3
+            lift = math.sin(k * math.pi) * 40                    # a little hop on the way
+            self._plus_glide = {"box": tuple(start[i] + (end[i] - start[i]) * e - (lift if i in (1, 3) else 0.0) for i in range(4))}
+            try:
+                self._place_plus()
+            except tk.TclError:
+                self._plus_glide = None
+                return
+            if k < 1.0:
+                self.after(16, step)
+            else:
+                self._plus_glide = None
+                setter = getattr(self.host, "set_plus_anchor", None)
+                if setter is not None:
+                    setter(target)
+                self.redraw(animate=True)
+                self.host.secrets.unlock("secret_plus_free", "plus")
+        step()
+
+    # ---- the freed + button: Shift + drag it to any anchor, never onto the search bar
+    def _plus_allowed(self, a):
+        return not self._plus_clash(self._plus_anchor_box(a), self._sb_wide_box())
+
+    def _plus_nearest(self, x, y):
+        best, best_d = None, None
+        for a in SEARCH_ANCHORS:
+            if not self._plus_allowed(a):
+                continue
+            b = self._plus_anchor_box(a)
+            d = (x - (b[0] + b[2]) / 2) ** 2 + (y - (b[1] + b[3]) / 2) ** 2
+            if best_d is None or d < best_d:
+                best, best_d = a, d
+        return best
+
+    def _plus_drag_start(self, x, y):
+        if not getattr(self.host, "plus_free", lambda: False)() or self._plus_cur is None:
+            return False
+        self._pd = {"x0": x, "y0": y, "moved": False, "near": self._plus_anchor() or None, "orig": self._plus_anchor()}
+        return True
+
+    def _plus_drag_move(self, x, y):
+        d = self._pd
+        if d is None:
+            return False
+        if not d["moved"]:
+            if abs(x - d["x0"]) < self.DRAG_PIXELS and abs(y - d["y0"]) < self.DRAG_PIXELS:
+                return True
+            d["moved"] = True
+            self.canvas.configure(cursor="fleur")
+        d["near"] = self._plus_nearest(x, y)
+        _w, _h, H, _W, _WE = self._sb_dims()
+        w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
+        cx, cy = min(max(x, H / 2), w - H / 2), min(max(y, H / 2), h - H / 2)
+        self._plus_glide = {"box": (cx - H / 2, cy - H / 2, cx + H / 2, cy + H / 2)}
+        self._plus_marks(d["near"])
+        self._place_plus()
+        return True
+
+    def _plus_marks(self, near):
+        c = self.canvas
+        pal = self.host.pal
+        top = c.canvasy(0)
+        c.delete("pmark")
+        for a in SEARCH_ANCHORS:
+            if not self._plus_allowed(a):
+                continue
+            b = self._plus_anchor_box(a)
+            on = a == near
+            c.create_oval(b[0], b[1] + top, b[2], b[3] + top, outline=pal["accent"] if on else pal["muted"], width=2,
+                          dash=() if on else (4, 3), fill="", tags=("pmark",))
+
+    def _plus_drag_end(self, x, y, cancel=False):
+        d = self._pd
+        if d is None:
+            return False
+        self._pd = None
+        self.canvas.delete("pmark")
+        try:
+            self.canvas.configure(cursor="")
+        except tk.TclError:
+            pass
+        self._plus_glide = None
+        if d["moved"] and not cancel and d["near"]:
+            setter = getattr(self.host, "set_plus_anchor", None)
+            if setter is not None:
+                setter(d["near"])
+        self.redraw(animate=True)
+        return True
 
     # ---- widgets drawn on the canvas ----
     def _draw_widget(self, i, entry, x, y, w, h, tg, has_bg):
@@ -2007,7 +2216,8 @@ class ToolGrid(tk.Frame):
         data = self.host.widget_content(entry)
         ipath = data.get("image_path") or ""
         sig = repr((data["title"], data["big"], data["rows"], data["empty"], data["buttons"],
-                    [(self.host.entry_key(e), a) for e, a in data["tools"]], pal["bg"], w, h, ipath))
+                    [(self.host.entry_key(e), a) for e, a in data["tools"]], pal["bg"], w, h, ipath,
+                    data.get("files"), data.get("calendar")))
         if sig == self._wlast.get(i):
             return
         self._wlast[i] = sig
@@ -2040,6 +2250,9 @@ class ToolGrid(tk.Frame):
             text, _cut = fit_text(data["big"], _font(f_big), inner_text, 1)
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_big, tags=tg)
             cy += lh_b + S(2)
+        cal = data.get("calendar")
+        if cal:
+            cy = self._widget_calendar(cal, tg, x, w, cy, limit, pad, regions)
         shown = 0
         for row in data["rows"]:
             if cy + lh_r > limit + S(4):
@@ -2048,7 +2261,19 @@ class ToolGrid(tk.Frame):
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_row, tags=tg)
             cy += lh_r + S(3)
             shown += 1
-        if not shown and not data["big"] and not data["tools"] and data["empty"]:
+        files = data.get("files")
+        if files:
+            for path, label, sub in files:
+                if cy + lh_r > limit + S(4):
+                    break
+                sub_w = _font(f_title).measure(sub)
+                text, _cut = fit_text(label, _font(f_row), max(40, inner_text - sub_w - S(8)), 1)
+                c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["fg"], font=f_row, tags=tg)
+                c.create_text(x + w - pad, cy + S(2), text=sub, anchor="ne", fill=pal["muted"], font=f_title, tags=tg)
+                regions.append((x, cy - S(2), x + w, cy + lh_r + S(2), "file:" + path))
+                cy += lh_r + S(5)
+                shown += 1
+        if not shown and not data["big"] and not data["tools"] and not cal and data["empty"]:
             text, _cut = fit_text(data["empty"], _font(f_row), inner, max(1, int((limit - cy) // lh_r)))
             c.create_text(x + pad, cy, text=text, anchor="nw", fill=pal["muted"], font=f_row, tags=tg)
         photos = [art_photo] if art_photo is not None else []
@@ -2085,6 +2310,35 @@ class ToolGrid(tk.Frame):
         self._wphotos = getattr(self, "_wphotos", {})
         self._wphotos[i] = photos
 
+    def _widget_calendar(self, cal, tg, x, w, cy, limit, pad, regions):
+        """A month: the weekday letters and the days, a dot under a day that has something. Returns the next free y."""
+        c, pal, S = self.canvas, self.host.pal, self._S
+        f_h, f_d = fnt(8, "bold"), fnt(9)
+        lh = line_height(_font(f_d))
+        weeks = cal["weeks"]
+        room = max(S(40), limit - cy)
+        step = max(lh + S(3), min(S(24), (room - lh - S(2)) // max(1, len(weeks))))
+        colw = max(S(16), min(S(34), (w - 2 * pad) // 7))
+        c.create_text(x + w - pad, cy - S(14), text=cal["title"], anchor="ne", fill=pal["fg"], font=fnt(9, "bold"), tags=tg)
+        for k, name in enumerate(cal["weekdays"]):
+            c.create_text(x + pad + k * colw + colw / 2, cy, text=name, anchor="n", fill=pal["muted"], font=f_h, tags=tg)
+        cy += lh + S(2)
+        for week in weeks:
+            if cy + lh > limit + S(2):
+                break
+            for k, (day, marked, today) in enumerate(week):
+                if not day:
+                    continue
+                cx = x + pad + k * colw + colw / 2
+                if today:
+                    c.create_oval(cx - lh * .7, cy - 1, cx + lh * .7, cy + lh + 1, fill=pal["accent"], outline="", tags=tg)
+                c.create_text(cx, cy, text=str(day), anchor="n", fill="#ffffff" if today else pal["fg"], font=f_d, tags=tg)
+                if marked:
+                    c.create_oval(cx - 2, cy + lh + 1, cx + 2, cy + lh + 5, fill=pal["accent"] if not today else "#ffffff", outline="", tags=tg)
+            cy += step
+        regions.append((x, cy, x, cy, "noop"))
+        return cy
+
     @staticmethod
     def _widget_art(path, size):
         """A cover picture file as a square PhotoImage (None when it cannot be read)."""
@@ -2119,6 +2373,11 @@ class ToolGrid(tk.Frame):
         cx, cy = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
         for x1, y1, x2, y2, action in self._wregions.get(i, []):
             if x1 <= cx <= x2 and y1 <= cy <= y2:
+                if action == "noop":
+                    return
+                if action.startswith("file:"):                   # pressed on a download: a click opens it, a drag takes it along
+                    self._fdrag = {"entry": meta[0], "action": action, "x": event.x, "y": event.y, "i": i}
+                    return
                 self.host.widget_act(meta[0], action)
                 self._wlast.pop(i, None)
                 try:
@@ -2570,9 +2829,18 @@ class ToolGrid(tk.Frame):
             return cx - mw / 2, y0, cx + mw / 2, y1
         return (x0, y0, x0 + mw, y1) if a.endswith("l") else (x1 - mw, y0, x1, y1)
 
+    def _sb_blocked(self, a):
+        """True when the search bar at anchor `a` would land on the + button (once that is freed and parked somewhere)."""
+        if self._plus_anchor() is None or not self._plus_wanted():
+            return False
+        pbox = self._plus_anchor_box(self._plus_anchor())
+        x0, y0, x1, y1 = self._sb_target(a, True if a in SEARCH_SIDES else None)
+        return self._plus_clash(pbox, (x0, y0, x1, y1))
+
     def _sb_nearest(self, x, y):
         best, best_d = None, None
-        for a in SEARCH_ANCHORS:
+        free = [a for a in SEARCH_ANCHORS if not self._sb_blocked(a)] or list(SEARCH_ANCHORS)
+        for a in free:
             bx = self._sb_marker_box(a)
             d = (x - (bx[0] + bx[2]) / 2) ** 2 + (y - (bx[1] + bx[3]) / 2) ** 2
             if best_d is None or d < best_d:
@@ -2637,6 +2905,8 @@ class ToolGrid(tk.Frame):
         return "break"
 
     def sb_drag_cancel(self):
+        if self._pd is not None:
+            return self._plus_drag_end(0, 0, cancel=True)
         d = self._sb["drag"]
         if d is None:
             return False
@@ -2681,6 +2951,10 @@ class ToolGrid(tk.Frame):
         for a in SEARCH_ANCHORS:
             x0, y0, x1, y1 = self._sb_marker_box(a)
             item = c.find_withtag(f"sbm_{a}")[0]
+            if self._sb_blocked(a):                              # the + button is there: not a place for the bar
+                c.itemconfigure(item, state="hidden")
+                continue
+            c.itemconfigure(item, state="normal")
             self._sb_pill(item, x0, y0 + top, x1, y1 + top, (y1 - y0) / 2)
             if a == near:
                 c.itemconfigure(item, outline=mix(pal["bg"], pal["accent"], k), fill=pal["accent"] if k > 0.3 else "",
@@ -2740,7 +3014,8 @@ class ToolGrid(tk.Frame):
                           activeforeground="#ffffff", bd=0)
             for a, label in (("tl", "Top left"), ("t", "Top"), ("tr", "Top right"), ("l", "Left side (icon)"),
                              ("r", "Right side (icon)"), ("bl", "Bottom left"), ("b", "Bottom"), ("br", "Bottom right")):
-                sub.add_command(label=label, command=lambda a=a: self.move_search_to(a))
+                if not self._sb_blocked(a):
+                    sub.add_command(label=label, command=lambda a=a: self.move_search_to(a))
             m.add_cascade(label="Move to", menu=sub)
         try:
             m.tk_popup(event.x_root, event.y_root)
@@ -2750,7 +3025,7 @@ class ToolGrid(tk.Frame):
 
     def move_search_to(self, anchor):
         """Send the bar to an anchor with a glide (also what Shift+drag ends in)."""
-        if anchor not in SEARCH_ANCHORS or self.listing:
+        if anchor not in SEARCH_ANCHORS or self.listing or self._sb_blocked(anchor):
             return
         sb = self._sb
         sb["open"] = False
@@ -3189,6 +3464,8 @@ class ToolGrid(tk.Frame):
     def _drag_start(self, event):
         if self.secret.busy():
             return "break"
+        if self._plus_hit(event.x, event.y) and self._plus_drag_start(event.x, event.y):
+            return "break"                                     # Shift+drag on the freed + button: carry it
         if self._sb_hit(event.x, event.y):
             return self._sb_drag_start(event.x, event.y)       # Shift+drag on the search bar: move the bar
         self._drag_cancel_state()
@@ -3214,7 +3491,31 @@ class ToolGrid(tk.Frame):
                       "goal": {}, "last": time.perf_counter(), "wig": 0, "wig_due": 0.0, "frames": None}
         return "break"
 
+    def _file_drag_motion(self, event):
+        d = getattr(self, "_fdrag", None)
+        if d is None:
+            return False
+        if abs(event.x - d["x"]) + abs(event.y - d["y"]) >= 8:
+            self._fdrag = None
+            fn = getattr(self.host, "drag_out", None)
+            if fn is not None:
+                fn([d["action"][5:]])
+        return True
+
+    def _file_drag_release(self, event):
+        d = getattr(self, "_fdrag", None)
+        if d is None:
+            return False
+        self._fdrag = None
+        self.host.widget_act(d["entry"], d["action"])
+        return True
+
     def _drag_motion(self, event):
+        if self._file_drag_motion(event):
+            return "break"
+        if self._pd is not None:
+            self._plus_drag_move(event.x, event.y)
+            return "break"
         if self._sb["drag"] is not None:
             return self._sb_drag_move(event.x, event.y)
         if self._band.start is not None:
@@ -3420,6 +3721,11 @@ class ToolGrid(tk.Frame):
         self.canvas.configure(cursor="")
 
     def _drag_release(self, event):
+        if self._file_drag_release(event):
+            return "break"
+        if self._pd is not None:
+            self._plus_drag_end(event.x, event.y)
+            return "break"
         if self._sb["drag"] is not None:
             return self._sb_drag_end(event.x, event.y)
         if self._band_finish(event):

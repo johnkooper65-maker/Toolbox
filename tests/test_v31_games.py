@@ -113,9 +113,11 @@ def pump(t=.2, cond=None):
 T = tempfile.mkdtemp(); S = sl.SillyTool
 S.data_dir = os.path.join(T, "silly"); S.fullscreen = False; S.temp_root = os.path.join(T, "tmp")
 tool = S(root, lambda: None); tool.pack(fill="both", expand=True); pump(.3)
-check("tiles are on the grid", {"typing", "pong", "mines"} <= set(tool.tiles) and all(any(t[0] == k and t[1] and t[2] for t in sl.TILES) for k in ("typing", "pong", "mines")))
+check("tiles are on the grid (and pong / minesweeper moved to the arcade)", "typing" in set(tool.tiles) and "pong" not in tool.tiles and "mines" not in tool.tiles and any(t[0] == "typing" and t[1] and t[2] for t in sl.TILES))
+from toolbox_app.tools import arcade as _arc
+AT = _arc.ArcadeTool(root, lambda: None); AT.pack(fill="both", expand=True); pump(.3)
 # ---- minesweeper
-tool.open_app("mines"); m = tool.app; pump(.4)
+AT.open_game("mines"); m = AT.app; pump(.4)
 check("minesweeper opens on Beginner 9x9 / 10", m.board.w == 9 and m.board.h == 9 and m.board.mines == 10 and m.preset.get() == "Beginner")
 def at(x, y): return type("E", (), {"x": m.org[0] + x * m.cell + m.cell // 2, "y": m.org[1] + y * m.cell + m.cell // 2})()
 m.click(at(4, 4), "open")
@@ -140,13 +142,13 @@ for y in range(9):
         if not m.board.mine[m.board.idx(x, y)] and m.board.state[m.board.idx(x, y)] == ge.HIDDEN:
             m.click(at(x, y), "open")
 check("clearing the field wins, saves a best time and flags the mines", m.board.won and "cleared" in m.status.cget("text") and isinstance(m.best.get("Beginner"), int) and "Best" in m.best_label.cget("text"), m.status.cget("text"))
-check("settings are kept for next time", tool.cfg["mines"]["preset"] == "Beginner" and "Beginner" in tool.cfg["mines"]["best"])
-tool.show_grid(); tool.open_app("mines"); pump(.4); check("best time survives reopening", "Best" in tool.app.best_label.cget("text"))
-m = tool.app
+check("settings are kept for next time", AT.cfg["mines"]["preset"] == "Beginner" and "Beginner" in AT.cfg["mines"]["best"])
+AT.show_menu(); AT.open_game("mines"); pump(.4); check("best time survives reopening", "Best" in AT.app.best_label.cget("text"))
+m = AT.app
 m.canvas.event_generate("<Button-3>", x=m.org[0] + 5, y=m.org[1] + 5); pump(.1); check("a real right-click event flags", m.board.flags == 1)
-tool.show_grid()
+AT.show_menu()
 # ---- pong
-tool.open_app("pong"); p = tool.app; pump(.4)
+AT.open_game("pong"); p = AT.app; pump(.4)
 check("pong starts paused with instructions", not p.running_game and p.game.score == [0, 0] and len(p.canvas.find_all()) > 6)
 p.canvas.focus_force(); root.update(); p.toggle(); check("Space / Start runs the game", p.running_game and p.go_btn.cget("text") == "Pause")
 y0 = p.game.left; p.canvas.event_generate("<KeyPress>", keysym="w"); pump(.3); p.canvas.event_generate("<KeyRelease>", keysym="w"); pump(.2)
@@ -163,7 +165,7 @@ p.canvas.event_generate("<KeyRelease>", keysym="w"); p.canvas.event_generate("<K
 check("two players: W moves the left paddle, Down the right", p.game.left < l0 and p.game.right > r0, (l0, p.game.left, r0, p.game.right))
 p.game.winner = 0; p.running_game = False; p.draw(); check("the winner is announced", True)
 p.toggle(); check("after a win, Space starts a fresh match", p.game.winner is None and p.game.score == [0, 0] and p.running_game)
-tool.show_grid(); pump(.2); check("leaving pong stops its loop", p.loop_job is None or not p.ok())
+AT.show_menu(); pump(.2); check("leaving pong stops its loop", p.loop_job is None or not p.ok())
 # ---- typing test
 tool.open_app("typing"); ty = tool.app; pump(.3)
 check("typing test shows words and a 60 s clock", len(ty.test.words) == 400 and ty.clock.cget("text") == "60" and ty.starts[1] == len(ty.test.words[0]) + 1)

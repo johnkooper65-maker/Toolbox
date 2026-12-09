@@ -221,13 +221,17 @@ def smtc_state(runner=None, now=None):
     return None
 
 
+_last = {"title": "", "artist": ""}               # the song Spotify showed last (kept while it is paused, so the widget can still name it)
+
+
 def state(windows_fn=None, smtc_fn=None):
-    """{"running", "playing", "title", "artist", "hwnd"}: running = the Spotify program has a window; playing = it shows a song.
-    The song is read from Spotify's window title; when that says nothing (a Spotify that keeps its title), Windows' own
-    "now playing" is asked as well."""
+    """{"running", "playing", "title", "artist", "hwnd", "last_title", "last_artist"}: running = the Spotify program has a
+    window; playing = it shows a song. The song is read from Spotify's window title; when that says nothing (a Spotify that
+    keeps its title), Windows' own "now playing" is asked as well. last_* is the song it played most recently, also while paused."""
     wins = (windows_fn or spotify_windows)()
     if not wins:
-        return {"running": False, "playing": False, "title": "", "artist": "", "hwnd": 0}
+        _last.update(title="", artist="")
+        return {"running": False, "playing": False, "title": "", "artist": "", "hwnd": 0, "last_title": "", "last_artist": ""}
     best = None
     for hwnd, title in wins:
         t = " ".join(str(title or "").split())
@@ -235,17 +239,23 @@ def state(windows_fn=None, smtc_fn=None):
             continue
         best = (hwnd, t)
         break
-    if best is None and not _title_seen["song"]:
-        sm = (smtc_fn or smtc_state)()
-        if sm and sm.get("playing") and (sm.get("title") or sm.get("artist")):
-            return {"running": True, "playing": True, "title": sm.get("title", ""), "artist": sm.get("artist", ""), "hwnd": wins[0][0]}
-        return {"running": True, "playing": False, "title": "", "artist": "", "hwnd": wins[0][0]}
+
+    def out(playing, title, artist, hwnd):
+        if title or artist:
+            _last.update(title=title, artist=artist)
+        return {"running": True, "playing": playing, "title": title if playing else "", "artist": artist if playing else "",
+                "hwnd": hwnd, "last_title": _last["title"], "last_artist": _last["artist"]}
+
     if best is None:
-        return {"running": True, "playing": False, "title": "", "artist": "", "hwnd": wins[0][0]}
+        if not _title_seen["song"] or not _last["title"]:
+            sm = (smtc_fn or smtc_state)()                  # Windows' own answer: also tells what was playing before the pause
+            if sm and (sm.get("title") or sm.get("artist")):
+                return out(bool(sm.get("playing")) and not _title_seen["song"], sm.get("title", ""), sm.get("artist", ""), wins[0][0])
+        return out(False, "", "", wins[0][0])
     if " - " in best[1]:
         _title_seen["song"] = True
     artist, song = parse_title(best[1])
-    return {"running": True, "playing": True, "title": song, "artist": artist, "hwnd": best[0]}
+    return out(True, song, artist, best[0])
 
 
 # ---------------------------------------------------------------- the buttons
