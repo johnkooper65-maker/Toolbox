@@ -146,7 +146,7 @@ TOOLS = [
     {"name": "Mini arcade", "short": "Mini arcade", "cls": lazy("toolbox_app.tools.arcade", "ArcadeTool"), "secret": "secret_arcade",
      "keywords": "games game arcade 2048 snake minesweeper pong pinball pacman space invaders konami",
      "desc": "A little arcade with a game-select screen: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man and Space Invaders",
-     "icon": "gamepad", "colors": ("#ff6b6b", "#3b1d6e")},
+     "icon": "arcade", "colors": ("#ff6b6b", "#3b1d6e")},
     {"name": "Mod manager", "short": "Mod manager", "cls": lazy("toolbox_app.tools.modmanager", "ModManagerTool"),
      "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
              "handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your "

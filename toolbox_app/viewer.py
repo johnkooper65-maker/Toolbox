@@ -27,7 +27,7 @@ from pathlib import Path
 from toolbox_app import codeview, timejump
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".bmp", ".webp", ".tif", ".tiff", ".ico", ".heic", ".heif",
-              ".avif", ".tga", ".dib", ".ppm", ".pgm", ".pbm", ".apng"}
+              ".avif", ".tga", ".dib", ".ppm", ".pgm", ".pbm", ".apng", ".cur"}
 GIF_EXTS = {".gif"}
 VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg", ".flv", ".ts", ".m2ts",
               ".mts", ".3gp", ".ogv", ".vob"}
@@ -767,6 +767,9 @@ def make_thumb(path):
         im = ImageOps.exif_transpose(im)
         im.seek(0) if getattr(im, "n_frames", 1) > 1 else None
         im = im.convert("RGBA")
+        if max(im.size) <= 64:                                        # cursors and icons are tiny: blow them up (crisp) so they can be seen
+            k = max(1, min(THUMB_W // im.width, THUMB_H // im.height, 4))
+            im = im.resize((im.width * k, im.height * k), Image.NEAREST)
         im.thumbnail((THUMB_W, THUMB_H), Image.BILINEAR)
         return im.copy()
 

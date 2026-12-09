@@ -411,6 +411,8 @@ def group_keys(gid, command=None, icon=None):
     """[(key path, {value name: value})] that register Toolbox as an app that can open this kind of file."""
     label, progid, exts = filetypes.GROUPS[gid][:3]
     command = command or group_command(gid)
+    if gid == "cursor":                                          # Explorer draws the cursor itself (like it does for a plain .cur)
+        icon = "%1"
     icon = icon or filetypes.ensure_icon(gid) or (str(sys.executable) + ",0")
     prog = CLASSES + progid
     keys = [
@@ -462,6 +464,9 @@ def register_group(gid, winreg_mod=None, notify=None):
                     w.SetValueEx(k, name, 0, w.REG_NONE, b"")
                 else:
                     w.SetValueEx(k, name, 0, w.REG_SZ, value)
+    if gid == "image":                                           # the cursors go along with the pictures
+        for extra in filetypes.EXTRA_REGISTERED:
+            register_group(extra, w, lambda: None)
     (notify or _notify)()
     return group_state(gid, w)
 
@@ -491,6 +496,9 @@ def unregister_group(gid, winreg_mod=None, notify=None):
                 w.DeleteValue(k, ext)
         except OSError:
             pass
+    if gid == "image":
+        for extra in filetypes.EXTRA_REGISTERED:
+            unregister_group(extra, w, lambda: None)
     others = any(_read(w, CLASSES + filetypes.GROUPS[g][1], MARK) == "1" for g in filetypes.GROUPS
                  if g != gid and g != "lock")
     if not others:                                               # the last kind of file: Toolbox leaves the app list

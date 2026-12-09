@@ -212,6 +212,7 @@ class SettingsWindow:
         self.app = launcher
         root = launcher.root
         dlg = self.dlg = tk.Toplevel(root)
+        dlg.withdraw()                                  # built out of sight, shown when it is ready (no half-drawn window)
         dlg.title("Settings")
         dlg.transient(root)
         dlg.resizable(True, True)
@@ -276,6 +277,8 @@ class SettingsWindow:
         x = min(max(x, 0), max(0, sw - w - 10))
         y = min(max(y, 0), max(0, sh - h - 80))
         dlg.geometry(f"{w}x{h}+{x}+{y}")
+        dlg.deiconify()
+        dlg.lift()
 
     # ---- pages
     @property
@@ -2161,6 +2164,11 @@ class SettingsWindow:
         except ValueError:
             pass
         self._drop_launch_listener()
+        try:
+            self.dlg.withdraw()                      # it is gone at once; tearing down its 1000+ widgets takes a moment on some PCs
+            self.dlg.update_idletasks()
+        except tk.TclError:
+            pass
         self.dlg.destroy()
 
     # ---- sizes

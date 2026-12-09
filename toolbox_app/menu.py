@@ -284,6 +284,23 @@ def _glyph_gamepad(d, S, c):
         d.ellipse([(bx - .05) * S, (by - .05) * S, (bx + .05) * S, (by + .05) * S], fill=c)
 
 
+def _glyph_arcade(d, S, c):
+    # an old arcade machine, seen from the front: marquee on top, the screen, the control panel with a stick and buttons, the coin door
+    d.rounded_rectangle([.20 * S, .06 * S, .80 * S, .21 * S], radius=int(.03 * S), fill=WHITE)             # the marquee
+    d.rectangle([.27 * S, .105 * S, .73 * S, .165 * S], fill=c)
+    d.rectangle([.26 * S, .21 * S, .74 * S, .93 * S], fill=WHITE)                                          # the cabinet
+    d.rectangle([.31 * S, .25 * S, .69 * S, .53 * S], fill=c)                                              # the screen
+    d.polygon([(.34 * S, .28 * S), (.46 * S, .28 * S), (.34 * S, .40 * S)], fill=(255, 255, 255, 120))      # a shine on the glass
+    d.rounded_rectangle([.19 * S, .56 * S, .81 * S, .67 * S], radius=int(.025 * S), fill=WHITE)            # the control panel sticks out
+    d.rectangle([.19 * S, .665 * S, .81 * S, .685 * S], fill=c)
+    d.line([(.36 * S, .615 * S), (.36 * S, .57 * S)], fill=c, width=max(2, int(.03 * S)))                  # the joystick
+    d.ellipse([.31 * S, .53 * S, .41 * S, .60 * S], fill=c)
+    for bx in (.55, .66):
+        d.ellipse([(bx - .04) * S, .585 * S, (bx + .04) * S, .65 * S], fill=c)                              # the buttons
+    d.rectangle([.40 * S, .74 * S, .60 * S, .87 * S], fill=c)                                              # the coin door
+    d.rectangle([.485 * S, .77 * S, .515 * S, .83 * S], fill=WHITE)
+
+
 def _glyph_headphones(d, S, c):
     # headphones: an arched band and two ear cups
     w = max(2, int(.07 * S))
@@ -562,7 +579,7 @@ ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calend
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
+               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "arcade": _glyph_arcade, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
                "cutout": _glyph_cutout, "exif": _glyph_exif, "imgbatch": _glyph_imgbatch, "collage": _glyph_collage}
 
 

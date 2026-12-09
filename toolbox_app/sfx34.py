@@ -83,13 +83,81 @@ def chime():
     return _wav(out)
 
 
-def play(wav):
-    """Play the sound without waiting. Returns True when something was started (Windows only)."""
+_KEEP = []                                                   # the buffers that are still playing (the sound card reads them after play returns)
+_GOOD = [None]                                               # the way of playing that worked last: "mem", "file" or "ps"
+LAST = {"how": "", "error": ""}                              # for the "Fix sound" button of the Mini arcade
+SND_ASYNC, SND_NODEFAULT, SND_MEMORY, SND_FILENAME = 0x1, 0x2, 0x4, 0x20000
+
+
+def sound_dir():
+    """Where the sounds are kept as real files (the fallback; the 'Fix sound' button writes them)."""
+    import os
+    import tempfile
+    try:
+        from toolbox_app import core
+        base = os.path.join(str(core.DATA_DIR), "sounds")
+    except Exception:                                        # noqa: BLE001
+        base = os.path.join(tempfile.gettempdir(), "toolbox_sounds")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def wav_file(wav):
+    """The sound as a file on disk (written once; the name comes from the content)."""
+    import hashlib
+    import os
+    path = os.path.join(sound_dir(), hashlib.md5(wav).hexdigest()[:16] + ".wav")
+    if not os.path.exists(path) or os.path.getsize(path) != len(wav):
+        with open(path, "wb") as f:
+            f.write(wav)
+    return path
+
+
+def _play_mem(wav):
+    # winsound itself refuses SND_MEMORY together with SND_ASYNC (RuntimeError), so go to winmm directly and keep the buffer alive
+    import ctypes
+    buf = ctypes.create_string_buffer(bytes(wav), len(wav))
+    _KEEP.append(buf)
+    del _KEEP[:-12]
+    fn = ctypes.windll.winmm.PlaySoundW
+    fn.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint]
+    fn.restype = ctypes.c_int
+    if not fn(ctypes.addressof(buf), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT):
+        raise OSError("PlaySoundW refused the sound")
+
+
+def _play_file(wav):
+    import winsound
+    winsound.PlaySound(wav_file(wav), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+
+
+def _play_ps(wav):
+    import subprocess
+    path = wav_file(wav).replace("'", "''")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", f"(New-Object Media.SoundPlayer '{path}').PlaySync()"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+
+METHODS = {"mem": _play_mem, "file": _play_file, "ps": _play_ps}
+ORDER = ["mem", "file", "ps"]
+
+
+def play(wav, force=None):
+    """Play the sound without waiting. Returns True when something was started (Windows only). If one way of playing fails the next is
+    tried, and the one that worked is used first from then on."""
     if not sys.platform.startswith("win") or not wav:
         return False
-    try:
-        import winsound
-        winsound.PlaySound(wav, winsound.SND_MEMORY | winsound.SND_ASYNC)
+    tries = [force] if force else ([_GOOD[0]] if _GOOD[0] else []) + [m for m in ORDER if m != _GOOD[0]]
+    for how in tries:
+        try:
+            METHODS[how](wav)
+        except Exception as e:                               # noqa: BLE001 - a missing sound is not worth a crash
+            LAST["error"] = f"{how}: {e}"
+            if _GOOD[0] == how:
+                _GOOD[0] = None
+            continue
+        _GOOD[0] = how
+        LAST["how"] = how
         return True
-    except Exception:                                        # noqa: BLE001 - a missing sound is not worth a crash
-        return False
+    return False

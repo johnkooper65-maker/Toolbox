@@ -387,68 +387,95 @@ class TicTacToeApp(App):
             return
         self.draw()
         if self.animating() and not access.reduce_motion():
-            self.anim_job = self.later(16, self.anim_tick)
+            self.anim_job = self.later(33, self.anim_tick)
 
-    def draw(self):
+    # ---- drawing: the board is built once (items), after that only what changed is touched, so putting a mark down costs next to nothing
+    def _rounded(self, x0, y0, x1, y1, rad, **kw):
+        pts = [x0 + rad, y0, x1 - rad, y0, x1, y0, x1, y0 + rad, x1, y1 - rad, x1, y1, x1 - rad, y1, x0 + rad, y1, x0, y1, x0, y1 - rad,
+               x0, y0 + rad, x0, y0]
+        return self.canvas.create_polygon(pts, smooth=True, splinesteps=4, **kw)
+
+    def build_board(self):
         c = self.canvas
         c.delete("all")
         pad, cell = dpi.px(10), dpi.px(self.CELL)
-        now = time.perf_counter()
-        calm = access.reduce_motion()
-        self._ink = self.tool.palette().get("fg", "#dddddd") if hasattr(self.tool, "palette") else "#dddddd"
         full = pad * 2 + cell * 3
-        gap = dpi.px(5)
-        r = dpi.px(14)
-
-        def rounded(x0, y0, x1, y1, rad, **kw):
-            pts = [x0 + rad, y0, x1 - rad, y0, x1, y0, x1, y0 + rad, x1, y1 - rad, x1, y1, x1 - rad, y1, x0 + rad, y1, x0, y1, x0, y1 - rad,
-                   x0, y0 + rad, x0, y0]
-            return c.create_polygon(pts, smooth=True, **kw)
-
+        gap, r = dpi.px(5), dpi.px(14)
+        cols = ("#0e1530", "#0f1834", "#111b3a", "#121e40", "#131f44", "#111b3c", "#0f1836", "#0e1632", "#0d1430", "#0c122c")
         for i in range(10):                                                      # a soft gradient behind the board
-            c.create_rectangle(0, full * i / 10, full, full * (i + 1) / 10 + 1, fill=("#0e1530", "#0f1834", "#111b3a", "#121e40", "#131f44", "#111b3c", "#0f1836", "#0e1632", "#0d1430", "#0c122c")[i], outline="")
-        winset = set(self.win_line) if self.win_line else set()
+            c.create_rectangle(0, full * i / 10, full, full * (i + 1) / 10 + 1, fill=cols[i], outline="")
+        self.cell_items = []
         for i in range(9):
             x0, y0 = pad + (i % 3) * cell + gap, pad + (i // 3) * cell + gap
             x1, y1 = x0 + cell - 2 * gap, y0 + cell - 2 * gap
-            fill, edge = "#18244f", "#2a3a78"
+            self._rounded(x0 + dpi.px(2), y0 + dpi.px(3), x1 + dpi.px(2), y1 + dpi.px(3), r, fill="#080d20", outline="")      # a shadow
+            body = self._rounded(x0, y0, x1, y1, r, fill="#18244f", outline="#2a3a78", width=2)
+            hl = c.create_rectangle(x0 + dpi.px(8), y0 + dpi.px(4), x1 - dpi.px(8), y0 + dpi.px(8), fill=mix_hex("#18244f", "#ffffff", .08), outline="")
+            self.cell_items.append((body, hl))
+        self.cell_style = [None] * 9
+        self.mark_key = [None] * 9
+        self.built = True
+
+    def draw(self):
+        c = self.canvas
+        if not getattr(self, "built", False):
+            self.build_board()
+        pad, cell = dpi.px(10), dpi.px(self.CELL)
+        now = time.perf_counter()
+        calm = access.reduce_motion()
+        winset = set(self.win_line) if self.win_line else set()
+        for i in range(9):                                                       # the look of each field: normal, hovered, part of the win
             if i in winset:
-                pulse = 0.5 + 0.5 * math.sin((now - self.win_t0) * 7.0)
-                fill, edge = ("#5a4a12" if pulse > .5 else "#463a0e"), "#f5c542"
+                pulse = (now - self.win_t0) * 7.0
+                style = ("#5a4a12" if math.sin(pulse) > 0 else "#463a0e", "#f5c542")
             elif i == self.hover:
-                fill, edge = "#22336f", "#5a7ae0"
-            rounded(x0 + dpi.px(2), y0 + dpi.px(3), x1 + dpi.px(2), y1 + dpi.px(3), r, fill="#080d20", outline="")      # a shadow
-            rounded(x0, y0, x1, y1, r, fill=fill, outline=edge, width=2)
-            rounded(x0 + dpi.px(4), y0 + dpi.px(3), x1 - dpi.px(4), y0 + dpi.px(9), dpi.px(3), fill=mix_hex(fill, "#ffffff", .08), outline="")
+                style = ("#22336f", "#5a7ae0")
+            else:
+                style = ("#18244f", "#2a3a78")
+            if style != self.cell_style[i]:
+                self.cell_style[i] = style
+                body, hl = self.cell_items[i]
+                c.itemconfigure(body, fill=style[0], outline=style[1])
+                c.itemconfigure(hl, fill=mix_hex(style[0], "#ffffff", .08))
         m = cell * 0.26
         w = max(4, dpi.px(9))
-        for i, v in enumerate(self.board):
-            x0, y0 = pad + (i % 3) * cell, pad + (i // 3) * cell
+        for i, v in enumerate(self.board):                                       # a mark is only redrawn while it is drawing itself in
             p = 1.0 if calm else min(1.0, (now - self.mark_t.get(i, 0.0)) / 0.22)
+            key = (v, round(p * 10))
+            if key == self.mark_key[i]:
+                continue
+            self.mark_key[i] = key
+            c.delete(f"m{i}")
+            if not v:
+                continue
+            x0, y0 = pad + (i % 3) * cell, pad + (i // 3) * cell
+            tag = f"m{i}"
             if v == "X":
                 a = (x0 + m, y0 + m, x0 + cell - m, y0 + cell - m)
                 b = (x0 + cell - m, y0 + m, x0 + m, y0 + cell - m)
                 for (ax, ay, bx, by), q in ((a, min(1.0, p * 2)), (b, max(0.0, p * 2 - 1))):
                     if q > 0:
                         ex, ey = ax + (bx - ax) * q, ay + (by - ay) * q
-                        c.create_line(ax, ay, ex, ey, fill="#7a1f3a", width=w + dpi.px(6), capstyle="round")
-                        c.create_line(ax, ay, ex, ey, fill="#ff5a78", width=w, capstyle="round")
-                        c.create_line(ax, ay, ex, ey, fill="#ffb3c0", width=max(1, w // 3), capstyle="round")
-            elif v == "O":
+                        c.create_line(ax, ay, ex, ey, fill="#7a1f3a", width=w + dpi.px(6), capstyle="round", tags=tag)
+                        c.create_line(ax, ay, ex, ey, fill="#ff5a78", width=w, capstyle="round", tags=tag)
+                        c.create_line(ax, ay, ex, ey, fill="#ffb3c0", width=max(1, w // 3), capstyle="round", tags=tag)
+            else:
                 box = (x0 + m, y0 + m, x0 + cell - m, y0 + cell - m)
                 ext = max(1, 359.9 * p)
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#1c4f96", width=w + dpi.px(6))
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#4aa3ff", width=w)
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#b8dcff", width=max(1, w // 3))
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#1c4f96", width=w + dpi.px(6), tags=tag)
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#4aa3ff", width=w, tags=tag)
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#b8dcff", width=max(1, w // 3), tags=tag)
+        c.delete("ghost")
         if self.hover is not None and not self.over and not self.board[self.hover]:        # a ghost of the mark you would place
             i = self.hover
             x0, y0 = pad + (i % 3) * cell, pad + (i // 3) * cell
             mm = cell * 0.3
             if self.turn == "X":
                 for ax, ay, bx, by in ((x0 + mm, y0 + mm, x0 + cell - mm, y0 + cell - mm), (x0 + cell - mm, y0 + mm, x0 + mm, y0 + cell - mm)):
-                    c.create_line(ax, ay, bx, by, fill="#4a2a5a", width=w, capstyle="round")
+                    c.create_line(ax, ay, bx, by, fill="#4a2a5a", width=w, capstyle="round", tags="ghost")
             else:
-                c.create_oval(x0 + mm, y0 + mm, x0 + cell - mm, y0 + cell - mm, outline="#2a4a7a", width=w)
+                c.create_oval(x0 + mm, y0 + mm, x0 + cell - mm, y0 + cell - mm, outline="#2a4a7a", width=w, tags="ghost")
+        c.delete("win")
         if self.win_line:
             a, b = self.win_line[0], self.win_line[2]
             ax, ay = pad + (a % 3 + .5) * cell, pad + (a // 3 + .5) * cell
@@ -459,17 +486,17 @@ class TicTacToeApp(App):
             ln = math.hypot(dx, dy) or 1
             ax, ay = ax - dx / ln * cell * .3, ay - dy / ln * cell * .3                    # the line sticks out a little at both ends
             ex, ey = ex + (dx / ln * cell * .3 if q >= 1 else 0), ey + (dy / ln * cell * .3 if q >= 1 else 0)
-            c.create_line(ax, ay, ex, ey, fill="#7a5a10", width=dpi.px(16), capstyle="round")
-            c.create_line(ax, ay, ex, ey, fill="#f5c542", width=dpi.px(9), capstyle="round")
-            c.create_line(ax, ay, ex, ey, fill="#fff3b0", width=dpi.px(3), capstyle="round")
+            c.create_line(ax, ay, ex, ey, fill="#7a5a10", width=dpi.px(16), capstyle="round", tags="win")
+            c.create_line(ax, ay, ex, ey, fill="#f5c542", width=dpi.px(9), capstyle="round", tags="win")
+            c.create_line(ax, ay, ex, ey, fill="#fff3b0", width=dpi.px(3), capstyle="round", tags="win")
             if not calm:
-                for j in range(5):                                                      # sparkles around the line
+                for j in range(5):                                                      # sparkles along the line
                     f = ((now - self.win_t0) * 0.9 + j * .2) % 1.0
                     sx, sy = ax + (bx - ax) * f, ay + (by - ay) * f
                     rr = dpi.px(2 + 3 * abs(math.sin((now - self.win_t0) * 8 + j)))
-                    c.create_oval(sx - rr, sy - rr - dpi.px(10), sx + rr, sy + rr - dpi.px(10), fill="#ffffff", outline="")
+                    c.create_oval(sx - rr, sy - rr - dpi.px(10), sx + rr, sy + rr - dpi.px(10), fill="#ffffff", outline="", tags="win")
         if self.animating() and self.anim_job is None and not calm:
-            self.anim_job = self.later(16, self.anim_tick)
+            self.anim_job = self.later(33, self.anim_tick)
 
 
 def mix_hex(c1, c2, t):

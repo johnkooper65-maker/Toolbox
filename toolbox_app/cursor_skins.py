@@ -71,7 +71,7 @@ def _entry(sid, name, hot=(2, 2)):
 
 
 SKINS = tuple(_entry(i, n) for i, n in _NAMES) + tuple(_entry(i, n) for i, n in _PICTURES)
-HAMMER = ("hammer", "Hammer", None, (4, 8))                  # not one of the skins to pick: the hammer secret's pointer
+HAMMER = ("hammer", "Hammer", None, (6, 17))                  # not one of the skins to pick: the hammer secret's pointer
 IDS = tuple(s[0] for s in SKINS)
 
 

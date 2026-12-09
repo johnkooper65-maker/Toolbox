@@ -498,8 +498,27 @@ def hover_version(img, hot, glow):
     return out.resize((128, 128), Image.LANCZOS)
 
 
+def _hammer_picture():
+    """The hammer the way it was asked for (a steel mallet with a wooden handle): (normal, hover, hotspot) on the 128 sheet."""
+    try:
+        import base64
+        import io
+        Image = _pil()[0]
+        from toolbox_app.cursor_skin_pics import HAMMER_PIC
+
+        def load(key):
+            return Image.open(io.BytesIO(base64.b64decode("".join(HAMMER_PIC[key])))).convert("RGBA")
+        return load("normal"), load("hover"), tuple(HAMMER_PIC["hot"])
+    except Exception:                                        # noqa: BLE001 - the drawn hammer below is the fallback
+        return None
+
+
 def build(sid):
     """(normal picture, hover picture, hotspot) on the 128 sheet for a drawn skin, or None."""
+    if sid == "hammer":
+        pic = _hammer_picture()
+        if pic is not None:
+            return pic
     fn = SKIN_FUNCS.get(sid)
     if fn is None:
         return None

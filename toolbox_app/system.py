@@ -303,7 +303,7 @@ class Tray:
             import pystray
             from toolbox_app.appicon import make_icon
             menu = self.build_menu(head, items, game_items or ())
-            self.icon = pystray.Icon("Toolbox", make_icon(64), "Toolbox", menu)
+            self.icon = pystray.Icon("Toolbox", make_icon(64, santa=True), "Toolbox", menu)
             icon = self.icon
             # pystray starts its thread as a normal (non-daemon) one, and such a thread keeps a Python program alive after its
             # window is gone. The icon's thread must never decide when Toolbox ends.

@@ -245,18 +245,22 @@ class SlotsApp(App):
         tk.Label(left, text="Fake money only. Nothing here is real.", fg="#888888", anchor="w").pack(fill="x")
         right = tk.Frame(main)
         right.pack(side="left", anchor="n", pady=8)
-        tk.Label(right, text="What the symbols pay", font=(FONT, 10, "bold")).pack(anchor="w")
-        tk.Label(right, text="three in a row, times the bet", fg="#888888").pack(anchor="w")
+        tk.Label(right, text="What a pattern pays", font=(FONT, 10, "bold")).pack(anchor="w")
+        self.pay_note = tk.Label(right, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
+        self.pay_note.pack(anchor="w")
         table = tk.Frame(right)
         table.pack(anchor="w", pady=(4, 0))
         self._mini = []
+        self.pay_labels = {}
         for r, name in enumerate(reversed(sm.SYMBOLS)):
             mini = tk.Canvas(table, width=dpi.px(30), height=dpi.px(28), highlightthickness=0)
             mini.grid(row=r, column=0, pady=1)
             self._mini.append((mini, name))
-            tk.Label(table, text="%s  x%d" % (SYMBOL_NAMES[name], sm.PAYOUT[name])).grid(row=r, column=1, sticky="w", padx=4)
-        tk.Label(right, text="Two cherries at the start of a pattern pay x%d." % sm.TWO_CHERRIES, fg="#888888", justify="left",
-                 wraplength=dpi.px(190)).pack(anchor="w", pady=(6, 0))
+            lab = tk.Label(table, text="", anchor="w")
+            lab.grid(row=r, column=1, sticky="w", padx=4)
+            self.pay_labels[name] = lab
+        self.two_label = tk.Label(right, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
+        self.two_label.pack(anchor="w", pady=(6, 0))
         tk.Label(right, text="Rows, columns and both diagonals all count. Every pattern you turn on is one more bet.", fg="#888888",
                  justify="left", wraplength=dpi.px(190)).pack(anchor="w", pady=(2, 0))
         self.stats = tk.Label(right, text="", fg="#888888", justify="left")
@@ -358,10 +362,10 @@ class SlotsApp(App):
         p.rect(x0 + 8, y0 + 8, x0 + 16, y1 - 8, "#b82a3c", stipple="gray25")        # a shine down the left side
         p.rect(x0 + 18, y0 + 18, x1 - 18, 90, "#0c0c0a", GOLD_D, 3)                 # the sign
         p.rect(x0 + 22, y0 + 22, x1 - 22, 86, "#16260f", GOLD, 1)
-        p.text(318, 56, "LUCKY CLOVER", 26, "#06210a", anchor="center")
-        p.text(316, 54, "LUCKY CLOVER", 26, "#7dff8a", anchor="center")
-        draw_symbol(p, "clover", x0 + 52, 54, 40)
-        draw_symbol(p, "clover", x1 - 52, 54, 40)
+        p.text(318, 65, "LUCKY CLOVER", 24, "#06210a", anchor="center")
+        p.text(316, 63, "LUCKY CLOVER", 24, "#7dff8a", anchor="center")
+        draw_symbol(p, "clover", x0 + 50, 63, 26)                                   # inside the sign, not over its frame
+        draw_symbol(p, "clover", x1 - 50, 63, 26)
         p.rect(x0 + 18, 96, x1 - 18, GY, PANEL, GOLD_D, 2)                           # the hood above the grid (the numbers go here)
         p.rect(x0 + 18, GY + 3 * CELL, x1 - 18, GY + 3 * CELL + 52, PANEL, GOLD_D, 2)   # the tray below it
         p.rect(GX - 12, GY - 12, GX + 3 * CELL + 12, GY + 3 * CELL + 12, GOLD_D)
@@ -533,7 +537,7 @@ class SlotsApp(App):
                                                  ("WIN", int(round(self.disp_win)), "#ff6bd0" if self.disp_win else "#a05a8a"))):
             bx = 144 + i * 120
             p.rect(bx, 104, bx + 112, 144, "#000000", GOLD_D, 2)
-            p.text(bx + 56, 112, label, 9, "#8a7a50")
+            p.text(bx + 56, 112, ("BET  (%d x %d)" % (m.bet, m.lines)) if label == "BET" else label, 9, "#8a7a50")
             p.text(bx + 56, 129, "%d" % value, 21, col, font=MONO)
         # ---- the patterns poster
         for n in range(len(sm.PATTERNS)):
@@ -551,7 +555,7 @@ class SlotsApp(App):
             p.text(px0 + 20, py0 + 53, str(n + 1), 9, PATTERN_COLORS[n] if on else "#4a4430")
         # ---- the tray with the coins
         for i in range(min(60, self.tray)):
-            cxp = 150 + (i * 37) % 330 + (i % 3) * 3
+            cxp = 170 + (i * 37) % 300 + (i % 3) * 3                            # all of them inside the tray
             cyp = GY + 3 * CELL + 34 - (i // 11) * 5 - (i % 4)
             p.oval(cxp - 9, cyp - 4, cxp + 9, cyp + 4, "#9a7400", "#5a4400", 1)
             p.oval(cxp - 9, cyp - 5.5, cxp + 9, cyp + 2.5, GOLD, "#8a6614", 1)
@@ -736,6 +740,11 @@ class SlotsApp(App):
         m = self.machine
         self.info.config(text="Credits: %d      Bet per line: %d      Lines: %d      Total bet: %d" % (
             self.shown_credits, m.bet, m.lines, m.total_bet()))
+        self.pay_note.config(text="three in a row on one pattern, with %d credits on each pattern (%d patterns = %d in all)" % (
+            m.bet, m.lines, m.total_bet()))
+        for name, lab in self.pay_labels.items():
+            lab.config(text="%s  x%d = %d" % (SYMBOL_NAMES[name], sm.PAYOUT[name], sm.PAYOUT[name] * m.bet))
+        self.two_label.config(text="Two cherries at the start of a pattern pay x%d = %d." % (sm.TWO_CHERRIES, sm.TWO_CHERRIES * m.bet))
         busy = self.spinning
         self.spin_btn.config(state="disabled" if busy or not m.can_spin() else "normal")
         for b in (self.bet_dn, self.bet_up, self.max_btn, self.lines_dn, self.lines_up):

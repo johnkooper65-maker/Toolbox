@@ -2,6 +2,7 @@
 retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine and Tic-tac-toe."""
 import math
 import random
+import threading
 import time
 import tkinter as tk
 
@@ -256,6 +257,7 @@ class ArcadeTool(BaseTool):
         vol = self.cfg.get("volume")
         self.volume = vol if isinstance(vol, (int, float)) and 0 <= vol <= 100 else arcade_audio.DEFAULT_VOLUME
         arcade_audio.set_volume(self.volume)
+        threading.Thread(target=arcade_audio.warm, daemon=True).start()          # decode the sounds now, not in the middle of a game
         self.app = None
         self.app_key = None
         self.sel = 0
@@ -335,6 +337,10 @@ class ArcadeTool(BaseTool):
         self.vol_label = tk.Label(bar, text=f"{int(self.volume)}%", width=5, anchor="w")
         self.vol_label.pack(side="left", padx=6)
         self.vol_scale.bind("<ButtonRelease-1>", self.volume_released)
+        self.fix_btn = tk.Button(bar, text="Fix sound", command=self.fix_sound)             # re-writes the sounds as files and plays a test
+        self.fix_btn.pack(side="left", padx=(10, 6))
+        self.fix_label = tk.Label(bar, text="", anchor="w", wraplength=dpi.px(360), justify="left")
+        self.fix_label.pack(side="left", fill="x", expand=True)
         self.vol_bar = bar
         self.theme_it(bar)
         c = tk.Canvas(self.content, width=dpi.px(MENU_W), height=dpi.px(MENU_H), bg="#0b0f3a", highlightthickness=0, takefocus=1)
@@ -361,6 +367,14 @@ class ArcadeTool(BaseTool):
             self.vol_label.config(text=f"{v}%")
         except (tk.TclError, AttributeError):
             pass
+
+    def fix_sound(self):
+        ok, text = arcade_audio.repair()
+        try:
+            self.fix_label.config(text=text)
+        except (tk.TclError, AttributeError):
+            pass
+        return ok
 
     def volume_released(self, _e=None):
         self.save()

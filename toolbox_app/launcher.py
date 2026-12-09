@@ -141,6 +141,7 @@ class Launcher:
         self.tip_card = None                              # the first-open tour card of a tool, while there is one
         self.secrets = Secrets(self)                           # the cheat code, the windy cursor, cursor skins ...
         root.after(300, self.secrets.apply_cursor_skin)
+        root.after(2500, self._warm_settings)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<Destroy>", self._root_destroyed, add="+")
         self.pending_update = None          # an update found while the window was hidden
@@ -3443,6 +3444,12 @@ class Launcher:
         return None
 
     # ---------- settings ----------
+    def _warm_settings(self):
+        """A head start for the Settings window: its file-type icons are drawn in the background, so it opens quickly."""
+        import threading
+        from toolbox_app import filetypes
+        threading.Thread(target=filetypes.warm_icons, daemon=True).start()
+
     def open_settings(self):
         win = getattr(self, "_settings", None)
         if win is not None and win.dlg.winfo_exists():
@@ -3849,7 +3856,7 @@ def set_window_icon(root):
     try:
         from PIL import ImageTk
         from toolbox_app.appicon import make_icon
-        root._toolbox_icons = [ImageTk.PhotoImage(make_icon(n)) for n in (16, 32, 48, 64)]
+        root._toolbox_icons = [ImageTk.PhotoImage(make_icon(n, santa=True)) for n in (16, 32, 48, 64)]
         root.iconphoto(True, *root._toolbox_icons)
         return
     except Exception:                       # noqa: BLE001 - fall back to the bundled .ico below

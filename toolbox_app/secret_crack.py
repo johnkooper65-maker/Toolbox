@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 
 from toolbox_app import sfx34
-from toolbox_app.secret_pickaxe import GRAVITY, shard_cells
+from toolbox_app.secret_pickaxe import GRAVITY
 
 SPOT = 64                       # the little crack's square
 STAGES = 8                      # how many times it cracks more
@@ -17,28 +17,90 @@ FALL_S = 1.7
 
 
 # ---------------------------------------------------------------- pure helpers
-def crack_field(seed, w, h, origin, frac, rays=11):
-    """Lines of a crack that spreads from `origin` over a w x h pane: [((x0, y0), (x1, y1))]. frac 0..1 is how far it has got;
-    the lines of a smaller frac are always the first lines of a bigger one (the crack only grows)."""
+LEVELS = (0.0, 0.10, 0.22, 0.36, 0.52, 0.70, 0.88, 1.12)      # the rings of the web (as a fraction of the reach): the pieces are the cells between them
+
+
+def _at(ray, d):
+    """The point of a ray (list of (x, y, distance)) at path distance d."""
+    for (x0, y0, d0), (x1, y1, d1) in zip(ray, ray[1:]):
+        if d <= d1:
+            k = 0.0 if d1 == d0 else (d - d0) / (d1 - d0)
+            return (x0 + (x1 - x0) * k, y0 + (y1 - y0) * k)
+    return (ray[-1][0], ray[-1][1])
+
+
+def _sub(ray, d0, d1):
+    """The points of a ray from path distance d0 to d1 (the bends in between are kept, so two neighbours share the very same line)."""
+    return [_at(ray, d0)] + [(x, y) for x, y, d in ray if d0 < d < d1] + [_at(ray, d1)]
+
+
+def crack_web(seed, w, h, origin, rays=20):
+    """The whole crack of a w x h pane that spreads from `origin`, as one web: the lines that get drawn, [(start 0..1, (x0, y0), (x1, y1))],
+    and the pieces the pane breaks into, [[(x, y), ...]] (polygons: every piece is bounded by crack lines, so the pane tears apart along the
+    cracks and nowhere else)."""
     rng = random.Random(seed)
     ox, oy = origin
     reach = math.hypot(max(ox, w - ox), max(oy, h - oy)) * 1.05
-    segs = []
+    top = LEVELS[-1] * reach
+    base = rng.uniform(0, 2 * math.pi)
+    ray_list, bounds = [], []
     for r in range(rays):
-        a = (2 * math.pi * r / rays) + rng.uniform(-0.25, 0.25)
+        a0 = base + 2 * math.pi * r / rays + rng.uniform(-0.12, 0.12)
         x, y, d = ox, oy, 0.0
-        while d < reach:
-            a += rng.uniform(-0.35, 0.35)
+        pts = [(x, y, 0.0)]
+        while d < top + reach * 0.12:
+            a = a0 + rng.uniform(-0.15, 0.15)                   # bends, but never drifts into the next ray
             ln = rng.uniform(reach * 0.04, reach * 0.11)
-            nx, ny = x + math.cos(a) * ln, y + math.sin(a) * ln
-            segs.append((d / reach, (x, y), (nx, ny)))
-            if rng.random() < 0.22:                              # a small branch
-                ba = a + rng.choice((-1, 1)) * rng.uniform(0.5, 1.0)
-                bl = ln * rng.uniform(0.6, 1.4)
-                segs.append(((d + ln) / reach, (nx, ny), (nx + math.cos(ba) * bl, ny + math.sin(ba) * bl)))
-            x, y, d = nx, ny, d + ln
+            x, y, d = x + math.cos(a) * ln, y + math.sin(a) * ln, d + ln
+            pts.append((x, y, d))
+        ray_list.append(pts)
+        bounds.append([0.0] + [reach * lv * (1 + rng.uniform(-0.12, 0.12)) for lv in LEVELS[1:-1]] + [top])
+    segs = []
+    for r, pts in enumerate(ray_list):
+        for (x0, y0, d0), (x1, y1, d1) in zip(pts, pts[1:]):
+            if d0 < top:
+                segs.append((d0 / reach, (x0, y0), (x1, y1)))
+                if rng.random() < 0.2:                           # a little branch that goes nowhere
+                    ba = math.atan2(y1 - y0, x1 - x0) + rng.choice((-1, 1)) * rng.uniform(0.5, 1.0)
+                    bl = math.hypot(x1 - x0, y1 - y0) * rng.uniform(0.5, 1.2)
+                    segs.append((d1 / reach, (x1, y1), (x1 + math.cos(ba) * bl, y1 + math.sin(ba) * bl)))
+    conn = {}                                                    # the line that joins ray r and the next one at a ring
+    for r in range(rays):
+        r2 = (r + 1) % rays
+        for lv in range(1, len(LEVELS)):
+            pa, pb = _at(ray_list[r], bounds[r][lv]), _at(ray_list[r2], bounds[r2][lv])
+            mx, my = (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2
+            nx, ny = -(pb[1] - pa[1]), pb[0] - pa[0]
+            k = rng.uniform(-0.12, 0.12)
+            line = [pa, (mx + nx * k, my + ny * k), pb]
+            conn[(r, lv)] = line
+            if lv < len(LEVELS) - 1:
+                for p0, p1 in zip(line, line[1:]):
+                    segs.append((min(bounds[r][lv], bounds[r2][lv]) / reach, p0, p1))
+    cells = []
+    for r in range(rays):
+        r2 = (r + 1) % rays
+        for lv in range(len(LEVELS) - 1):
+            left = _sub(ray_list[r], bounds[r][lv], bounds[r][lv + 1])
+            right = _sub(ray_list[r2], bounds[r2][lv], bounds[r2][lv + 1])
+            poly = left + conn[(r, lv + 1)][1:-1] + right[::-1]
+            if lv > 0:
+                poly += conn[(r, lv)][1:-1][::-1]
+            cells.append(poly)
+    segs.sort(key=lambda s: s[0])
+    return segs, cells
+
+
+def crack_field(seed, w, h, origin, frac, rays=20):
+    """Lines of a crack that spreads from `origin` over a w x h pane: [((x0, y0), (x1, y1))]. frac 0..1 is how far it has got;
+    the lines of a smaller frac are always the first lines of a bigger one (the crack only grows)."""
     frac = max(0.0, min(1.0, frac))
-    return [(a, b) for start, a, b in sorted(segs, key=lambda s: s[0]) if start <= frac]
+    return [(a, b) for start, a, b in crack_web(seed, w, h, origin, rays)[0] if start <= frac]
+
+
+def shatter_pieces(seed, w, h, origin, rays=20):
+    """The pieces of the pane (polygons) that the crack of crack_field breaks it into."""
+    return crack_web(seed, w, h, origin, rays)[1]
 
 
 def spot_lines(seed=1, size=SPOT):
@@ -139,21 +201,45 @@ class CrackSecret:
         c.configure(bg="#02060a")
         self.cells = []
         ox, oy = self.origin
-        for (cx, cy, cw, ch) in shard_cells(w, h, 90):
+        for poly in shatter_pieces(self.seed, w, h, self.origin):
+            xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+            bx0, by0, bx1, by1 = max(0, int(min(xs))), max(0, int(min(ys))), min(w, int(max(xs)) + 1), min(h, int(max(ys)) + 1)
+            if bx1 - bx0 < 2 or by1 - by0 < 2:
+                continue                                              # outside the window
+            ph, item = None, None
             if self.snap is not None:
                 try:
-                    from PIL import ImageTk
-                    ph = ImageTk.PhotoImage(self.snap.crop((cx, cy, cx + cw, cy + ch)))
-                    item = c.create_image(cx, cy, image=ph, anchor="nw")
-                except Exception:                                 # noqa: BLE001
-                    ph, item = None, c.create_rectangle(cx, cy, cx + cw, cy + ch, fill="#44505c", outline="#10161c")
-            else:
-                ph, item = None, c.create_rectangle(cx, cy, cx + cw, cy + ch, fill="#44505c", outline="#10161c")
-            dist = math.hypot(cx + cw / 2 - ox, cy + ch / 2 - oy)
-            self.cells.append({"id": item, "ph": ph, "vx": (cx + cw / 2 - ox) / 6.0 + self.rng.uniform(-30, 30), "vy": self.rng.uniform(-120, -20),
-                               "delay": dist / 1100.0 + self.rng.uniform(0, 0.2)})
+                    item, ph = self._piece_image(poly, bx0, by0, bx1, by1)
+                except Exception:                                     # noqa: BLE001
+                    item, ph = None, None
+            if item is None:
+                clip = [(min(max(x, 0), w), min(max(y, 0), h)) for x, y in poly]
+                item = c.create_polygon([v for p in clip for v in p], fill="#44505c", outline="#0b0b0b", width=2)
+            mx, my = (bx0 + bx1) / 2, (by0 + by1) / 2
+            dist = math.hypot(mx - ox, my - oy)
+            self.cells.append({"id": item, "ph": ph, "vx": (mx - ox) / 9.0 + self.rng.uniform(-18, 18), "vy": self.rng.uniform(-90, -10),
+                               "delay": dist / 1000.0 + self.rng.uniform(0, 0.25)})
         self.t0 = self.last = time.perf_counter()
         self._fall()
+
+    def _piece_image(self, poly, bx0, by0, bx1, by1):
+        """One piece of the snapshot, cut out along the crack lines, with the crack drawn on its torn edge."""
+        from PIL import Image, ImageDraw, ImageTk
+        local = [(x - bx0, y - by0) for x, y in poly]
+        size = (bx1 - bx0, by1 - by0)
+        mask = Image.new("L", size, 0)
+        ImageDraw.Draw(mask).polygon(local, fill=255)
+        if mask.getbbox() is None:
+            raise ValueError("empty")
+        img = self.snap.crop((bx0, by0, bx1, by1)).convert("RGBA")
+        edge = Image.new("RGBA", size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(edge)
+        d.line(local + [local[0]], fill=(14, 14, 14, 255), width=3)
+        d.line(local + [local[0]], fill=(235, 242, 248, 255), width=1)
+        img = Image.alpha_composite(img, edge)
+        img.putalpha(Image.composite(img.getchannel("A"), Image.new("L", size, 0), mask))
+        ph = ImageTk.PhotoImage(img)
+        return self.glass.create_image(bx0, by0, image=ph, anchor="nw"), ph
 
     def _fall(self):
         self.job = None
@@ -188,7 +274,7 @@ class CrackSecret:
 
 
 # ---------------------------------------------------------------- the film of a PC restarting
-HANG_S, SHUTDOWN_S, BLACK_S, POST_S, BOOT_S, WELCOME_S = 3.0, 2.8, 1.0, 3.2, 4.6, 3.0
+HANG_S, SHUTDOWN_S, BLACK_S, POST_S, BOOT_S, WELCOME_S = 7.5, 2.8, 1.0, 3.2, 4.6, 3.0
 TOTAL_S = HANG_S + SHUTDOWN_S + BLACK_S + POST_S + BOOT_S + WELCOME_S
 POST_LINES = ("Predator BIOS v34.2   (C) Pred Systems",
               "CPU: Toolbox Core  3.40 GHz   Cores: 8",
@@ -302,22 +388,27 @@ class RebootFilm:
             except tk.TclError:
                 pass
         if name != "hang":
-            c.configure(cursor="none")
+            c.configure(cursor="none", bg="#000000")                     # black behind everything from here on, whatever the theme is
+            c.create_rectangle(0, 0, w, h, fill="#000000", outline="")
         if name == "hang":
             if self.photo is not None:
                 c.create_image(0, 0, image=self.photo, anchor="nw")
             else:
                 c.create_rectangle(0, 0, w, h, fill="#f0f0f0", outline="")
             c.create_rectangle(0, 0, w, h, fill="#ffffff", stipple="gray50", outline="")          # washed out, like a frozen window
-            if p > 0.25:                                                                       # then the usual dialog
-                bw, bh = min(w - 40, 420), 118
+            if p > 0.12:                                                                       # then the error dialog (it stays for a good while)
+                bw, bh = min(w - 40, 440), 132
                 x0, y0 = (w - bw) / 2, (h - bh) / 2
                 c.create_rectangle(x0 + 4, y0 + 4, x0 + bw + 4, y0 + bh + 4, fill="#9a9a9a", outline="")
                 c.create_rectangle(x0, y0, x0 + bw, y0 + bh, fill="#ffffff", outline="#6a6a6a")
                 c.create_rectangle(x0, y0, x0 + bw, y0 + 24, fill="#dfe8f4", outline="#6a6a6a")
                 c.create_text(x0 + 10, y0 + 12, text="Toolbox by Pred", anchor="w", fill="#000000", font=("Segoe UI", 9))
-                c.create_text(x0 + 16, y0 + 56, text="Toolbox is not responding", anchor="w", fill="#003399", font=("Segoe UI", 11))
-                c.create_text(x0 + 16, y0 + 88, text="Waiting for the program to respond ...", anchor="w", fill="#444444", font=("Segoe UI", 9))
+                c.create_oval(x0 + 16, y0 + 40, x0 + 48, y0 + 72, fill="#d83a3a", outline="#8a1c1c")
+                c.create_text(x0 + 32, y0 + 56, text="x", fill="#ffffff", font=("Segoe UI", 14, "bold"))
+                c.create_text(x0 + 62, y0 + 48, text="The window was shattered!", anchor="w", fill="#000000", font=("Segoe UI", 11))
+                c.create_text(x0 + 62, y0 + 72, text="Toolbox is not responding.", anchor="w", fill="#444444", font=("Segoe UI", 9))
+                c.create_rectangle(x0 + bw - 86, y0 + bh - 34, x0 + bw - 14, y0 + bh - 10, fill="#e4e4e4", outline="#9a9a9a")
+                c.create_text(x0 + bw - 50, y0 + bh - 22, text="OK", fill="#888888", font=("Segoe UI", 9))
         elif name == "shutdown":
             self._gradient("#2f7fd1", "#0a2f66")
             c.create_text(w / 2, h * 0.46, text="Shutting down", fill="#ffffff", font=("Segoe UI", max(14, w // 34)))
@@ -333,9 +424,9 @@ class RebootFilm:
                     sfx34.play(sfx34.square_notes((1000,), 0.12, 0.2))
             n = post_lines_shown(p)
             for i, line in enumerate(POST_LINES[:n]):
-                c.create_text(24, 24 + i * 22, text=line, anchor="nw", fill="#c8c8c8", font=("Consolas", 11))
+                c.create_text(24, 24 + i * 22, text=line, anchor="nw", fill="#ffffff", font=("Consolas", 11))
             if int(t * 2.5) % 2 == 0:
-                c.create_rectangle(24, 24 + n * 22 + 2, 36, 24 + n * 22 + 16, fill="#c8c8c8", outline="")
+                c.create_rectangle(24, 24 + n * 22 + 2, 36, 24 + n * 22 + 16, fill="#ffffff", outline="")
         elif name == "boot":
             cx, cy = w / 2, h * 0.43
             pos = light_positions(p, cx, cy, min(w, h) * 0.42)
@@ -350,7 +441,7 @@ class RebootFilm:
                 for r, col in ((90, "#0c1e33"), (62, "#16466f"), (38, "#3c82bb"), (20, "#c9e6ff")):
                     rr = r * glow
                     c.create_oval(cx - rr, cy - rr, cx + rr, cy + rr, fill=col, outline="")
-            c.create_text(cx, h * 0.72, text="Starting Toolbox", fill="#d6d6d6", font=("Segoe UI", max(12, w // 44)))
+            c.create_text(cx, h * 0.72, text="Starting Toolbox", fill="#ffffff", font=("Segoe UI", max(12, w // 44)))
             bw = w * 0.22
             c.create_rectangle(cx - bw / 2, h * 0.78, cx + bw / 2, h * 0.78 + 8, outline="#5a5a5a")
             seg = (t * 0.9) % 1.0

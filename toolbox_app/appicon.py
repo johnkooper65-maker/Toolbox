@@ -3,7 +3,29 @@ Used for the exe, the taskbar / window icon, the installer and the tray."""
 from PIL import Image, ImageDraw
 
 
-def make_icon(size=256):
+def santa_hat(layer, S, cx, cy, width, angle):
+    """A little Santa hat (red, white brim and pom-pom) drawn on `layer` (RGBA, S x S) with its brim's middle at (cx, cy), `width` wide,
+    tilted by `angle` degrees (positive = to the right)."""
+    hat = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(hat)
+    u = width                                                      # everything below is in fractions of the hat's width
+
+    def pt(x, y):
+        return (cx + x * u, cy + y * u)
+    red, shade, white = (222, 38, 52, 255), (160, 20, 36, 255), (255, 255, 255, 255)
+    body = [pt(-.46, 0), pt(-.40, -.22), pt(-.26, -.46), pt(-.04, -.62), pt(.20, -.62), pt(.40, -.50), pt(.44, -.34),
+            pt(.36, -.22), pt(.30, -.10), pt(.46, 0)]
+    d.polygon(body, fill=red)
+    d.polygon([pt(.10, -.60), pt(.40, -.50), pt(.44, -.34), pt(.36, -.22), pt(.30, -.10), pt(.46, 0), pt(.18, 0), pt(.22, -.20), pt(.20, -.40)], fill=shade)
+    d.ellipse([*pt(.30, -.62), *pt(.58, -.34)], fill=white, outline=(150, 160, 235, 255), width=max(1, int(u * .025)))                                           # the pom-pom
+    d.rounded_rectangle([*pt(-.56, -.12), *pt(.56, .10)], radius=u * .11, fill=white, outline=(150, 160, 235, 255), width=max(1, int(u * .025)))                  # the fur brim
+    d.ellipse([*pt(-.34, -.05), *pt(-.22, .05)], fill=(226, 232, 244, 255))
+    d.ellipse([*pt(.04, -.02), *pt(.16, .07)], fill=(226, 232, 244, 255))
+    hat = hat.rotate(-angle, resample=Image.BICUBIC, center=(cx, cy))
+    layer.alpha_composite(hat)
+
+
+def make_icon(size=256, santa=False):
     ss = 4                                   # draw 4x larger, then shrink: smooth edges even at 16 px
     S = size * ss
     top, bottom = (110, 132, 255), (63, 52, 176)
@@ -38,6 +60,10 @@ def make_icon(size=256):
     for cx in (.20, .80):
         for cy in (.38, .73):
             d.ellipse([(cx - .018) * S, (cy - .018) * S, (cx + .018) * S, (cy + .018) * S], fill=(190, 198, 245, 255))
+    if santa:                                                 # a Santa hat on the lid, for the window and the tray (the exe keeps the plain icon)
+        big = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        santa_hat(big, S, .66 * S, .29 * S, .48 * S, 18)
+        tile.alpha_composite(big)
     return tile.resize((size, size), getattr(Image, "Resampling", Image).LANCZOS)
 
 

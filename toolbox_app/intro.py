@@ -113,11 +113,10 @@ def play_async(on_ready=None):
                 except Exception:  # noqa: BLE001
                     ok = False
                 if not ok:                                   # fall back to the synthesized chime
-                    import winsound
+                    from toolbox_app import sfx34
                     data = make_jingle_wav()
                     _keep[:] = [data]
-                    winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_ASYNC)
-                    ok = True
+                    ok = sfx34.play(data)
             else:
                 import shutil
                 import subprocess

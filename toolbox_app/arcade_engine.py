@@ -223,7 +223,7 @@ class Invaders:
     ALIEN_W, ALIEN_H = 12.0, 8.0
     PLAYER_Y, PLAYER_W, PLAYER_SPEED = 232.0, 13.0, 110.0
     SHOT_SPEED, BOMB_SPEED = 260.0, 90.0
-    FIRE_COOLDOWN = 0.7                          # seconds between two shots, whatever is still on its way
+    FIRE_COOLDOWN = 0.55                         # seconds between two shots, whatever is still on its way
     POINTS = (30, 20, 20, 10, 10)               # per row from the top
 
     def __init__(self, rng=None):
@@ -734,23 +734,33 @@ def cell_in_tunnel(g):
 
 # ============================================================================================ Pinball
 class Pinball:
-    """A small space table: six bumpers, three rollover lanes at the top, two slingshots above the flippers and two side lanes."""
-    W, H = 300.0, 520.0
+    """A small space table: six bumpers, three rollover lanes at the top, two slingshots above the flippers and two side lanes, and a plunger
+    lane on the right: the ball waits on the plunger, you hold it back and let it go."""
+    W, H = 330.0, 520.0
     R = 7.0
     GRAVITY = 820.0
+    MAX_SPEED = 1000.0
     BUMPERS = ((105.0, 150.0, 17.0), (195.0, 150.0, 17.0), (150.0, 215.0, 17.0),
                (150.0, 92.0, 12.0), (62.0, 232.0, 11.0), (238.0, 232.0, 11.0))
     FLIP_LEN = 40.0
     PIV_L, PIV_R = (108.0, 470.0), (192.0, 470.0)
     REST, UP = math.radians(36), math.radians(-30)             # flipper angles below / above the horizontal
     FLIP_SPEED = math.radians(900)
-    WALLS = (((10, 20), (10, 400)), ((290, 20), (290, 400)),                 # the sides
-             ((10, 20), (60, 6)), ((60, 6), (240, 6)), ((240, 6), (290, 20)),   # the top
-             ((10, 400), (108, 470)), ((290, 400), (192, 470)))                 # the slopes into the flippers
-    GUIDES = (((34, 335), (34, 385)), ((34, 385), (94, 428)),                   # the left side lane
+    PLUNGER = (306.0, 466.0)                                   # where the ball waits (x, y)
+    PULL = 12.0                                                # how far the plunger goes back
+    CHARGE_S = 0.9                                             # holding it for this long is full power
+    WALLS = (((10, 20), (10, 400)),                                          # the left side
+             ((10, 20), (60, 6)), ((60, 6), (240, 6)), ((240, 6), (296, 8)),  # the top
+             ((296, 8), (316, 20)), ((316, 20), (322, 40)), ((322, 40), (322, 490)),   # round the top of the plunger lane and down its outer side
+             ((290, 490), (322, 490)),                                        # the floor of the plunger lane
+             ((10, 400), (108, 470)))                                         # the slope into the left flipper
+    GUIDES = (((290, 90), (290, 400)), ((290, 400), (290, 490)),            # the wall between the table and the plunger lane
+              ((290, 400), (192, 470)),                                       # the slope into the right flipper
+              ((34, 335), (34, 385)), ((34, 385), (94, 428)),                   # the left side lane
               ((266, 335), (266, 385)), ((266, 385), (206, 428)),               # the right side lane
               ((122, 24), (122, 52)), ((178, 24), (178, 52)),                   # the posts between the top lanes
               ((70, 24), (70, 52)), ((230, 24), (230, 52)))                     # (the ball can touch these from both sides)
+    GATE = ((290, 14), (290, 90))                                           # shuts behind the ball once it is on the table
     SLINGS = (((52, 318), (92, 396)), ((248, 318), (208, 396)))              # the kickers: their long edge pushes the ball away
     SLING_BODY = (((52, 318), (52, 380)), ((52, 380), (92, 396)), ((248, 318), (248, 380)), ((248, 380), (208, 396)))
     LANES = ((70, 122), (122, 178), (178, 230))                              # x range of the three rollover lanes at the top
@@ -767,10 +777,16 @@ class Pinball:
         self.flash = {}
         self.lanes = [False, False, False]                      # which rollover lanes are lit
         self.sling_flash = {}
+        self.pull = False                                       # the plunger is held back
         self.serve()
 
     def serve(self):
-        self.ball = {"x": 240.0 + self.rng.uniform(-10, 10), "y": 30.0, "vx": self.rng.uniform(-60, -20), "vy": 40.0}
+        """A new ball: it waits on the plunger."""
+        x, y = self.PLUNGER
+        self.ball = {"x": x, "y": y, "vx": 0.0, "vy": 0.0}
+        self.waiting = True
+        self.plunger = 0.0                                      # 0 .. 1: how far the plunger is pulled back
+        self.gate = False
         self.stuck = 0.0
 
     def flipper_seg(self, side):
@@ -788,11 +804,13 @@ class Pinball:
         if self.over:
             return events
         dt = min(dt, 0.05)
+        if self.ball is not None and self.waiting:
+            self._plunger(dt, events)
         n = max(1, int(math.ceil(dt / 0.002)))
         h = dt / n
         for _ in range(n):
             self._flippers(h)
-            if self.ball is not None:
+            if self.ball is not None and not self.waiting:
                 self._ball(h, events)
         for table in (self.flash, self.sling_flash):
             for k in list(table):
@@ -800,6 +818,23 @@ class Pinball:
                 if table[k] <= 0:
                     del table[k]
         return events
+
+    def _plunger(self, dt, events):
+        """Holding it pulls the plunger back, letting go throws the ball up the lane (a small pull only makes the ball hop)."""
+        b = self.ball
+        if self.pull:
+            self.plunger = min(1.0, self.plunger + dt / self.CHARGE_S)
+        elif self.plunger > 0.0:
+            power = self.plunger
+            self.plunger = 0.0
+            self.waiting = False
+            b["vx"], b["vy"] = 0.0, -(480.0 + 520.0 * power)
+            events.append("launch")
+            return
+        b["x"], b["y"] = self.PLUNGER[0], self.PLUNGER[1] + self.PULL * self.plunger
+
+    def launch_speed(self):
+        return 480.0 + 520.0 * self.plunger
 
     def _flippers(self, h):
         self.lw = self.rw = 0.0
@@ -821,13 +856,15 @@ class Pinball:
         b = self.ball
         b["vy"] += self.GRAVITY * h
         speed = math.hypot(b["vx"], b["vy"])
-        if speed > 900:
-            b["vx"], b["vy"] = b["vx"] * 900 / speed, b["vy"] * 900 / speed
+        if speed > self.MAX_SPEED:
+            b["vx"], b["vy"] = b["vx"] * self.MAX_SPEED / speed, b["vy"] * self.MAX_SPEED / speed
         b["x"] += b["vx"] * h
         b["y"] += b["vy"] * h
         for (a, c) in self.WALLS:
             self._segment(a, c, 0.0, None, 0.5, inside=(self.W / 2, 250.0))
-        for (a, c) in self.GUIDES + self.SLING_BODY:
+        if not self.gate and b["x"] < self.GATE[0][0] - self.R - 2 and b["y"] < self.GATE[1][1] + 8:
+            self.gate = True                                                      # the ball is on the table: the gate behind it shuts
+        for (a, c) in self.GUIDES + self.SLING_BODY + ((self.GATE,) if self.gate else ()):
             self._segment(a, c, 0.0, None, 0.5)
         for i, (a, c) in enumerate(self.SLINGS):
             if self._segment(a, c, 0.0, None, 0.5):
@@ -879,8 +916,12 @@ class Pinball:
                 events.append("over")
             else:
                 self.serve()
+        elif b["x"] > self.GATE[0][0] and b["y"] > self.PLUNGER[1] and abs(b["vx"]) + abs(b["vy"]) < 40:
+            self.waiting = True                                                   # it fell back down the lane: back on the plunger
+            self.plunger = 0.0
+            b["x"], b["y"], b["vx"], b["vy"] = self.PLUNGER[0], self.PLUNGER[1], 0.0, 0.0
         else:
-            if abs(b["vx"]) + abs(b["vy"]) < 8 and b["y"] < 460:
+            if abs(b["vx"]) + abs(b["vy"]) < 8 and b["y"] < 460 and b["x"] < self.GATE[0][0]:
                 self.stuck += h
                 if self.stuck > 1.5:
                     b["vx"] += self.rng.uniform(-80, 80)

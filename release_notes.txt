@@ -6,8 +6,11 @@ ADDED
 - Cursor skins, with two more cursors to pick from, and a code that unlocks them directly. Every skin comes as a complete package: the normal pointer plus its own hover pointer, shown over everything that can be pressed. Several skins were redrawn to look better.
 - Settings > Appearance: once unlocked, you can pick the colour of the text inside Toolbox as well (the title letters keep their own colours).
 - Useless button: now and then it lets a hint slip, about the testers window and about the secrets.
+- A little Santa hat on the Toolbox icon (window, taskbar and tray).
+- Quick viewer: .cur cursor files open, and show up as thumbnails in the picture gallery. In Windows Explorer a .cur shows the cursor itself as its icon (not the Toolbox logo) when Toolbox is the app that opens it; after updating, pick Toolbox for .cur again in Default apps.
 CHANGED
 - Main menu, Now playing widget: pausing Spotify no longer turns the widget back into the MP3 player. The MP3 player only shows when Spotify is not running.
 - The + button and the search bar never take the same place on the menu.
+- Settings opens and closes faster.
 REMOVED
 - Silly: Pong, Minesweeper, Tic-tac-toe and the Slot machine are no longer there.

@@ -99,3 +99,41 @@ def play(name, now=None):
     del HISTORY[:-60]
     sfx34.play(at_volume(name, wav))
     return True
+
+
+def warm():
+    """Decode every sound (and the volume copy at the current level) ahead of time, so that the first sound of a game does not stutter."""
+    for n in names():
+        w = get(n)
+        if w:
+            at_volume(n, w)
+
+
+def repair():
+    """The 'Fix sound' button: write every sound as a real WAV file in the data folder, make playing from those files the first choice,
+    play a test sound. Returns (ok, text for the person)."""
+    import os
+    import sys
+    if not sys.platform.startswith("win"):
+        return False, "Sound is only played on Windows."
+    try:
+        folder = os.path.join(sfx34.sound_dir(), "arcade")
+        os.makedirs(folder, exist_ok=True)
+        count = 0
+        for n in names():
+            w = get(n)
+            if w:
+                with open(os.path.join(folder, n + ".wav"), "wb") as f:
+                    f.write(w)
+                count += 1
+    except Exception as e:                                   # noqa: BLE001
+        return False, f"Could not write the sound files ({e})."
+    test = at_volume("menu_pick", get("menu_pick")) if get("menu_pick") else None
+    if test is None:
+        return False, "The built-in sounds are missing from this copy of the program."
+    for how in ("file", "mem", "ps"):                        # the files first: that is the way that works on almost every PC
+        sfx34.LAST["error"] = ""
+        if sfx34.play(test, force=how):
+            sfx34._GOOD[0] = how
+            return True, f"Sound fixed ({count} sounds written to {folder}; playing by '{how}'). Did you hear a blip?"
+    return False, "Windows would not play the sound (" + (sfx34.LAST["error"] or "no sound device?") + ")."

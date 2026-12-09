@@ -173,15 +173,28 @@ for _ in range(60): tun.step(0.02)
 check("the tunnel wraps to the other side", tun.pac["x"] > 10, tun.pac)
 
 # ---- Pinball
+def auto(pb):
+    """Someone who plays the plunger: hold it back until it is nearly full, then let go."""
+    pb.pull = pb.waiting and pb.plunger < 0.95
 pb = ae.Pinball(random.Random(1))
-check("a ball is served, 3 balls", pb.ball is not None and pb.balls_left == 3)
+check("a ball is served, 3 balls, and it waits on the plunger", pb.ball is not None and pb.balls_left == 3 and pb.waiting)
+y0 = pb.ball["y"]
+for _ in range(100): pb.step(0.016)
+check("a waiting ball stays where it is", pb.waiting and pb.ball["y"] == y0 and pb.balls_left == 3)
+pb.pull = True
+for _ in range(30): pb.step(0.016)
+check("holding the plunger pulls it back (the ball goes down with it)", 0.4 < pb.plunger < 0.7 and pb.ball["y"] > y0 + 3, (pb.plunger, pb.ball))
+ev = []
+pb.pull = False; ev += pb.step(0.016)
+check("letting go launches the ball", "launch" in ev and not pb.waiting and pb.ball["vy"] < -600, (ev, pb.ball))
 for _ in range(2000):
-    pb.step(0.016)
+    auto(pb); pb.step(0.016)
     if pb.over: break
 check("without flippers the balls drain and the game ends", pb.over and pb.balls_left == 0)
 # the ball never leaves through the walls
 pb = ae.Pinball(random.Random(2)); out = 0
 for k in range(30000):
+    auto(pb)
     pb.left_up = (k // 40) % 2 == 0; pb.right_up = (k // 55) % 2 == 0
     pb.step(0.008)
     b = pb.ball
@@ -191,7 +204,7 @@ for k in range(30000):
     if pb.over: pb.__init__(random.Random(k))
 check("the ball stays inside the table (30000 steps, flippers mashed)", out == 0, out)
 # a flipper kicks the ball up
-pb = ae.Pinball(random.Random(3)); pb.ball = {"x": 125.0, "y": 440.0, "vx": 0.0, "vy": 0.0}; pb.stuck = 0
+pb = ae.Pinball(random.Random(3)); pb.ball = {"x": 125.0, "y": 440.0, "vx": 0.0, "vy": 0.0}; pb.stuck = 0; pb.waiting = False
 for _ in range(200):
     pb.step(0.004)
     if pb.ball["y"] > 455: break
@@ -202,19 +215,19 @@ for _ in range(400):
     pb.step(0.004); top = min(top, pb.ball["y"])
 check("the ball rests on a still flipper", 440 < rest_y < 470, rest_y)
 check("a raised flipper throws the ball upward", top < 350, top)
-pb = ae.Pinball(random.Random(5)); b = pb.ball; b.update(x=105.0, y=120.0, vx=0.0, vy=200.0)
+pb = ae.Pinball(random.Random(5)); pb.waiting = False; b = pb.ball; b.update(x=105.0, y=120.0, vx=0.0, vy=200.0)
 ev = []
 for _ in range(100): ev += pb.step(0.004)
 check("a bumper scores 100 and flashes", "bumper" in ev and pb.score >= 100)
 # ---- the new table: lanes, kickers, keep inside
-pb = ae.Pinball(random.Random(2)); pb.ball.update(x=95.0, y=34.0, vx=0.0, vy=20.0)
+pb = ae.Pinball(random.Random(2)); pb.waiting = False; pb.ball.update(x=95.0, y=34.0, vx=0.0, vy=20.0)
 ev = []
 for _ in range(60): ev += pb.step(0.004)
 check("rolling over a top lane lights it and scores 50", "lane" in ev and pb.lanes[0] and pb.score >= 50, (ev, pb.lanes))
 pb.lanes = [True, True, False]; pb.ball.update(x=200.0, y=34.0, vx=0.0, vy=20.0); ev = []
 for _ in range(60): ev += pb.step(0.004)
 check("all three lanes: a bonus and they reset", "lanes" in ev and sum(pb.lanes) <= 1 and pb.score >= 1000, (ev, pb.lanes))
-pb = ae.Pinball(random.Random(3)); pb.ball.update(x=140.0, y=300.0, vx=0.0, vy=250.0)
+pb = ae.Pinball(random.Random(3)); pb.waiting = False; pb.ball.update(x=140.0, y=300.0, vx=0.0, vy=250.0)
 ev = []; vx = 0
 for _ in range(500): ev += pb.step(0.004)
 check("a kicker pushes the ball away and scores", "sling" in ev or "bumper" in ev or "flip" in ev, ev[:5])
@@ -222,19 +235,41 @@ bad = 0
 for seed in range(30):
     g = ae.Pinball(random.Random(seed)); t = 0
     while not g.over and t < 60:
+        auto(g)
         g.left_up = random.Random(seed + int(t * 4)).random() < .5; g.right_up = not g.left_up
         g.step(0.016); t += 0.016
-        if g.ball and not (0 <= g.ball["x"] <= 300 and -5 <= g.ball["y"] <= 520): bad += 1
+        if g.ball and not (0 <= g.ball["x"] <= 330 and -5 <= g.ball["y"] <= 520): bad += 1
 check("the ball never leaves the table (30 games)", bad == 0, bad)
+# ---- the plunger lane
+pb = ae.Pinball(random.Random(4)); pb.pull = True
+for _ in range(70): pb.step(0.016)
+check("a full pull is full power", pb.plunger == 1.0)
+pb.pull = False; seen_gate = False; top = 999; back = 0
+for _ in range(400):
+    pb.step(0.008); b = pb.ball
+    if b and not pb.waiting:
+        top = min(top, b["y"]); seen_gate = seen_gate or pb.gate
+        if pb.gate and b["x"] > 292: back += 1
+check("a full launch goes all the way up the lane and onto the table", top < 40 and seen_gate, (top, seen_gate))
+check("the ball stays out of the lane once it is on the table (the gate shuts)", back == 0, back)
+pb = ae.Pinball(random.Random(4)); pb.pull = True
+for _ in range(20): pb.step(0.016)
+pb.pull = False
+for _ in range(600): pb.step(0.008)
+check("a weak launch falls back and waits on the plunger again", pb.waiting and abs(pb.ball["x"] - 306) < 1 and pb.balls_left == 3, (pb.ball, pb.waiting))
+pb = ae.Pinball(random.Random(6)); pb.waiting = False; pb.ball.update(x=150.0, y=480.0, vx=0.0, vy=300.0)
+ev = []
+for _ in range(200): ev += pb.step(0.008)
+check("a lost ball: the next one waits on the plunger instead of dropping in", "lost" in ev and pb.waiting and pb.balls_left == 2 and not pb.over, (ev, pb.balls_left))
 check("six bumpers, two kickers, three lanes", len(ae.Pinball.BUMPERS) == 6 and len(ae.Pinball.SLINGS) == 2 and len(ae.Pinball.LANES) == 3)
-# ---- invaders: a shot every 0.7 s whatever is on the screen
+# ---- invaders: a shot every 0.55 s whatever is on the screen
 iv = ae.Invaders(); ev = iv.step(0.016, 0, True); n1 = len(iv.shots)
 ev2 = []
 for _ in range(20): ev2 += iv.step(0.016, 0, True)
 check("a shot is fired at once, then only after the cooldown", "fire" in ev and n1 == 1 and "fire" not in ev2 and len(iv.shots) == 1, (n1, len(iv.shots)))
 for _ in range(40): ev2 += iv.step(0.016, 0, True)
-check("... and the next one comes after about 0.7 s", ev2.count("fire") == 1, ev2.count("fire"))
-iv = ae.Invaders(); t = 0
+check("... and the next one comes after about 0.55 s", ev2.count("fire") == 1, ev2.count("fire"))
+random.seed(11); iv = ae.Invaders(); t = 0
 while not iv.over and t < 400 and not any(a for a in []):
     iv.step(0.02, 0, False); t += 0.02
 check("the aliens take a good while to land (more than 25 s with nobody shooting)", t > 25, t)

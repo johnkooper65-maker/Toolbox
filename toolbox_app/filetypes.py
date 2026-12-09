@@ -33,8 +33,10 @@ GROUPS = {
     "archive": ("Archives", "Toolbox.Archive", ARCHIVE_ASSOC, "view", "#d49a1a", "#8a5f0a", "zip", "ZIP"),
     "model": ("3D models", "Toolbox.Model", (".obj", ".stl", ".ply", ".off", ".3mf", ".gltf", ".glb", ".dxf", ".dwg", ".step", ".stp"), "view", "#06b6d4", "#0e7490", "cube", "3D"),
     "database": ("Databases", "Toolbox.Database", (".sqlite", ".sqlite3", ".db3", ".s3db"), "view", "#64748b", "#334155", "cylinder", "DB"),
+    "cursor": ("Cursors", "Toolbox.Cursor", (".cur",), "view", "#84cc16", "#4d7c0f", "picture", "CUR"),     # registered with the pictures; its icon is the cursor itself
     "lock": ("Locked files", "Toolbox.LockedFile", (".tbxlock",), "lock", "#8b5cf6", "#5b34b8", "padlock", "LOCK"),
 }
+EXTRA_REGISTERED = ("cursor",)                                                                     # registered together with "image" (no button of their own)
 ORDER = ("image", "gif", "video", "audio", "text", "pdf", "epub", "docx", "archive")             # the ones with a button in Settings
 LABELS = {k: v[0] for k, v in GROUPS.items()}
 
@@ -114,8 +116,27 @@ def _glyph(d, S, kind, white=(255, 255, 255, 255)):
         d.rounded_rectangle([.34 * S, .44 * S, .66 * S, .70 * S], radius=int(.03 * S), fill=white)
 
 
+_ICONS = {}
+
+
 def make_icon(gid, size=256):
-    """The icon of one kind of file as a PIL image (RGBA)."""
+    """The icon of one kind of file as a PIL image (RGBA). Each one is drawn once and kept (Settings shows them all when it opens)."""
+    key = (gid, size)
+    if key not in _ICONS:
+        _ICONS[key] = _draw_icon(gid, size)
+    return _ICONS[key].copy()
+
+
+def warm_icons(size=30):
+    """Draw the icons Settings shows ahead of time (called from a background thread a little after start-up)."""
+    for gid in GROUPS:
+        try:
+            make_icon(gid, size)
+        except Exception:                                    # noqa: BLE001 - only a head start
+            pass
+
+
+def _draw_icon(gid, size=256):
     from PIL import Image, ImageDraw
     label, _pid, _exts, _how, base, dark, glyph, short = GROUPS[gid]
     S = 1024

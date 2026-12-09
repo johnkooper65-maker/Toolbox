@@ -470,7 +470,7 @@ class InvadersApp(ArcadeGame):
         self.game = ae.Invaders()
         self.state = "ready"
         self.flash = 0.0
-        self.hint.config(text="Left / Right (or A / D) move, Space fires (one shot every 0.7 s), P pauses.")
+        self.hint.config(text="Left / Right (or A / D) move, Space fires (one shot every 0.55 s), P pauses.")
         self.set_best(0)
         self.show_info()
         self.start_loop()
@@ -724,7 +724,7 @@ class PacmanApp(ArcadeGame):
 
 # ============================================================================================ Pinball
 class PinballApp(ArcadeGame):
-    BASE = (300, 520)
+    BASE = (330, 520)
     TITLE = "Pinball"
     ID = "pinball"
     BG = "#070418"
@@ -734,8 +734,11 @@ class PinballApp(ArcadeGame):
         self.game = ae.Pinball()
         self.state = "ready"
         rng = random.Random(7)
-        self.stars = [(rng.uniform(14, 286), rng.uniform(10, 440), rng.choice((0.6, 0.8, 1.0, 1.3)), rng.random() * 6.3) for _ in range(46)]
-        self.hint.config(text="Z or Left arrow: left flipper.   / or Right arrow: right flipper.   Space starts.   P pauses.")
+        self.stars = [(rng.uniform(14, 280), rng.uniform(10, 440), rng.choice((0.6, 0.8, 1.0, 1.3)), rng.random() * 6.3) for _ in range(46)]
+        self.trail = []                                                         # where the ball just was (a faint trail behind it)
+        self.roll = 0.0                                                         # how far the ball has turned (the reflection on it moves)
+        self.armed = False                                                      # the plunger answers a fresh press of Space, not the one that started the game
+        self.hint.config(text="Z or Left arrow: left flipper.   / or Right arrow: right flipper.   Hold Space and let go to launch.   P pauses.")
         self.set_best(0)
         self.show_info()
         self.start_loop()
@@ -747,10 +750,13 @@ class PinballApp(ArcadeGame):
         if key in ("space", "Return"):
             if self.state == "ready":
                 self.state = "play"
+                self.armed = False
                 self.sfx("start")
             elif self.state == "dead":
                 self.game = ae.Pinball()
                 self.state = "play"
+                self.armed = False
+                self.trail = []
                 self.sfx("start")
                 self.show_info()
 
@@ -762,6 +768,10 @@ class PinballApp(ArcadeGame):
         was = (g.left_up, g.right_up)
         g.left_up = any(k in h.keys for k in ("z", "Z", "Left", "Shift_L", "a", "A"))
         g.right_up = any(k in h.keys for k in ("slash", "Right", "Shift_R", "m", "M", "d", "D"))
+        space = any(k in h.keys for k in ("space", "Return"))
+        if not space:
+            self.armed = True                                                   # the key that started the game is up: the plunger can be used
+        g.pull = space and self.armed
         if (g.left_up and not was[0]) or (g.right_up and not was[1]):
             self.sfx("flipper")
         for ev in g.step(dt):
@@ -769,67 +779,155 @@ class PinballApp(ArcadeGame):
                 self.sfx("bumper")
             elif ev == "sling":
                 self.sfx("hit")
+            elif ev == "launch":
+                self.sfx("launch")
             elif ev == "lane":
                 self.sfx("good")
             elif ev == "lanes":
                 self.sfx("jackpot")
             elif ev == "lost":
                 self.sfx("die")
+                self.trail = []
             elif ev == "over":
                 self.state = "dead"
                 self.set_best(g.score)
                 self.sfx("gameover")
+        b = g.ball
+        if b is not None and not g.waiting:
+            self.roll += (b["vx"] * dt) / g.R
+            self.trail.append((b["x"], b["y"]))
+            del self.trail[:-7]
+        else:
+            self.trail = []
         self.show_info()
+
+    # ---- drawing helpers in game units
+    def tube(self, pts, dark="#1a0f4a", mid="#5b3fd0", light="#b9a6ff", width=7.0):
+        """A glowing tube along the points (a neon rail)."""
+        k, ox, oy = self.k, self.ox, self.oy
+        flat = []
+        for x, y in pts:
+            flat += [ox + x * k, oy + y * k]
+        for col, w in ((dark, width), (mid, width * 0.55), (light, width * 0.18)):
+            self.canvas.create_line(*flat, fill=col, width=max(1, w * k), capstyle="round", joinstyle="round")
+
+    def shaded(self, cx, cy, r, colors, outline=""):
+        """A ball-like shape: rings from dark at the edge to light near a corner (cheap shading)."""
+        n = len(colors)
+        for i, col in enumerate(colors):
+            f = 1.0 - i / n * 0.72
+            off = (1.0 - f) * r * 0.45
+            self.oval(cx - off, cy - off, r * f, col, outline if i == 0 else "")
 
     def draw(self):
         self.frame_start()
         g = self.game
         t = time.perf_counter()
+        bw, bh = self.BASE
+        for i in range(16):                                                       # the sky of the table: a soft gradient
+            col = "#%02x%02x%02x" % (8 + i * 1, 4 + i * 1, 28 + i * 3)
+            self.rect(0, i * bh / 16, bw, bh / 16 + 1, col)
         for (x, y, r, ph) in self.stars:                                         # a little starfield behind the table
             tw = 0.5 + 0.5 * math.sin(t * 1.6 + ph)
             col = "#" + "".join(f"{int(v):02x}" for v in (70 + 150 * tw, 80 + 150 * tw, 130 + 120 * tw))
             self.oval(x, y, r, col)
-        self.oval(60, 330, 26, "#1a0f3d")                                         # a planet with a ring, just decoration
-        self.oval(60, 330, 20, "#2b1a66")
-        self.line(30, 338, 90, 322, "#4a35a0", 2)
+        self.oval(60, 330, 28, "#150c33")                                         # a planet with a ring, just decoration
+        self.oval(58, 328, 24, "#231659")
+        self.oval(52, 322, 17, "#33218a")
+        self.oval(47, 316, 7, "#4a35b0")
+        self.line(26, 342, 94, 318, "#6a52d0", 2)
+        self.rect(g.GATE[0][0] + 1, 0, bw - g.GATE[0][0] - 1, bh, "#0b0626")       # the plunger lane
         for (x0, x1), lit in zip(g.LANES, g.lanes):                               # the three lanes at the top
-            self.rect(x0 + 6, 18, x1 - x0 - 12, 30, "#ffd23f" if lit else "#1c1448", "#8a5cff")
-            self.oval((x0 + x1) / 2, 33, 5, "#fff6c0" if lit else "#3a2a80")
-        for (a, c) in g.WALLS + g.GUIDES:
-            self.line(a[0], a[1], c[0], c[1], "#3a1f8a", 7)
-            self.line(a[0], a[1], c[0], c[1], "#8a5cff", 3)
+            self.rect(x0 + 5, 17, x1 - x0 - 10, 32, "#3a2d00" if lit else "#120c33", "#8a5cff")
+            self.rect(x0 + 8, 20, x1 - x0 - 16, 26, "#ffd23f" if lit else "#1c1448")
+            self.oval((x0 + x1) / 2, 33, 6 if lit else 4.5, "#fff6c0" if lit else "#3a2a80")
+            if lit:
+                self.oval((x0 + x1) / 2, 33, 10, "#6a5410")
+                self.oval((x0 + x1) / 2, 33, 6, "#fff6c0")
+        for (a, c) in g.WALLS + g.GUIDES:                                         # the rails: glowing tubes with round ends
+            self.tube([a, c])
+        if g.gate:
+            self.tube(list(g.GATE), "#3a1f8a", "#ff7ab8", "#ffd0e6", 4.0)
         for i, ((a, c), (b2, d)) in enumerate(zip(g.SLINGS, g.SLING_BODY[1::2])):  # the kickers: a lit triangle
             on = i in g.sling_flash
             ax, ay = a
             cx, cy = c
-            side = 1 if i == 0 else -1
-            self.poly([(ax, ay), (ax, cy - 16), (cx, cy)], "#ffe600" if on else "#ff6a00", "#ffffff")
-        for i, (bx, by, br) in enumerate(g.BUMPERS):                              # glowing mushroom bumpers
+            tri = [(ax, ay), (ax, cy - 16), (cx, cy)]
+            self.poly(tri, "#7a2a00" if not on else "#ffffff", "#ffb347" if not on else "#ffffff")
+            inner = [(ax + (4 if i == 0 else -4), ay + 12), (ax + (4 if i == 0 else -4), cy - 20), (cx + (-6 if i == 0 else 6), cy - 4)]
+            self.poly(inner, "#ff6a00" if not on else "#ffe600")
+            self.line(ax + (2 if i == 0 else -2), ay + 6, ax + (2 if i == 0 else -2), cy - 20, "#ffd9a0", 1)
+        hues = ("#ff3b8d", "#37d9ff", "#a06bff", "#ffd23f", "#4cffb0", "#4cffb0")
+        for i, (bx, by, br) in enumerate(g.BUMPERS):                              # glowing mushroom bumpers, lit from above
             lit = i in g.flash
-            hues = ("#ff3b8d", "#37d9ff", "#a06bff", "#ffd23f", "#4cffb0", "#4cffb0")
             base = hues[i % len(hues)]
-            self.oval(bx, by, br + 4, "#2a1860" if not lit else "#fff2a0")
+            self.oval(bx + 1.5, by + 2.5, br + 5, "#05020f")                      # shadow
+            self.oval(bx, by, br + 6, "#fff2a0" if lit else "#2a1860")           # glow ring
+            self.oval(bx, by, br + 3, "#ffffff" if lit else "#4a2fa0")
             self.oval(bx, by, br, "#ffffff" if lit else base, "#ffffff")
-            self.oval(bx, by, br * 0.55, base if lit else "#12072e")
-            self.oval(bx - br * 0.3, by - br * 0.3, br * 0.18, "#ffffff")
-        for side in "LR":
+            self.oval(bx, by + br * 0.12, br * 0.72, base if lit else "#12072e")
+            self.oval(bx - br * 0.05, by - br * 0.1, br * 0.5, "#ffffff" if lit else base)
+            self.oval(bx - br * 0.32, by - br * 0.36, br * 0.2, "#ffffff")
+        for side in "LR":                                                         # flippers: tapered, metal blue, with a bright edge
             a, c = g.flipper_seg(side)
-            self.line(a[0], a[1], c[0], c[1], "#0a5a80", 11)
-            self.line(a[0], a[1], c[0], c[1], "#37d9ff", 8)
-            self.line(a[0], a[1] - 1, c[0], c[1] - 1, "#c6f6ff", 2)
-            self.oval(a[0], a[1], 5, "#ffffff")
+            dx, dy = c[0] - a[0], c[1] - a[1]
+            ln = math.hypot(dx, dy) or 1.0
+            nx, ny = -dy / ln, dx / ln
+            w0, w1 = 6.5, 3.6
+            quad = [(a[0] + nx * w0, a[1] + ny * w0), (c[0] + nx * w1, c[1] + ny * w1), (c[0] - nx * w1, c[1] - ny * w1), (a[0] - nx * w0, a[1] - ny * w0)]
+            self.oval(c[0], c[1], w1, "#0a5a80")
+            self.oval(a[0], a[1], w0, "#0a5a80")
+            self.poly(quad, "#0a5a80")
+            quad2 = [(a[0] + nx * (w0 - 2), a[1] + ny * (w0 - 2)), (c[0] + nx * (w1 - 1.2), c[1] + ny * (w1 - 1.2)),
+                     (c[0] - nx * (w1 - 1.2), c[1] - ny * (w1 - 1.2)), (a[0] - nx * (w0 - 2), a[1] - ny * (w0 - 2))]
+            self.poly(quad2, "#2fb8ff")
+            self.line(a[0] + nx * (w0 - 3.5), a[1] + ny * (w0 - 3.5), c[0] + nx * (w1 - 2), c[1] + ny * (w1 - 2), "#c6f6ff", 1.4)
+            self.oval(a[0], a[1], 3.2, "#e8fbff")
+            self.oval(a[0], a[1], 1.4, "#37506a")
+        self.plunger_draw(g)
         if g.ball is not None and self.state != "dead":
-            b = g.ball
-            self.oval(b["x"] + 1.2, b["y"] + 1.5, g.R, "#000000")                  # shadow
-            self.oval(b["x"], b["y"], g.R, "#dfe3f2", "#ffffff")
-            self.oval(b["x"] - 2, b["y"] - 2.2, 2.2, "#ffffff")
-        self.text(150, 300, "SPACE PINBALL", 12, "#3a2a8a")
+            self.ball_draw(g)
+        self.text(150, 300, "SPACE PINBALL", 12, "#2c2070")
+        if self.state == "play" and g.waiting and g.ball is not None:
+            pw = g.plunger
+            self.rect(70, 450, 160, 8, "#1c1448", "#8a5cff")                      # the launch power
+            self.rect(71, 451, 158 * pw, 6, "#ffd23f" if pw > 0.75 else "#37d9ff")
+            if int(t * 2.5) % 2 == 0 or pw > 0:
+                self.text(150, 438, "HOLD SPACE, LET GO TO LAUNCH", 7.5, "#c8bfff")
         if self.state == "ready":
             self.banner(["PINBALL", "Space: start"], "#37d9ff")
         elif self.state == "dead":
             self.banner(["GAME OVER", f"score {g.score}   Space: again"], "#f85149")
         elif self.paused:
             self.banner(["PAUSED", "P to go on"])
+
+    def plunger_draw(self, g):
+        x, y0 = g.PLUNGER
+        pull = g.plunger * g.PULL if g.waiting else 0.0
+        top = y0 + g.R + 1 + pull                                                 # the top of the plunger head
+        self.rect(x - 2, 478 + pull, 4, 22, "#8a93a8")                           # rod
+        self.rect(x - 8, 500, 16, 8, "#b8c0d4", "#ffffff")                       # knob
+        n = 7
+        for i in range(n):                                                        # the spring
+            ya = top + 3 + (478 + pull - top) * i / n
+            yb = top + 3 + (478 + pull - top) * (i + 1) / n
+            self.line(x - 7 if i % 2 == 0 else x + 7, ya, x + 7 if i % 2 == 0 else x - 7, yb, "#d0d6e6", 1.2)
+        self.rect(x - 9, top, 18, 3, "#dfe4f2")                                  # the head
+
+    def ball_draw(self, g):
+        b = g.ball
+        x, y, r = b["x"], b["y"], g.R
+        for i, (tx, ty) in enumerate(self.trail[:-1]):                            # a faint trail
+            q = (i + 1) / len(self.trail)
+            self.oval(tx, ty, r * (0.35 + 0.5 * q), "#%02x%02x%02x" % (int(18 + 26 * q), int(14 + 24 * q), int(48 + 50 * q)))
+        self.oval(x + 1.8, y + 2.4, r, "#05020f")                                 # shadow
+        self.oval(x, y, r + 0.6, "#2c3242")                                       # steel: dark rim, then lighter towards the lit corner
+        self.shaded(x, y, r, ["#5d667c", "#7d879e", "#a2abc0", "#c6cde0", "#e4e9f6"])
+        k, ox, oy = self.k, self.ox, self.oy
+        self.canvas.create_arc(ox + (x - r * 0.78) * k, oy + (y - r * 0.78) * k, ox + (x + r * 0.78) * k, oy + (y + r * 0.78) * k,
+                               start=(self.roll * 57.3) % 360, extent=70, style="arc", outline="#3a4256", width=max(1, 1.3 * k))   # the reflection turns with the ball
+        self.oval(x - r * 0.38, y - r * 0.42, r * 0.26, "#ffffff")                # the shine
+        self.oval(x + r * 0.35, y + r * 0.4, r * 0.12, "#9ad0ff")                 # light from the table on the underside
 
 
 GAMES = {"2048": Game2048App, "snake": SnakeApp, "invaders": InvadersApp, "pacman": PacmanApp, "pinball": PinballApp}
