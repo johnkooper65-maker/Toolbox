@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 33.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 34.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
@@ -50,7 +50,7 @@
 | **Converter** | Convert documents (PDF, Word, text), pictures, spreadsheets, audio and video into other formats |
 | **AI Upscaler** | Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, single pictures or whole folders |
 | **MP3 Player** | Add music folders or files and browse them with cover art, build your own albums, and play with shuffle, repeat, skip and rewind |
-| **Mic tools** | Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, played into any output or into your microphone through a virtual cable |
+| **Mic tools** | Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, played into any output or into your microphone through a virtual cable, and a transcriber that turns speech in a sound file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC |
 | **Capture Tool** | Screenshots and screen recordings in one place. Capture an area (or scroll a whole page) and draw arrows, boxes, blur and text on it, or copy the text out of it. Record the screen as an MP4 with the computer's sound and your microphone, pause it, trim it, or record a GIF. Save as PNG, MP4 or GIF, or make it small enough for a Discord upload |
 | **Video trimmer** | Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the sound, or turn the piece into a GIF |
 | **Audio splitter** | Pick one sound output and have everything it plays come out of a second output too, so two speakers or headphones play at the same time |
