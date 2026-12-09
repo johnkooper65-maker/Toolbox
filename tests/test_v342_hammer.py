@@ -62,8 +62,14 @@ ap.repair(); check("repair takes the cracks away", mode.cracks == [] and not mod
 ap.everywhere.set(True); ap.everywhere_changed()
 mode._escape(None); check("Esc puts the hammer down and gives the pointer back", not mode.active and restored)
 check("a stopped hammer ignores clicks", (click(root, 100, 100), len(mode.cracks))[1] == 0)
+# the page's own button always works: no crack, and it puts the hammer down
+ap.everywhere.set(True); ap.everywhere_changed(); ap.toggle(); pump(.1); n0 = len(mode.cracks)
+check("the glass is made when the hammer is picked up (not in the middle of the first click)", mode.overlay is not None)
+click(ap.btn, 5, 5); check("a click on the page's own button makes no crack", len(mode.cracks) == n0)
+ap.btn.invoke(); pump(.1); check("... and the button puts the hammer down", not mode.active and "Pick up" in ap.btn.cget("text"))
+ap.toggle()
 # leaving Silly with the box off puts it down
-ap.everywhere.set(False); ap.everywhere_changed(); ap.toggle(); tool.show_grid(); pump(.2)
+ap.everywhere.set(False); ap.everywhere_changed(); ap.toggle() if not mode.active else None; tool.show_grid(); pump(.2)
 check("leaving Silly with the box off puts the hammer down", not mode.active)
 # moving the window moves the glass
 mode.hit(10, 10); root.geometry("900x700+120+90"); pump(.4)

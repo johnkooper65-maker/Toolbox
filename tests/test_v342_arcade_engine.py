@@ -151,6 +151,7 @@ p.pac.update(x=1.0, y=3.0, dir=None)
 for g in p.ghosts: g["mode"] = "chase"; g["x"], g["y"] = 7.0, 3.0; g["dir"] = "L"
 p.pellets.discard((1, 3)); p.power.add((1, 3)); ev = p.step(0.02)
 check("a power pellet makes ghosts frightened", "power" in ev and p.fright > 5 and all(g["mode"] in ("fright", "house") for g in p.ghosts), [g["mode"] for g in p.ghosts])
+p.freeze = 0.0
 g = p.ghosts[0]; g["mode"] = "fright"; g["x"], g["y"] = p.pac["x"], p.pac["y"]; sc = p.score; ev = p.step(0.02)
 check("eating a frightened ghost scores 200 and sends it home as eyes", "ghost" in ev and p.score - sc >= 200 and g["mode"] == "eyes", (ev, g["mode"]))
 q2 = ae.Pacman(random.Random(4)); q2.ready = 0; q2.pac.update(x=1.0, y=3.0, dir=None); gg = q2.ghosts[0]; gg["mode"] = "chase"; gg["x"], gg["y"] = 1.0, 3.0
@@ -205,5 +206,60 @@ pb = ae.Pinball(random.Random(5)); b = pb.ball; b.update(x=105.0, y=120.0, vx=0.
 ev = []
 for _ in range(100): ev += pb.step(0.004)
 check("a bumper scores 100 and flashes", "bumper" in ev and pb.score >= 100)
+# ---- the new table: lanes, kickers, keep inside
+pb = ae.Pinball(random.Random(2)); pb.ball.update(x=95.0, y=34.0, vx=0.0, vy=20.0)
+ev = []
+for _ in range(60): ev += pb.step(0.004)
+check("rolling over a top lane lights it and scores 50", "lane" in ev and pb.lanes[0] and pb.score >= 50, (ev, pb.lanes))
+pb.lanes = [True, True, False]; pb.ball.update(x=200.0, y=34.0, vx=0.0, vy=20.0); ev = []
+for _ in range(60): ev += pb.step(0.004)
+check("all three lanes: a bonus and they reset", "lanes" in ev and sum(pb.lanes) <= 1 and pb.score >= 1000, (ev, pb.lanes))
+pb = ae.Pinball(random.Random(3)); pb.ball.update(x=140.0, y=300.0, vx=0.0, vy=250.0)
+ev = []; vx = 0
+for _ in range(500): ev += pb.step(0.004)
+check("a kicker pushes the ball away and scores", "sling" in ev or "bumper" in ev or "flip" in ev, ev[:5])
+bad = 0
+for seed in range(30):
+    g = ae.Pinball(random.Random(seed)); t = 0
+    while not g.over and t < 60:
+        g.left_up = random.Random(seed + int(t * 4)).random() < .5; g.right_up = not g.left_up
+        g.step(0.016); t += 0.016
+        if g.ball and not (0 <= g.ball["x"] <= 300 and -5 <= g.ball["y"] <= 520): bad += 1
+check("the ball never leaves the table (30 games)", bad == 0, bad)
+check("six bumpers, two kickers, three lanes", len(ae.Pinball.BUMPERS) == 6 and len(ae.Pinball.SLINGS) == 2 and len(ae.Pinball.LANES) == 3)
+# ---- invaders: a shot every 0.7 s whatever is on the screen
+iv = ae.Invaders(); ev = iv.step(0.016, 0, True); n1 = len(iv.shots)
+ev2 = []
+for _ in range(20): ev2 += iv.step(0.016, 0, True)
+check("a shot is fired at once, then only after the cooldown", "fire" in ev and n1 == 1 and "fire" not in ev2 and len(iv.shots) == 1, (n1, len(iv.shots)))
+for _ in range(40): ev2 += iv.step(0.016, 0, True)
+check("... and the next one comes after about 0.7 s", ev2.count("fire") == 1, ev2.count("fire"))
+iv = ae.Invaders(); t = 0
+while not iv.over and t < 400 and not any(a for a in []):
+    iv.step(0.02, 0, False); t += 0.02
+check("the aliens take a good while to land (more than 25 s with nobody shooting)", t > 25, t)
+# ---- pacman: freeze, popups, fruit
+pm = ae.Pacman(random.Random(1)); pm.ready = 0
+pm.pac.update(x=1.0, y=3.0, dir=None); pm.pellets.discard((1, 3)); pm.power.add((1, 3)); pm.step(0.02)
+check("a power pellet freezes the game for half a second", pm.freeze > 0.4 and any(p["text"] == "50" for p in pm.popups), (pm.freeze, pm.popups))
+x0 = pm.pac["x"]
+for _ in range(8): pm.step(0.04)
+check("... nothing moves while it is frozen", pm.pac["x"] == x0)
+pm.freeze = 0.0; g = pm.ghosts[0]; g["mode"] = "fright"; g["x"], g["y"] = pm.pac["x"], pm.pac["y"]; pm.step(0.02)
+check("eating a ghost freezes it too and shows 200", pm.freeze > 0.4 and any(p["text"] == "200" for p in pm.popups), pm.popups)
+for _ in range(60): pm.step(0.04)
+check("the little texts fade away", not pm.popups)
+# ---- the slot machine's 3x3 grid: rows, columns and diagonals all win
+from toolbox_app import silly_more as sm
+mc = sm.SlotMachine(); rows = [["bell", "lemon", "seven"], ["orange", "bell", "bar"], ["clover", "plum" if False else "cherry", "bell"]]
+w, tot = mc.evaluate(rows)
+check("a diagonal of three bells wins (pattern 4)", any(n == 3 and sy == ["bell"] * 3 for n, sy, v in w) and tot >= sm.PAYOUT["bell"] * mc.bet, w)
+rows = [["seven", "lemon", "bar"], ["seven", "bell", "bar"], ["seven", "cherry", "bell"]]
+w, tot = mc.evaluate(rows)
+check("a column of three sevens wins", any(sy == ["seven"] * 3 for n, sy, v in w) and tot == sm.PAYOUT["seven"] * mc.bet, w)
+mc.lines = 3; w, tot = mc.evaluate(rows)
+check("only the patterns that are switched on count", tot == 0, w)
+check("8 patterns, the three symbols of a pattern are three different cells", len(sm.PATTERNS) == 8 and all(len(set(p)) == 3 for p in sm.PATTERNS) and sm.MAX_LINES == 8 and "clover" in sm.SYMBOLS)
+rtp = sm.SlotMachine().return_to_player(); check("the payout stays believable (85-97%)", 0.85 <= rtp <= 0.97, rtp)
 print("FAILS", fails) if fails else print("ALL OK")
 sys.exit(1 if fails else 0)

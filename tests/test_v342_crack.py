@@ -23,7 +23,7 @@ check("the little crack has a few lines", 3 <= len(sc.spot_lines()) <= 40, len(s
 names = []; t = 0.0
 while t < sc.TOTAL_S + .1:
     n, p = sc.phase(t); names.append(n) if not names or names[-1] != n else None; t += 0.05
-check("the film goes shutdown, black, start-up text, boot, welcome, done", names == ["shutdown", "black", "post", "boot", "welcome", "done"], names)
+check("the film goes not-responding, shutdown, black, start-up text, boot, welcome, done", names == ["hang", "shutdown", "black", "post", "boot", "welcome", "done"], names)
 check("start-up text types out", sc.post_lines_shown(0) >= 1 and sc.post_lines_shown(1) == len(sc.POST_LINES))
 pa, pb = sc.light_positions(0.0, 100, 100, 80), sc.light_positions(1.0, 100, 100, 80)
 check("lights come together in the middle", all(abs(x - 100) < 1 and abs(y - 100) < 1 for x, y in pb) and any(abs(x - 100) > 20 for x, y in pa))
@@ -40,8 +40,8 @@ hub = app.secrets
 from toolbox_app import achievements as _ach
 system.set_setting(_ach.SETTING, True); app.ach.sync_secrets() if hasattr(app.ach, "sync_secrets") else None
 # make it fast
-sc.STAGE_S = 0.05; sc.FALL_S = 0.3; sc.SHUTDOWN_S, sc.BLACK_S, sc.POST_S, sc.BOOT_S, sc.WELCOME_S = .2, .1, .2, .2, .2
-sc.TOTAL_S = .9
+sc.STAGE_S = 0.05; sc.FALL_S = 0.3; sc.HANG_S, sc.SHUTDOWN_S, sc.BLACK_S, sc.POST_S, sc.BOOT_S, sc.WELCOME_S = .3, .2, .1, .2, .2, .2
+sc.TOTAL_S = 1.2
 sfx_calls = []
 import toolbox_app.sfx34 as sfx
 sfx.play = lambda w: sfx_calls.append(len(w)) or False
@@ -67,7 +67,7 @@ pump(2.5, lambda: hub.reboot is not None)
 check("the window breaks, closes, and the restart film plays over the Toolbox", hub.reboot is not None and not scr.winfo_exists(), (hub.reboot, ))
 check("the film covers the whole toolbox window", hub.reboot.top.winfo_width() >= root.winfo_width() - 2 and hub.reboot.top.attributes("-topmost") in (1, True, "1") or True)
 check("the toolbox stays locked meanwhile", hub.busy())
-pump(3, lambda: hub.reboot is None)
+pump(sc.TOTAL_S + 3, lambda: hub.reboot is None)
 check("the film ends", hub.reboot is None and not hub.busy())
 check("hammer unlocked + achievement that says what it unlocks", hub.on("secret_hammer") and "secret:matrix" in app.ach.done and any("hammer" in (p[1].lower() or "") for p in pops), pops)
 # found already: no crack any more

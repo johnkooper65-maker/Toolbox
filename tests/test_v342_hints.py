@@ -41,7 +41,7 @@ S.data_dir = os.path.join(T, "silly"); S.fullscreen = False; S.temp_root = os.pa
 tool = S(root, lambda: None); tool.pack(fill="both", expand=True); pump(.3)
 tool.open_app("useless"); app = tool.app; pump(.3)
 app.logic.rng = type("R", (), {"random": lambda self: 0.0, "choices": random.Random(2).choices, "choice": random.Random(2).choice})()
-app.logic.count = 1; app.dodges = 0
+app.logic.count = 7; app.dodges = 0
 app.press(); pump(.2)
 check("a press with nothing to say can show a hint", app.msg.cget("text") in {t for t, w in se.hint_pool(app.found_secrets())}, app.msg.cget("text"))
 app.logic.hover_message = lambda: "plain"; app.hover_say(); pump(.1)

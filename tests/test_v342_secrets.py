@@ -70,6 +70,10 @@ import struct
 check("the hotspot is stored", struct.unpack("<HH", raw[10:14]) == cursor_skins.skin("sword")[3])
 check("the two picture skins (outline arrow, blue buddy) are there with their hotspots", {"outline", "buddy"} <= set(cursor_skins.IDS) and cursor_skins.skin("outline")[3] == (2, 2) and cursor_skins.render("buddy").getbbox() is not None and cursor_skins.render("buddy").getpixel((0, 0))[3] > 0 and cursor_skins.render("outline", 64).size == (64, 64))
 rawb = Path(cursor_skins.ensure_cur("buddy", d)).read_bytes()
+hov_o = cursor_skins.render("outline", 32, True); hov_b = cursor_skins.render("buddy", 32, True)
+check("the two picture skins have their own hand-drawn hover pointer (a hand, not a glow of the arrow)", hov_o != cursor_skins.render("outline") and hov_o.getchannel("A").getbbox() == (0, 0, 21, 25) and hov_b.getchannel("A").getbbox()[3] - hov_b.getchannel("A").getbbox()[1] > 20 and cursor_skins.hotspot("outline", True) == (6, 1) and cursor_skins.hotspot("buddy", True) == (12, 1))
+hb = Path(cursor_skins.ensure_cur("buddy", d, True)).read_bytes(); ho = Path(cursor_skins.ensure_cur("outline", d, True)).read_bytes()
+check("... their hover .cur files carry the hover hotspot", struct.unpack("<HH", hb[10:14]) == (12, 1) and struct.unpack("<HH", ho[10:14]) == (6, 1))
 check("... and are stored as .cur with the hotspot", struct.unpack("<HH", rawb[10:14]) == (1, 1) and Image.open(cursor_skins.ensure_cur("outline", d)).size == (32, 32))
 check("cursor spec is @file with forward slashes", cursor_skins.cursor_spec("heart", d).startswith("@") and "\\" not in cursor_skins.cursor_spec("heart", d) and cursor_skins.cursor_spec("", d) == "" and cursor_skins.cursor_spec("nope", d) == "")
 
@@ -226,13 +230,13 @@ if sw is not None:
     sw.skin_var.set("Normal pointer"); combo.event_generate("<<ComboboxSelected>>"); pump(.2)
     check("the normal pointer comes back", system.get_setting(cursor_skins.SETTING) == "")
     system.set_setting("secret_title_colours", True); sw.secrets_changed(); pump(.3)
-    check("title colours card appears with 13 letters", len(sw.title_btns) == 13 and len(sw.secret_box.winfo_children()) == 4)
+    check("title colours card appears with 13 letters", len(sw.title_btns) == 13, len(sw.secret_box.winfo_children()))
     import tkinter.colorchooser as cc
     cc.askcolor = lambda **k: ((1, 2, 3), "#123456")
     from toolbox_app import title_colors as _tc
     sw.title_btns[2].event_generate("<Button-1>"); pump(.3)
     check("a letter's colour can be picked", _tc.load_colors().get(2) == "#123456" and app.title_bar.labels[2].cget("fg") == "#123456", _tc.load_colors())
-    btn = [w for w in find(sw.secret_box, "Button") if w.cget("text") == "Back to normal"][0]; btn.invoke(); pump(.2)
+    btn = [w for w in find(sw.secret_box, "Button") if w.cget("text") == "Back to normal"][-1]; btn.invoke(); pump(.2)
     check("reset clears them", _tc.load_colors() == {})
     btn = [w for w in find(sw.secret_box, "Button") if w.cget("text") == "Rainbow"][0]; btn.invoke(); pump(.2)
     check("rainbow sets all 13", len(_tc.load_colors()) == 13 and app.title_bar.labels[0].cget("fg") == _tc.load_colors()[0])

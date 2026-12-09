@@ -61,7 +61,7 @@ try: mach.spin(); ok = False
 except ValueError: ok = True
 check("can't spin without the credits", ok and not mach.can_spin())
 check("refill gives a fresh start", mach.refill() == sm.START_CREDITS)
-check("paytable: three of a kind", sm.line_win(["seven"] * 3, 2) == 800 and sm.line_win(["cherry", "cherry", "bell"], 1) == sm.TWO_CHERRIES and sm.line_win(["bell", "cherry", "cherry"], 1) == 0)
+check("paytable: three of a kind", sm.line_win(["seven"] * 3, 2) == 960 and sm.line_win(["cherry", "cherry", "bell"], 1) == sm.TWO_CHERRIES and sm.line_win(["bell", "cherry", "cherry"], 1) == 0)
 mm = sm.SlotMachine(); mm.load({"credits": 77, "bet": 10, "spins": 5, "won": 40, "spent": 90, "biggest": 12}); check("state loads", mm.credits == 77 and mm.bet == 10 and mm.state()["spins"] == 5)
 mm.load({"credits": 0}); check("zero credits loads as a fresh start", mm.credits == sm.START_CREDITS)
 # ---- gif sources
@@ -174,8 +174,8 @@ class NullBackend:
 S.audio_backend = NullBackend()
 tool = S(root, lambda: None); tool.pack(fill="both", expand=True); pump(.3)
 check("old permanent view folder removed on start", not os.path.exists(os.path.join(S.data_dir, "view")))
-check("new tiles are on the grid", {"hacker", "tictactoe", "slots", "dualsense", "achievements"} <= set(tool.tiles), set(tool.tiles))
-for k in ("hacker", "tictactoe", "slots", "dualsense", "achievements"):
+check("new tiles are on the grid (tic-tac-toe and the slot machine moved to the Mini arcade)", {"hacker", "dualsense", "achievements"} <= set(tool.tiles) and not ({"tictactoe", "slots"} & set(tool.tiles)), set(tool.tiles))
+for k in ("hacker", "dualsense", "achievements"):
     check("tile %s has a name and a description" % k, any(t[0] == k and t[1] and t[2] for t in sl.TILES))
 
 # ---- Useless button feeds the achievements
@@ -252,7 +252,7 @@ check("slots: credits shown = machine credits", sm_.shown_credits == sm_.machine
 check("slots: result message", "won" in sm_.msg.cget("text") or "No win" in sm_.msg.cget("text"))
 check("slots: saved after a spin", tool.cfg["slots"]["credits"] == sm_.machine.credits and tool.cfg["slots"]["spins"] == 1)
 b0 = sm_.machine.bet; sm_.change_bet(1); check("bet up", sm_.machine.bet > b0); sm_.change_bet(-1); sm_.change_bet(-1); check("bet down", sm_.machine.bet < b0)
-sm_.change_lines(-1); check("one line less", sm_.machine.lines == 4 and "Lines: 4" in sm_.info.cget("text")); sm_.change_lines(5); check("lines are capped", sm_.machine.lines == sm.MAX_LINES)
+sm_.change_lines(-1); check("one pattern less", sm_.machine.lines == sm.MAX_LINES - 1 and ("Lines: %d" % (sm.MAX_LINES - 1)) in sm_.info.cget("text")); sm_.change_lines(5); check("lines are capped", sm_.machine.lines == sm.MAX_LINES)
 sm_.max_bet(); check("max bet fits the credits", sm_.machine.total_bet() <= sm_.machine.credits)
 sm_.machine.credits = 2; sm_.shown_credits = 2; sm_.machine.bet = 5; sm_.refresh()
 check("not enough credits: spin disabled, refill on", str(sm_.spin_btn.cget("state")) == "disabled" and str(sm_.refill_btn.cget("state")) == "normal" and sm_.spin() is False)
