@@ -395,6 +395,7 @@ class SettingsWindow:
         if system.get_setting(cursor_skins.UNLOCK_SETTING, False):
             self._build_cursor_card(box)
         if system.get_setting("secret_title_colours", False):
+            self._build_text_card(box)
             self._build_title_card(box)
         try:
             self.app.apply_theme(box)
@@ -439,6 +440,42 @@ class SettingsWindow:
 
         combo.bind("<<ComboboxSelected>>", chosen)
         show(now)
+
+    def _build_text_card(self, parent):
+        box = _card(parent, "Text colour")
+        tk.Label(box, text="The colour of the text inside Toolbox. Pick one that suits your accent colour.", font=(UI, 9),
+                 fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        row = tk.Frame(box)
+        row.pack(fill="x")
+        cur = getattr(self.app, "text_color", "") or ""
+        swatch = tk.Label(row, text="  Aa  ", font=(UI, 12, "bold"), relief="solid", bd=1)
+        swatch.pack(side="left", padx=(0, 10))
+
+        def show():
+            now = getattr(self.app, "text_color", "") or ""
+            swatch._fg_override = now or None
+            if now:
+                swatch.configure(fg=now)
+            else:
+                try:
+                    swatch.configure(fg=self.app.pal["fg"])
+                except Exception:                            # noqa: BLE001
+                    pass
+
+        def pick():
+            start = getattr(self.app, "text_color", "") or self.app.pal["fg"]
+            res = colorchooser.askcolor(color=start, parent=self.dlg, title="Text colour")
+            if res and res[1]:
+                self.app.set_look(text=str(res[1]).lower())
+                show()
+
+        def normal():
+            self.app.set_look(text="")
+            show()
+
+        tk.Button(row, text="Pick a colour\u2026", font=(UI, 9), padx=8, pady=2, command=pick).pack(side="left", padx=(0, 6))
+        tk.Button(row, text="Back to normal", font=(UI, 9), padx=8, pady=2, command=normal).pack(side="left")
+        show()
 
     def _build_title_card(self, parent):
         from toolbox_app import title_colors as tc

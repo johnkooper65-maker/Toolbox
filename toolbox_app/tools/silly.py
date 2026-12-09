@@ -44,8 +44,6 @@ TILES = (("fireplace", "Virtual Fireplace", "A cosy crackling fire for your scre
          ("r34", "Random Rule 34 (18+)", "A random picture or video from Rule 34, Xvideos or Pornhub, or by your own tags. "
                                          "Needs 18+ on and your key."),
          ("hacker", "Hacker screen", "Full-screen green code racing past. Any key closes it."),
-         ("tictactoe", "Tic-tac-toe", "Against a friend or the computer, with four levels."),
-         ("slots", "Slot machine", "Fake credits, five lines, a paytable. Nothing is real."),
          ("typing", "Typing test", "How many words a minute? Pick 15 to 120 seconds and keep your best."),
          ("dualsense", "DualSense trackpad", "Use a connected PlayStation controller's touch pad as a laptop trackpad."),
          ("achievements", "Achievements", "The useless achievements you can collect."),

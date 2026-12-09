@@ -23,6 +23,26 @@ def merge_line(line):
     return out + [0] * (len(line) - len(out)), gained
 
 
+def merge_line_tracked(line):
+    """Like merge_line, and also where every tile went: (new line, points gained, [(from index, to index, value)], merged target indexes)."""
+    tiles = [(i, v) for i, v in enumerate(line) if v]
+    out, gained, moves, merged, k = [], 0, [], set(), 0
+    while k < len(tiles):
+        i, v = tiles[k]
+        if k + 1 < len(tiles) and tiles[k + 1][1] == v:
+            moves.append((i, len(out), v))
+            moves.append((tiles[k + 1][0], len(out), v))
+            merged.add(len(out))
+            out.append(v * 2)
+            gained += v * 2
+            k += 2
+        else:
+            moves.append((i, len(out), v))
+            out.append(v)
+            k += 1
+    return out + [0] * (len(line) - len(out)), gained, moves, merged
+
+
 class Game2048:
     def __init__(self, rng=None, size=4, best=0):
         self.rng = rng or random.Random()
@@ -37,8 +57,29 @@ class Game2048:
         self.over = False
         self.last_new = None              # (row, col) of the tile that just appeared
         self.last_merged = set()
+        self.last_moves = []              # [((row, col) before, (row, col) after, value)] of the last move: what slid where
         self.spawn()
         self.spawn()
+
+    def state(self):
+        """Everything needed to carry on later (saved when the person leaves the game)."""
+        return {"grid": [row[:] for row in self.grid], "score": self.score, "best": self.best, "won": self.won, "over": self.over}
+
+    def load(self, st):
+        """Pick up where state() left off. Returns False (and changes nothing) when the saved data does not fit."""
+        try:
+            grid = [[int(v) for v in row] for row in st["grid"]]
+            if len(grid) != self.size or any(len(row) != self.size for row in grid) or any(v < 0 for row in grid for v in row):
+                return False
+            self.grid = grid
+            self.score = max(0, int(st.get("score", 0)))
+            self.best = max(self.best, int(st.get("best", 0)), self.score)
+            self.won = bool(st.get("won", False))
+            self.over = bool(st.get("over", False)) or not self.can_move()
+            self.last_new, self.last_merged, self.last_moves = None, set(), []
+            return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
 
     def empty(self):
         return [(r, c) for r in range(self.size) for c in range(self.size) if not self.grid[r][c]]
@@ -58,7 +99,7 @@ class Game2048:
             return False
         n = self.size
         before = [row[:] for row in self.grid]
-        gained, merged = 0, set()
+        gained, merged_cells, moves = 0, set(), []
         for i in range(n):
             if d in "LR":
                 line = self.grid[i][:] if d == "L" else self.grid[i][::-1]
@@ -66,17 +107,25 @@ class Game2048:
                 line = [self.grid[r][i] for r in range(n)]
                 if d == "D":
                     line.reverse()
-            new, g = merge_line(line)
+            new, g, mv, mg = merge_line_tracked(line)
             gained += g
-            for k, (a, b) in enumerate(zip(line, new)):          # where did something merge?
-                pass
-            if d in "RD":
+            rev = d in "RD"
+
+            def cell(k, i=i):
+                k = n - 1 - k if rev else k
+                return (i, k) if d in "LR" else (k, i)
+            for src, dst, val in mv:
+                moves.append((cell(src), cell(dst), val))
+            for k in mg:
+                merged_cells.add(cell(k))
+            if rev:
                 new = new[::-1]
             for k in range(n):
                 r, c = (i, k) if d in "LR" else (k, i)
                 self.grid[r][c] = new[k]
         if self.grid == before:
             return False
+        self.last_moves, self.last_merged = moves, merged_cells
         self.score += gained
         self.best = max(self.best, self.score)
         if any(v >= 2048 for row in self.grid for v in row):
@@ -174,6 +223,7 @@ class Invaders:
     ALIEN_W, ALIEN_H = 12.0, 8.0
     PLAYER_Y, PLAYER_W, PLAYER_SPEED = 232.0, 13.0, 110.0
     SHOT_SPEED, BOMB_SPEED = 260.0, 90.0
+    FIRE_COOLDOWN = 0.7                          # seconds between two shots, whatever is still on its way
     POINTS = (30, 20, 20, 10, 10)               # per row from the top
 
     def __init__(self, rng=None):
@@ -183,7 +233,8 @@ class Invaders:
         self.lives = 3
         self.over = False
         self.px = self.W / 2
-        self.shot = None                        # [x, y]
+        self.shots = []                         # [[x, y], ...]: shots on their way up (several can be)
+        self.cooldown = 0.0
         self.start_wave()
 
     def start_wave(self):
@@ -191,7 +242,7 @@ class Invaders:
         self.ox, self.oy = 18.0, 40.0 + min(5, self.level - 1) * 6.0
         self.dir = 1
         self.bombs = []
-        self.shot = None
+        self.shots = []
         self.ufo = None                         # [x, direction]
         self.ufo_wait = self.rng.uniform(12, 25)
         self.anim = 0
@@ -209,9 +260,19 @@ class Invaders:
     def alien_pos(self, c, r):
         return self.ox + c * self.GAP_X, self.oy + r * self.GAP_Y
 
+    @property
+    def shot(self):
+        """The oldest shot still flying (None when there is none)."""
+        return self.shots[0] if self.shots else None
+
+    @shot.setter
+    def shot(self, value):
+        self.shots = [] if value is None else [value]
+
     def speed(self):
+        """How fast the formation moves: slow at first, faster as it thins out (never so fast that it cannot be shot in time)."""
         n = len(self.aliens)
-        return (14 + (self.ROWS * self.COLS - n) * 1.9 + self.level * 4)
+        return 9 + (self.ROWS * self.COLS - n) * 0.75 + min(5, self.level) * 2.0
 
     def bounds(self):
         xs = [c for c, r in self.aliens]
@@ -225,8 +286,11 @@ class Invaders:
             return events
         dt = min(dt, 0.05)
         self.px = max(self.PLAYER_W / 2 + 4, min(self.W - self.PLAYER_W / 2 - 4, self.px + move * self.PLAYER_SPEED * dt))
-        if fire and self.shot is None:
-            self.shot = [self.px, self.PLAYER_Y - 6]
+        self.cooldown = max(0.0, self.cooldown - dt)
+        if fire and self.cooldown <= 0.0:
+            self.shots.append([self.px, self.PLAYER_Y - 6])
+            self.cooldown = self.FIRE_COOLDOWN
+            events.append("fire")
         # the formation
         lo, hi = self.bounds()
         self.ox += self.dir * self.speed() * dt
@@ -234,35 +298,35 @@ class Invaders:
         right = self.ox + hi * self.GAP_X + self.ALIEN_W
         if (self.dir > 0 and right >= self.W - 4) or (self.dir < 0 and left <= 4):
             self.dir = -self.dir
-            self.oy += 8
+            self.oy += 6
             self.ox += self.dir * 1.0
         self.march += dt * self.speed() / 10.0
         self.anim = int(self.march) % 2
-        # my shot
-        if self.shot is not None:
-            self.shot[1] -= self.SHOT_SPEED * dt
-            sx, sy = self.shot
+        # my shots
+        for shot in self.shots[:]:
+            shot[1] -= self.SHOT_SPEED * dt
+            sx, sy = shot
             if sy < 10:
-                self.shot = None
-            else:
-                hit = None
-                for (c, r) in self.aliens:
-                    ax, ay = self.alien_pos(c, r)
-                    if ax - 1 <= sx <= ax + self.ALIEN_W + 1 and ay <= sy <= ay + self.ALIEN_H:
-                        hit = (c, r)
-                        break
-                if hit:
-                    self.aliens.discard(hit)
-                    self.score += self.POINTS[hit[1]]
-                    self.shot = None
-                    events.append("hit")
-                elif self.ufo is not None and abs(sx - (self.ufo[0] + 8)) < 9 and 24 <= sy <= 34:
-                    self.score += self.rng.choice((50, 100, 150, 300))
-                    self.ufo = None
-                    self.shot = None
-                    events.append("ufo")
-                elif self._hit_shield(sx, sy):
-                    self.shot = None
+                self.shots.remove(shot)
+                continue
+            hit = None
+            for (c, r) in self.aliens:
+                ax, ay = self.alien_pos(c, r)
+                if ax - 1 <= sx <= ax + self.ALIEN_W + 1 and ay <= sy <= ay + self.ALIEN_H:
+                    hit = (c, r)
+                    break
+            if hit:
+                self.aliens.discard(hit)
+                self.score += self.POINTS[hit[1]]
+                self.shots.remove(shot)
+                events.append("hit")
+            elif self.ufo is not None and abs(sx - (self.ufo[0] + 8)) < 9 and 24 <= sy <= 34:
+                self.score += self.rng.choice((50, 100, 150, 300))
+                self.ufo = None
+                self.shots.remove(shot)
+                events.append("ufo")
+            elif self._hit_shield(sx, sy):
+                self.shots.remove(shot)
         # bombs
         if self.aliens and len(self.bombs) < 2 + min(2, self.level // 2) and self.rng.random() < dt * (0.8 + self.level * 0.15):
             cols = {}
@@ -280,7 +344,7 @@ class Invaders:
                 self.lives -= 1
                 events.append("lost_life")
                 self.bombs.clear()
-                self.shot = None
+                self.shots = []
                 if self.lives <= 0:
                     self.over = True
                     events.append("over")
@@ -350,6 +414,11 @@ SCATTER = {"blinky": (MAZE_W - 2, -2), "pinky": (1, -2), "inky": (MAZE_W - 1, MA
 class Pacman:
     SPEED, GHOST_SPEED, FRIGHT_SPEED, EYES_SPEED = 5.2, 4.6, 3.0, 9.0
     FRIGHT_S = 6.0
+    FREEZE_S = 0.5                                  # the whole game stops this long when a big dot or a ghost is eaten
+    FRUIT_CELL = (9, 11)
+    FRUITS = (("cherry", 100), ("strawberry", 300), ("orange", 500), ("apple", 700), ("melon", 1000), ("galaxian", 2000), ("bell", 3000), ("key", 5000))
+    FRUIT_AT = (70, 170)                            # a fruit shows up after this many dots were eaten
+    FRUIT_S = 9.0
 
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
@@ -381,6 +450,17 @@ class Pacman:
                 elif ch == "P":
                     self.start = (x, y)
         self.total = len(self.pellets) + len(self.power)
+        self.eaten = 0
+        self.fruit = None                               # {"name", "points", "left"} while a fruit waits in the middle
+        self.fruits_shown = 0
+        self.freeze = 0.0
+        self.popups = []                                # [{"x", "y", "text", "age"}]: the little score texts
+
+    def fruit_kind(self):
+        return self.FRUITS[min(len(self.FRUITS) - 1, self.level - 1)]
+
+    def popup(self, x, y, points):
+        self.popups.append({"x": float(x), "y": float(y), "text": str(points), "age": 0.0})
 
     def reset_actors(self):
         self.pac = {"x": float(self.start[0]), "y": float(self.start[1]), "dir": None}
@@ -537,6 +617,13 @@ class Pacman:
         if self.over or self.won:
             return events
         dt = min(dt, 0.05)
+        for pop in self.popups[:]:
+            pop["age"] += dt
+            if pop["age"] > 1.1:
+                self.popups.remove(pop)
+        if self.freeze > 0:                              # the little pause that makes a big dot or a ghost feel like something
+            self.freeze = max(0.0, self.freeze - dt)
+            return events
         if self.dead_timer > 0:
             self.dead_timer -= dt
             if self.dead_timer <= 0:
@@ -564,10 +651,14 @@ class Pacman:
             if cell in self.pellets:
                 self.pellets.discard(cell)
                 self.score += 10
+                self.eaten += 1
                 events.append("pellet")
             elif cell in self.power:
                 self.power.discard(cell)
                 self.score += 50
+                self.eaten += 1
+                self.popup(cell[0], cell[1], 50)
+                self.freeze = self.FREEZE_S
                 self.fright = self.FRIGHT_S
                 self.combo = 0
                 for g in self.ghosts:
@@ -575,6 +666,19 @@ class Pacman:
                         g["mode"] = "fright"
                         g["turn_back"] = True
                 events.append("power")
+            if self.fruit is not None and math.hypot(self.pac["x"] - self.FRUIT_CELL[0], self.pac["y"] - self.FRUIT_CELL[1]) < 0.6:
+                self.score += self.fruit["points"]
+                self.popup(self.FRUIT_CELL[0], self.FRUIT_CELL[1], self.fruit["points"])
+                self.fruit = None
+                events.append("fruit")
+        if self.fruit is not None:
+            self.fruit["left"] -= dt
+            if self.fruit["left"] <= 0:
+                self.fruit = None
+        elif self.fruits_shown < len(self.FRUIT_AT) and self.eaten >= self.FRUIT_AT[self.fruits_shown]:
+            name, points = self.fruit_kind()
+            self.fruit = {"name": name, "points": points, "left": self.FRUIT_S}
+            self.fruits_shown += 1
         for g in self.ghosts:
             if g["mode"] == "house":
                 g["release"] -= dt
@@ -600,7 +704,10 @@ class Pacman:
             if math.hypot(g["x"] - self.pac["x"], g["y"] - self.pac["y"]) < 0.55:
                 if g["mode"] == "fright":
                     self.combo += 1
-                    self.score += 200 * (2 ** (self.combo - 1))
+                    pts = 200 * (2 ** (self.combo - 1))
+                    self.score += pts
+                    self.popup(g["x"], g["y"], pts)
+                    self.freeze = self.FREEZE_S
                     g["mode"] = "eyes"
                     events.append("ghost")
                 else:
@@ -627,10 +734,12 @@ def cell_in_tunnel(g):
 
 # ============================================================================================ Pinball
 class Pinball:
+    """A small space table: six bumpers, three rollover lanes at the top, two slingshots above the flippers and two side lanes."""
     W, H = 300.0, 520.0
     R = 7.0
     GRAVITY = 820.0
-    BUMPERS = ((105.0, 150.0, 17.0), (195.0, 150.0, 17.0), (150.0, 215.0, 17.0))
+    BUMPERS = ((105.0, 150.0, 17.0), (195.0, 150.0, 17.0), (150.0, 215.0, 17.0),
+               (150.0, 92.0, 12.0), (62.0, 232.0, 11.0), (238.0, 232.0, 11.0))
     FLIP_LEN = 40.0
     PIV_L, PIV_R = (108.0, 470.0), (192.0, 470.0)
     REST, UP = math.radians(36), math.radians(-30)             # flipper angles below / above the horizontal
@@ -638,6 +747,14 @@ class Pinball:
     WALLS = (((10, 20), (10, 400)), ((290, 20), (290, 400)),                 # the sides
              ((10, 20), (60, 6)), ((60, 6), (240, 6)), ((240, 6), (290, 20)),   # the top
              ((10, 400), (108, 470)), ((290, 400), (192, 470)))                 # the slopes into the flippers
+    GUIDES = (((34, 335), (34, 385)), ((34, 385), (94, 428)),                   # the left side lane
+              ((266, 335), (266, 385)), ((266, 385), (206, 428)),               # the right side lane
+              ((122, 24), (122, 52)), ((178, 24), (178, 52)),                   # the posts between the top lanes
+              ((70, 24), (70, 52)), ((230, 24), (230, 52)))                     # (the ball can touch these from both sides)
+    SLINGS = (((52, 318), (92, 396)), ((248, 318), (208, 396)))              # the kickers: their long edge pushes the ball away
+    SLING_BODY = (((52, 318), (52, 380)), ((52, 380), (92, 396)), ((248, 318), (248, 380)), ((248, 380), (208, 396)))
+    LANES = ((70, 122), (122, 178), (178, 230))                              # x range of the three rollover lanes at the top
+    LANE_Y = 44.0
 
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
@@ -648,6 +765,8 @@ class Pinball:
         self.la, self.ra = self.REST, self.REST
         self.ball = None
         self.flash = {}
+        self.lanes = [False, False, False]                      # which rollover lanes are lit
+        self.sling_flash = {}
         self.serve()
 
     def serve(self):
@@ -675,10 +794,11 @@ class Pinball:
             self._flippers(h)
             if self.ball is not None:
                 self._ball(h, events)
-        for k in list(self.flash):
-            self.flash[k] -= dt
-            if self.flash[k] <= 0:
-                del self.flash[k]
+        for table in (self.flash, self.sling_flash):
+            for k in list(table):
+                table[k] -= dt
+                if table[k] <= 0:
+                    del table[k]
         return events
 
     def _flippers(self, h):
@@ -707,6 +827,26 @@ class Pinball:
         b["y"] += b["vy"] * h
         for (a, c) in self.WALLS:
             self._segment(a, c, 0.0, None, 0.5, inside=(self.W / 2, 250.0))
+        for (a, c) in self.GUIDES + self.SLING_BODY:
+            self._segment(a, c, 0.0, None, 0.5)
+        for i, (a, c) in enumerate(self.SLINGS):
+            if self._segment(a, c, 0.0, None, 0.5):
+                nx, ny = self._normal
+                b["vx"] += nx * 230.0
+                b["vy"] += ny * 230.0
+                self.score += 10
+                self.sling_flash[i] = 0.12
+                events.append("sling")
+        if b["y"] < self.LANE_Y:                                                  # rolling over the lanes at the top
+            for i, (x0, x1) in enumerate(self.LANES):
+                if x0 < b["x"] < x1 and not self.lanes[i]:
+                    self.lanes[i] = True
+                    self.score += 50
+                    events.append("lane")
+                    if all(self.lanes):
+                        self.score += 1000
+                        self.lanes = [False, False, False]
+                        events.append("lanes")
         for side in "LR":
             a, c = self.flipper_seg(side)
             w = (self.lw if side == "L" else self.rw)
@@ -727,7 +867,7 @@ class Pinball:
                 kick = 330.0
                 b["vx"] += nx * kick * 0.5
                 b["vy"] += ny * kick * 0.5
-                self.score += 100
+                self.score += 100 if br > 12 else 150
                 self.flash[i] = 0.15
                 events.append("bumper")
         if b["y"] > 492.0 or b["x"] < -30 or b["x"] > self.W + 30:                 # below the flippers: gone
@@ -765,6 +905,7 @@ class Pinball:
             if sd < 0:
                 b["x"] += px * (self.R - sd + 0.05)
                 b["y"] += py * (self.R - sd + 0.05)
+                self._normal = (px, py)
                 vn = b["vx"] * px + b["vy"] * py
                 if vn < 0:
                     b["vx"] -= (1 + bounce) * vn * px
@@ -783,6 +924,7 @@ class Pinball:
         else:
             nx, ny = dx / d, dy / d
         b["x"], b["y"] = qx + nx * (self.R + 0.05), qy + ny * (self.R + 0.05)
+        self._normal = (nx, ny)
         wx = wy = 0.0
         if omega and pivot is not None:
             rx, ry = qx - pivot[0], qy - pivot[1]

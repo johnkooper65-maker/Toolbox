@@ -284,6 +284,7 @@ class Launcher:
             self.mode = "dark"
         self.scheme = cfg.get("scheme") if cfg.get("scheme") in SCHEMES or cfg.get("scheme") == "Custom" else "Default"
         self.scheme_color = cfg.get("scheme_color") if valid_color(cfg.get("scheme_color")) else ""
+        self.text_color = cfg.get("text_color") if valid_color(cfg.get("text_color")) else ""
         if self.scheme == "Custom" and not self.scheme_color:
             self.scheme = "Default"
         self.snow_mode = cfg.get("snow") if cfg.get("snow") in themes.SNOW_MODES else "december"
@@ -411,10 +412,12 @@ class Launcher:
         elif action == "spicychat":
             system.set_setting("secret_spicychat", True)
             self.refresh_grid(animate=True)
-        elif action == "pickaxe" and self.grid_widget is not None:
-            self.grid_widget.secret.reset_code()
+        elif action == "pickaxe":                              # the RESET code: every secret can be tried again
+            self.secrets.reset_all()
         elif action == "cursor":
             self.secrets.unlock_cursor_skins(by_code=True)
+        elif action == "spawn_cursor":
+            self.secrets.spawn_cursor_soon()
 
     def refresh_gold(self):
         """The title bar turns gold once every achievement is earned, or the colour picked in Settings (Windows 11 only)."""
@@ -1233,7 +1236,12 @@ class Launcher:
     # ---------- theme ----------
     @property
     def pal(self):
-        return build_palette(self.mode, self.scheme, self.live_accent() or None, self.scheme_color)
+        return build_palette(self.mode, self.scheme, self.live_accent() or None, self.scheme_color, self.active_text_color())
+
+    def active_text_color(self):
+        """The text colour the person picked (Settings > Appearance; found with the title letters), '' for the theme's own."""
+        tc = getattr(self, "text_color", "")
+        return tc if tc and system.get_setting("secret_title_colours", False) else ""
 
     RGB_TICK_MS = 70
 
@@ -1343,7 +1351,7 @@ class Launcher:
             except tk.TclError:
                 pass
 
-    def set_look(self, mode=None, scheme=None, accent=None, scheme_color=None, save=True):
+    def set_look(self, mode=None, scheme=None, accent=None, scheme_color=None, save=True, text=None):
         """Change dark mode / colour scheme / accent colour (None = leave as it is) and repaint.
         scheme "Custom" uses `scheme_color`, any colour. save=False is for the automatic changes (time of day, season):
         the look the person chose stays what is saved."""
@@ -1355,9 +1363,11 @@ class Launcher:
             self.scheme_color = scheme_color
         if accent is not None:
             self.accent = accent
+        if text is not None:
+            self.text_color = text if valid_color(text) else ""
         if save:
             save_config({"theme": self.mode, "scheme": self.scheme, "accent": self.accent,
-                         "scheme_color": self.scheme_color})
+                         "scheme_color": self.scheme_color, "text_color": self.text_color})
         self.ach.event("client")
         self.rgb_sync()
         self.apply_theme()
@@ -3399,6 +3409,11 @@ class Launcher:
         """On the home screen, typing a letter starts searching (Ctrl+F also jumps to the search box)."""
         if self.tool is not None or self.grid_widget is None or not self.root.winfo_viewable():
             return None
+        try:
+            if self.secrets.konami.is_next(event.keysym):
+                return None                                 # the cheat code is being typed: B and A must not start a search
+        except Exception:                                    # noqa: BLE001
+            pass
         if self.layout == "workspace":
             return None                                     # typing goes to the tools in the windows
         if not self.search_visible:
@@ -3475,6 +3490,7 @@ class Launcher:
         if win is not None and win.dlg.winfo_exists():
             win.dlg.destroy()
         self.mode, self.scheme, self.accent, self.scheme_color = "dark", "Default", "", ""
+        self.text_color = ""
         self.rgb_sync()
         theme.set_text_scale(1.0)
         theme.apply_named_fonts(self.root)

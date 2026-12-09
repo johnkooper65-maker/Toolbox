@@ -12,6 +12,8 @@ from toolbox_app.hammer import HammerMode
 from toolbox_app.secret_windy import WindyCursor, spawn_chance
 
 ARCADE, SKINS, PLUS, TITLE, HAMMER = "secret_arcade", "secret_cursor", "secret_plus_free", "secret_title_colours", "secret_hammer"
+AGAIN = "secret_again"                           # secrets the RESET code opened for another try: "windy", "matrix", "plus", "title"
+SPAWN_WAIT_MS = 10 * 1000                        # the SPAWN_CURSOR code: this long, then the next roll is a sure thing
 ROLL_EVERY_MS = 5 * 60 * 1000                    # also roll now and then while one screen stays open
 
 
@@ -24,6 +26,7 @@ class Secrets:
         self.overlay = None
         self.reboot = None                         # the crack secret's reboot film while it plays
         self.busy_flag = False
+        self.force_spawn = False
         self.hammer = HammerMode(app, restore_cursor=self.apply_cursor_skin)
         root = app.root
         root.bind_all("<KeyPress>", self._key, add="+")
@@ -33,6 +36,36 @@ class Secrets:
     @staticmethod
     def on(flag):
         return bool(system.get_setting(flag, False))
+
+    # ---- RESET: every secret can be tried again (what was unlocked stays unlocked)
+    def again(self, name):
+        raw = system.get_setting(AGAIN, [])
+        return isinstance(raw, list) and name in raw
+
+    def clear_again(self, name):
+        raw = system.get_setting(AGAIN, [])
+        if isinstance(raw, list) and name in raw:
+            system.set_setting(AGAIN, [n for n in raw if n != name])
+
+    def reset_all(self):
+        """The RESET code: the pickaxe, the crack, the windy cursor, the + button and the title letters can all be found once more."""
+        system.set_setting(AGAIN, ["windy", "matrix", "plus", "title"])
+        system.set_setting("title_found", [])
+        grid = getattr(self.app, "grid_widget", None)
+        try:
+            if grid is not None:
+                grid.secret.reset_code()
+                grid.plus_secret_reset()
+        except Exception:                                    # noqa: BLE001
+            pass
+        return True
+
+    def spawn_cursor_soon(self):
+        """The SPAWN_CURSOR code: in 10 seconds the next roll (a screen change, or the timer) is guaranteed to send the cursor."""
+        def arm():
+            self.force_spawn = True
+        self.app.root.after(SPAWN_WAIT_MS, arm)
+        return True
 
     def busy(self):
         grid = getattr(self.app, "grid_widget", None)
@@ -70,7 +103,13 @@ class Secrets:
     # ---- the windy cursor
     def screen_changed(self):
         """The person went to another screen (menu, a tool). 1 in 100: a cursor dashes across."""
-        if self.on(SKINS) or self.windy.active() or self.busy():
+        if self.windy.active() or self.busy():
+            return False
+        if self.force_spawn:
+            self.force_spawn = False
+            self.app.root.after(900, self.windy.spawn)
+            return True
+        if self.on(SKINS) and not self.again("windy"):
             return False
         if spawn_chance(self.rng):
             self.app.root.after(900, self.windy.spawn)
@@ -89,6 +128,7 @@ class Secrets:
 
     def unlock_cursor_skins(self, by_code=False):
         system.set_setting(SKINS, True)
+        self.clear_again("windy")
         achievements.secret("windy")
         self._settings_changed()
         return True
@@ -117,6 +157,7 @@ class Secrets:
     def _reboot_done(self):
         self.reboot = None
         self.busy_flag = False
+        self.clear_again("matrix")
         self.unlock(HAMMER, "matrix")
 
     # ---- the other unlocks

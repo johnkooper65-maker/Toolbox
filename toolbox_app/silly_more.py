@@ -274,16 +274,22 @@ def ttt_move(board, me, level, rng=random):
 
 
 # ================================================================ Slot machine
-SYMBOLS = ("cherry", "lemon", "orange", "plum", "bell", "bar", "seven", "diamond")
+SYMBOLS = ("cherry", "lemon", "orange", "clover", "bell", "bar", "seven", "diamond")
 # how many of each symbol sit on a reel strip (the strip is what the reel turns through)
-STRIP = {"cherry": 5, "lemon": 5, "orange": 4, "plum": 3, "bell": 2, "bar": 2, "seven": 1, "diamond": 1}
+STRIP = {"cherry": 5, "lemon": 5, "orange": 4, "clover": 3, "bell": 2, "bar": 2, "seven": 1, "diamond": 1}
 # paid for three in a row on a line, times the bet on that line
-PAYOUT = {"cherry": 10, "lemon": 15, "orange": 25, "plum": 45, "bell": 90, "bar": 175, "seven": 400, "diamond": 1000}
-TWO_CHERRIES = 4                                                # two cherries from the left of a line
-PAYLINES = ((1, 1, 1), (0, 0, 0), (2, 2, 2), (0, 1, 2), (2, 1, 0))     # row index per reel: middle, top, bottom, two diagonals
+PAYOUT = {"cherry": 12, "lemon": 18, "orange": 30, "clover": 55, "bell": 110, "bar": 210, "seven": 480, "diamond": 1200}
+TWO_CHERRIES = 5                                                # two cherries from the left of a line
+# The patterns of the 3x3 grid, as (row, column) cells: the three rows, the two diagonals and the three columns. A pattern wins when
+# its three cells show the same symbol (two cherries at the start of a pattern pay a little).
+PATTERNS = (((1, 0), (1, 1), (1, 2)), ((0, 0), (0, 1), (0, 2)), ((2, 0), (2, 1), (2, 2)),
+            ((0, 0), (1, 1), (2, 2)), ((2, 0), (1, 1), (0, 2)),
+            ((0, 0), (1, 0), (2, 0)), ((0, 1), (1, 1), (2, 1)), ((0, 2), (1, 2), (2, 2)))
+PATTERN_NAMES = ("Middle row", "Top row", "Bottom row", "Diagonal down", "Diagonal up", "Left column", "Middle column", "Right column")
+PAYLINES = tuple(tuple(r for r, _c in pat) for pat in PATTERNS)         # (kept for the rows of the old five lines; the cells are in PATTERNS)
 START_CREDITS = 1000
 BETS = (1, 2, 5, 10, 25, 50, 100)
-MAX_LINES = len(PAYLINES)
+MAX_LINES = len(PATTERNS)
 
 
 def make_strip(rng=random):
@@ -347,8 +353,8 @@ class SlotMachine:
         """[(line number, symbols, win)] and the total win for the picture."""
         bet = self.bet if bet is None else bet
         wins, total = [], 0
-        for n, line in enumerate(PAYLINES[: (self.lines if lines is None else lines)]):
-            symbols = [rows[line[i]][i] for i in range(3)]
+        for n in range(self.lines if lines is None else lines):
+            symbols = [rows[r][c] for r, c in PATTERNS[n]]
             w = line_win(symbols, bet)
             if w:
                 wins.append((n, symbols, w))

@@ -35,3 +35,41 @@ PICS = {
     "ukjK9E8Ti+j2KP4De56AZe0oWssAAAAASUVORK5CYII=",
         (1, 1)),
 }
+
+
+# The hover pointer of the two picture skins (drawn by hand, not made by glowing the normal one): id -> (PNG as base64, hotspot).
+HOVER = {
+    "outline": (
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAC8UlEQVR4Xu2Wz0tUURTHP28cp99NEZUyu0AYghpsQGoRREt3wSDMalpIUm0m"
+    "Q1q0qZW4MFxI5NDGlVAgb6G08D/QAh+N/4BBUK0q6zVavfjKvfZ8OfqezqKFXzjMDPPuO9977vl+74HNSAEHgafACvAeuANkgUNAGnAia1oK"
+    "Jah2dnYGrusG4+PjgeM4v4DrwElDoq2lGUPQzjLAy2q1GjQajfXo7u4OgIdAB3AMaG8lAZXcQgT0u629/W+OTEac1o9FoT9UgfC6PUElD0Mv"
+    "3uqM9ZwIrAI6EkGfv02oSrtCmMB2zXUTuAjUgTcmPgE/TVgyiYlEKyASm4hMTEwwPz/f4Xle7+LiYq/neaysSCC8Bu4DnqnMmqlKYhIWOtsj"
+    "gDs0NLTRhLYZ7afv+0G9Xg8qlYoSfQGu7UUhWzXhtkilUnR1dVGr1ejr65MqHgOHjYK0iUQ+IQIKHYU6XBG7wyuVisheiigkEQElPgo8Ai4D"
+    "S8CJuO1sJCrS0qre1UxFTaEFz/L5/L3h4eErhUKhH7gal0AISm79IVEFRODG2NgYg4ODzM3N0dPTs4v8/6onLkTg48LCwvrz2WyWmZkZisVi"
+    "3PUtQdlxnEatVmsqvagU7e/Z2VlJ8TNwAciZuyLqLdurCngVBMHtgYGBtcnJyUQ7WlpSz/IuZMcilNiIpOHTQL/jOKtxKyFDKhaLSvYcyANn"
+    "jR8kvq4lI0nxDHArLonR0VHrhJoVzgGnjB/E9hELLZCO5WraxY4kpqamgnQ6rQvoAXDenP9xY2SJZGgftm54wJSx5DjOk3K5nCmVSuRyOXzf"
+    "Z3l5Gdd1mZ6e1sUzArwAvpr4HrmuYyHMNkxC85+c8S4gY5A7KukH4C2gbtXV/M2EDzTM1ZyoCaPlsiR0JBpARERVsZOQoNKLzI9QaFDRbKAB"
+    "JRGimtUL9CLtQt+VSGTCY5h9Rv/ZsANJYjRrmI35cAuPt+SUdNeTkMVOHWsnpOhz1nASnfc+9rGP/xJ/AH5bc/vYXqoNAAAAAElFTkSuQmCC",
+        (6, 1)),
+    "buddy": (
+    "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",
+        (12, 1)),
+}

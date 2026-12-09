@@ -2031,7 +2031,12 @@ class ToolGrid(tk.Frame):
         if self.secret.busy() or self._pd is not None:
             return
         self.tip.cancel()
-        if getattr(self.host, "plus_free", lambda: False)():
+        freed = getattr(self.host, "plus_free", lambda: False)() and not self._plus_again()
+        if freed:
+            if event.state & 0x1:                                   # Shift + click is for carrying the button, not for pressing it
+                return
+            if time.time() - getattr(self, "_plus_dragged_at", 0.0) < 0.4:
+                return                                              # the click that ended a carry
             self.host.open_add_panel()
             return
         sec = self._plus_secret
@@ -2053,6 +2058,18 @@ class ToolGrid(tk.Frame):
             except Exception:                                       # noqa: BLE001
                 pass
             self._plus_start_shaking()
+
+    def _plus_again(self):
+        hub = getattr(self.host, "secrets", None)
+        try:
+            return bool(hub is not None and hub.again("plus"))
+        except Exception:                                           # noqa: BLE001
+            return False
+
+    def plus_secret_reset(self):
+        """The RESET code: the five pokes count from the start again."""
+        self._plus_stop_shaking()
+        self._plus_secret.update({"clicks": 0, "last": 0.0, "shaking": False, "until": 0.0})
 
     def _plus_start_shaking(self):
         sec = self._plus_secret
@@ -2120,6 +2137,7 @@ class ToolGrid(tk.Frame):
                 if setter is not None:
                     setter(target)
                 self.redraw(animate=True)
+                self.host.secrets.clear_again("plus")
                 self.host.secrets.unlock("secret_plus_free", "plus")
         step()
 
@@ -2180,6 +2198,7 @@ class ToolGrid(tk.Frame):
         if d is None:
             return False
         self._pd = None
+        self._plus_dragged_at = time.time()
         self.canvas.delete("pmark")
         try:
             self.canvas.configure(cursor="")

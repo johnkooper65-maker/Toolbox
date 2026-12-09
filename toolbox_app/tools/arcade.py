@@ -1,40 +1,46 @@
 """Mini arcade: a hidden tool (found with a secret). A game-select screen in the style of an old console's cartridge menu, with
-retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man and Space Invaders."""
+retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine and Tic-tac-toe."""
 import math
 import random
 import time
 import tkinter as tk
 
-from toolbox_app import dpi, theme
+from toolbox_app import arcade_audio, dpi, theme
 from toolbox_app.core import BaseTool, load_config, save_config
 from toolbox_app.tools import arcade_games as ag
+from toolbox_app.tools import silly_apps as sa
 from toolbox_app.tools import silly_games as sg
 
 SETTINGS_KEY = "arcade"
 FONT = "Courier New"
-ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders")
+ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe")
+TOP_ROW = 5                                               # cards on the first row (the rest are centred below)
+MOVED_KEYS = ("mines", "pong", "slots", "ttt_mode", "ttt_level", "ttt_side")     # settings these games kept in Silly before
 INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
         "snake": ("Snake", "Eat the apples, don't bite your tail."),
         "mines": ("Minesweeper", "Any size, any number of mines. Remembers your best times."),
         "pong": ("Pong", "The classic. Against the computer (three levels) or a friend."),
-        "pinball": ("Pinball", "Three balls, three bumpers, two flippers."),
+        "pinball": ("Pinball", "Space table: bumpers, lanes, kickers and two flippers."),
         "pacman": ("Pac-Man", "Eat every dot and keep away from the ghosts."),
-        "invaders": ("Space Invaders", "Shoot the descending aliens before they land.")}
-MENU_W, MENU_H = 640, 440
-CARD_W, CARD_H = 136, 128
+        "invaders": ("Space Invaders", "Shoot the descending aliens before they land."),
+        "slots": ("Slot machine", "Fake credits, five lines, a paytable. Nothing is real."),
+        "tictactoe": ("Tic-tac-toe", "Against a friend or the computer, with four levels.")}
+MENU_W, MENU_H = 780, 440
+CARD_W, CARD_H = 136, 122
+CARDS_Y, ROW_GAP = 106, 14
 TITLE_COLORS = ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0", "#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b")
 STARS = tuple((random.Random(i * 31 + 7).randrange(MENU_W), random.Random(i * 17 + 3).randrange(MENU_H), i % 3) for i in range(60))
 
 
 def card_positions():
-    """(x, y) of each card's top-left corner in menu units: four on the first row, three centred on the second."""
+    """(x, y) of each card's top-left corner in menu units: TOP_ROW on the first row, the rest centred on the second."""
     out = []
     gap = 16
     for i in range(len(ORDER)):
-        row, col = (0, i) if i < 4 else (1, i - 4)
-        n = 4 if row == 0 else len(ORDER) - 4
+        row, col = (0, i) if i < TOP_ROW else (1, i - TOP_ROW)
+        n = TOP_ROW if row == 0 else len(ORDER) - TOP_ROW
         x0 = (MENU_W - (n * CARD_W + (n - 1) * gap)) / 2
-        out.append((x0 + col * (CARD_W + gap), 96 + row * (CARD_H + 18)))
+        out.append((x0 + col * (CARD_W + gap), CARDS_Y + row * (CARD_H + ROW_GAP)))
     return out
 
 
@@ -46,9 +52,9 @@ def move_selection(i, key):
     if key == "Right":
         return (i + 1) % n
     if key == "Up":
-        return i - 4 if i >= 4 else min(i + 4, n - 1) if i + 4 < n else i
+        return i - TOP_ROW if i >= TOP_ROW else min(i + TOP_ROW, n - 1)
     if key == "Down":
-        return min(i + 4, n - 1) if i < 4 else i - 4
+        return min(i + TOP_ROW, n - 1) if i < TOP_ROW else i - TOP_ROW
     return i
 
 
@@ -64,7 +70,7 @@ class Pix:
 
     def text(self, x, y, s, size, fill, anchor="center", bold=True):
         return self.c.create_text(self.ox + x * self.k, self.oy + y * self.k, text=s, fill=fill, anchor=anchor,
-                                  font=(FONT, max(6, int(size * self.k)), "bold" if bold else "normal"))
+                                  font=(FONT, -max(8, round(size * self.k * 1.333)), "bold" if bold else "normal"))
 
     def oval(self, cx, cy, r, fill, outline=""):
         k = self.k
@@ -151,12 +157,12 @@ def cover_pong(p, x, y, w, h, t):
 
 def cover_pinball(p, x, y, w, h, t):
     bands(p, x, y, w, h, ("#1a0a3a", "#2a1060", "#1a0a3a"))
-    for cx, cy in ((x + 30, y + 22), (x + w - 30, y + 22), (x + w / 2, y + 40)):
-        p.oval(cx, cy, 11, "#ff3b8d", "#ffffff")
-        p.oval(cx, cy, 5, "#ffffff" if int(t * 3) % 2 else "#8a1b4f")
+    for cx, cy in ((x + 28, y + 20), (x + w - 28, y + 20), (x + w / 2, y + 24)):
+        p.oval(cx, cy, 10, "#ff3b8d", "#ffffff")
+        p.oval(cx, cy, 4.5, "#ffffff" if int(t * 3) % 2 else "#8a1b4f")
     p.rect(x + 22, y + h - 14, 30, 5, "#37d9ff")
     p.rect(x + w - 52, y + h - 14, 30, 5, "#37d9ff")
-    p.oval(x + w / 2 + math.sin(t * 2) * 26, y + 14 + abs(math.sin(t * 2.3)) * 30, 5, "#e8e8f0", "#ffffff")
+    p.oval(x + w / 2 + math.sin(t * 2) * 30, y + 52 + abs(math.sin(t * 2.3)) * 10, 4.5, "#e8e8f0", "#ffffff")   # rolls below the bumpers, never through them
 
 
 def cover_pacman(p, x, y, w, h, t):
@@ -187,8 +193,49 @@ def cover_invaders(p, x, y, w, h, t):
     p.rect(x + w / 2 - 1, y + h - 36, 2, 12, "#ffffff")
 
 
+def cover_slots(p, x, y, w, h, t):
+    bands(p, x, y, w, h, ("#3a0a12", "#5a1020", "#3a0a12"))
+    p.rect(x + 10, y + 8, w - 20, h - 22, "#ffd23a")
+    p.rect(x + 13, y + 11, w - 26, h - 28, "#150508")
+    rw = (w - 26 - 8) / 3
+    spin = int(t * 6) % 3
+    faces = (("7", "#ff3b3b"), ("7", "#ff3b3b"), ("7", "#ff3b3b"))
+    for i in range(3):
+        rx = x + 15 + i * (rw + 2)
+        p.rect(rx, y + 14, rw, h - 34, "#fff6e0")
+        if (int(t * 1.2) % 4 == 3) and i == spin:
+            p.text(rx + rw / 2, y + h / 2 - 6, ("?", "*", "$")[int(t * 10) % 3], 20, "#888888")
+        else:
+            p.text(rx + rw / 2, y + h / 2 - 6, faces[i][0], 22, faces[i][1])
+    p.rect(x + 10, y + h / 2 - 7, w - 20, 2, "#37d97a")                                   # the win line
+    for i in range(7):
+        p.oval(x + 16 + i * (w - 32) / 6, y + h - 7, 2.2, "#ffffff" if (int(t * 4) + i) % 2 else "#ffd23a")
+
+
+def cover_tictactoe(p, x, y, w, h, t):
+    p.rect(x, y, w, h, "#12304a")
+    s = min(w, h) - 14
+    ox, oy = x + (w - s) / 2, y + (h - s) / 2
+    c = s / 3
+    for i in (1, 2):
+        p.rect(ox + i * c - 1.5, oy, 3, s, "#e8f1ff")
+        p.rect(ox, oy + i * c - 1.5, s, 3, "#e8f1ff")
+    for (cx, cy) in ((0, 0), (1, 1), (2, 2)):                                             # X, X, X on the diagonal
+        mx, my = ox + cx * c + c / 2, oy + cy * c + c / 2
+        r = c * 0.28
+        for d in (-1, 1):
+            for k in range(-int(r), int(r) + 1):
+                p.rect(mx + k - 1, my + d * k - 1, 2.6, 2.6, "#ff6b6b")
+    for (cx, cy) in ((1, 0), (0, 2)):
+        mx, my = ox + cx * c + c / 2, oy + cy * c + c / 2
+        p.oval(mx, my, c * 0.3, "#4ac8ff")
+        p.oval(mx, my, c * 0.19, "#12304a")
+    if int(t * 2) % 2 == 0:
+        p.rect(ox + 2, oy + 2, 1, 1, "#12304a")
+
+
 COVERS = {"2048": cover_2048, "snake": cover_snake, "mines": cover_mines, "pong": cover_pong, "pinball": cover_pinball,
-          "pacman": cover_pacman, "invaders": cover_invaders}
+          "pacman": cover_pacman, "invaders": cover_invaders, "slots": cover_slots, "tictactoe": cover_tictactoe}
 
 
 class ArcadeTool(BaseTool):
@@ -201,11 +248,14 @@ class ArcadeTool(BaseTool):
         super().__init__(parent, on_back)
         cfg = load_config().get(SETTINGS_KEY, {})
         self.cfg = cfg if isinstance(cfg, dict) else {}
-        for key in ("mines", "pong"):                         # these two used to live in Silly: keep their settings and best times
+        for key in MOVED_KEYS:                                # these games used to live in Silly: keep their settings, best times and credits
             if key not in self.cfg:
                 old = load_config().get("silly", {})
-                if isinstance(old, dict) and isinstance(old.get(key), dict):
-                    self.cfg[key] = dict(old[key])
+                if isinstance(old, dict) and key in old:
+                    self.cfg[key] = dict(old[key]) if isinstance(old[key], dict) else old[key]
+        vol = self.cfg.get("volume")
+        self.volume = vol if isinstance(vol, (int, float)) and 0 <= vol <= 100 else arcade_audio.DEFAULT_VOLUME
+        arcade_audio.set_volume(self.volume)
         self.app = None
         self.app_key = None
         self.sel = 0
@@ -276,6 +326,17 @@ class ArcadeTool(BaseTool):
         self.clear_content()
         self.back_btn.pack_forget()
         self.save()
+        bar = tk.Frame(self.content)                                  # the volume slider, under the picture (all the games use it)
+        bar.pack(side="bottom", fill="x", pady=(6, 0))
+        tk.Label(bar, text="Volume").pack(side="left", padx=(8, 6))
+        self.vol_scale = tk.Scale(bar, from_=0, to=100, orient="horizontal", showvalue=False, length=dpi.px(220), command=self.set_volume)
+        self.vol_scale.set(int(self.volume))
+        self.vol_scale.pack(side="left")
+        self.vol_label = tk.Label(bar, text=f"{int(self.volume)}%", width=5, anchor="w")
+        self.vol_label.pack(side="left", padx=6)
+        self.vol_scale.bind("<ButtonRelease-1>", self.volume_released)
+        self.vol_bar = bar
+        self.theme_it(bar)
         c = tk.Canvas(self.content, width=dpi.px(MENU_W), height=dpi.px(MENU_H), bg="#0b0f3a", highlightthickness=0, takefocus=1)
         c._own_bg = True
         c.pack(fill="both", expand=True)
@@ -287,6 +348,25 @@ class ArcadeTool(BaseTool):
         c.focus_set()
         self.draw_menu()
         self.tick_menu()
+
+    def set_volume(self, value):
+        try:
+            v = int(float(value))
+        except (TypeError, ValueError):
+            return
+        self.volume = v
+        arcade_audio.set_volume(v)
+        self.cfg["volume"] = v
+        try:
+            self.vol_label.config(text=f"{v}%")
+        except (tk.TclError, AttributeError):
+            pass
+
+    def volume_released(self, _e=None):
+        self.save()
+        arcade_audio.play("menu_pick")                                 # so you hear how loud it is
+        if self.menu is not None:
+            self.menu.focus_set()
 
     def tick_menu(self):
         self.menu_job = None
@@ -319,13 +399,14 @@ class ArcadeTool(BaseTool):
                     p.rect(sx, sy, 2, 2, "#c8d0ff" if sz else "#ffffff")
             # the title
             title = "MINI ARCADE"
+            step = 24                                                     # a letter is about 18 wide: leave a gap between them
             for i, ch in enumerate(title):
-                x = MENU_W / 2 - len(title) * 17 / 2 + i * 17 + 8
-                y = 40 + math.sin(t * 3 + i * 0.5) * 3
-                p.text(x + 2, y + 2, ch, 28, "#000000")
-                p.text(x, y, ch, 28, TITLE_COLORS[i % len(TITLE_COLORS)])
+                x = MENU_W / 2 - len(title) * step / 2 + i * step + step / 2
+                y = 36 + math.sin(t * 3 + i * 0.5) * 3
+                p.text(x + 2, y + 2, ch, 22, "#000000")
+                p.text(x, y, ch, 22, TITLE_COLORS[i % len(TITLE_COLORS)])
             if int(t * 2) % 2 == 0:
-                p.text(MENU_W / 2, 74, "SELECT A GAME", 11, "#ffffff")
+                p.text(MENU_W / 2, 78, "SELECT A GAME", 10, "#ffffff")
             # the cards
             for i, (gid, (x, y)) in enumerate(zip(ORDER, card_positions())):
                 on = i == self.sel
@@ -335,7 +416,7 @@ class ArcadeTool(BaseTool):
                 p.rect(x - 2, y - 2, CARD_W + 4, CARD_H + 4, "#000000")
                 COVERS[gid](p, x + 4, y + 4, CARD_W - 8, CARD_H - 38, t)
                 p.rect(x + 4, y + CARD_H - 30, CARD_W - 8, 24, "#e6e6f0" if on else "#9aa0c8")
-                p.text(x + CARD_W / 2, y + CARD_H - 18, INFO[gid][0].upper(), min(11, 96 / (len(INFO[gid][0]) * 0.66)), "#101030")
+                p.text(x + CARD_W / 2, y + CARD_H - 18, INFO[gid][0].upper(), min(11, 112 / (len(INFO[gid][0]) * 0.8)), "#101030")
                 if on:                                                    # the little pointer
                     px = x + CARD_W / 2
                     for r in range(4):
@@ -345,8 +426,8 @@ class ArcadeTool(BaseTool):
             p.rect(30, 398, MENU_W - 60, 32, "#000000", "#ffd23a")
             best = (self.cfg.get("best") or {}).get(gid)
             line = INFO[gid][1] + (f"   HI {best}" if best else "")
-            p.text(MENU_W / 2, 414, line[:70], 9, "#ffffff")
-            p.text(MENU_W / 2, 388, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
+            p.text(MENU_W / 2, 414, line[:80], 9, "#ffffff")
+            p.text(MENU_W / 2, 386, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
         except tk.TclError:
             pass
 
@@ -363,6 +444,7 @@ class ArcadeTool(BaseTool):
         i = self.hit(e.x, e.y)
         if i is not None and i != self.sel:
             self.sel = i
+            arcade_audio.play("menu_move")
 
     def menu_click(self, e):
         self.menu.focus_set()
@@ -373,13 +455,17 @@ class ArcadeTool(BaseTool):
 
     def menu_key(self, e):
         if e.keysym in ("Left", "Right", "Up", "Down"):
-            self.sel = move_selection(self.sel, e.keysym)
+            now = move_selection(self.sel, e.keysym)
+            if now != self.sel:
+                arcade_audio.play("menu_move")
+            self.sel = now
         elif e.keysym in ("Return", "space", "KP_Enter"):
             self.open_game(ORDER[self.sel])
 
     # ------------------------------------------------------------ playing
     def open_game(self, gid):
-        cls = ag.GAMES.get(gid) or {"mines": sg.MinesApp, "pong": sg.PongApp}.get(gid)
+        arcade_audio.play("menu_pick")
+        cls = ag.GAMES.get(gid) or {"mines": sg.MinesApp, "pong": sg.PongApp, "slots": sa.SlotsApp, "tictactoe": sa.TicTacToeApp}.get(gid)
         if cls is None:
             return False
         self.clear_content()

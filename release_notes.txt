@@ -3,10 +3,11 @@ ADDED
 - Main menu widgets: Calendar (fed by the Event Scheduler), Steam "now playing" (the game you are in and for how long), Battery and power plan (laptops), Dice or coin, Downloads folder (the latest 5 files, drag them out), Countdown (game releases, birthdays) and Quote or fact of the day (no key needed).
 - Tutorial tips: the first time you open a tool, a few small cards point out what it is and how to get around. Every card has a Skip button, and "Turn tips off" stops them everywhere. Settings > Tools has the switch and "Show every tip again".
 - Secrets: new things to find, each with its own achievement (the pickaxe's hacker screen has one too). The pop-up of a secret now also says what it unlocked. What they unlock shows up in the menu, in Silly and in Settings > Appearance.
-- Cursor skins, with two more cursors to pick from, and a code that unlocks them directly.
+- Cursor skins, with two more cursors to pick from, and a code that unlocks them directly. Every skin comes as a complete package: the normal pointer plus its own hover pointer, shown over everything that can be pressed. Several skins were redrawn to look better.
+- Settings > Appearance: once unlocked, you can pick the colour of the text inside Toolbox as well (the title letters keep their own colours).
 - Useless button: now and then it lets a hint slip, about the testers window and about the secrets.
 CHANGED
 - Main menu, Now playing widget: pausing Spotify no longer turns the widget back into the MP3 player. The MP3 player only shows when Spotify is not running.
 - The + button and the search bar never take the same place on the menu.
 REMOVED
-- Silly: Pong and Minesweeper are no longer there.
+- Silly: Pong, Minesweeper, Tic-tac-toe and the Slot machine are no longer there.

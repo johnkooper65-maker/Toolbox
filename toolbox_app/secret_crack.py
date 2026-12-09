@@ -60,7 +60,7 @@ class CrackSecret:
         self.photo = None
         self.cells = []
         self.job = None
-        if hub.on("secret_hammer"):
+        if hub.on("secret_hammer") and not hub.again("matrix"):
             return                                                # already found: the window is just a window
         pal = win.host.pal
         self.spot = tk.Canvas(win, width=SPOT, height=SPOT, bg=pal["bg"], highlightthickness=0, bd=0, cursor="hand2")
@@ -188,8 +188,8 @@ class CrackSecret:
 
 
 # ---------------------------------------------------------------- the film of a PC restarting
-SHUTDOWN_S, BLACK_S, POST_S, BOOT_S, WELCOME_S = 2.8, 1.0, 3.2, 4.6, 3.0
-TOTAL_S = SHUTDOWN_S + BLACK_S + POST_S + BOOT_S + WELCOME_S
+HANG_S, SHUTDOWN_S, BLACK_S, POST_S, BOOT_S, WELCOME_S = 3.0, 2.8, 1.0, 3.2, 4.6, 3.0
+TOTAL_S = HANG_S + SHUTDOWN_S + BLACK_S + POST_S + BOOT_S + WELCOME_S
 POST_LINES = ("Predator BIOS v34.2   (C) Pred Systems",
               "CPU: Toolbox Core  3.40 GHz   Cores: 8",
               "Memory test: 16384K OK",
@@ -202,7 +202,7 @@ LIGHTS = ("#ff5a28", "#7ed321", "#2c8cff", "#ffd400")
 
 def phase(t):
     """(name, progress 0..1) of the film at t seconds."""
-    edges = (("shutdown", SHUTDOWN_S), ("black", BLACK_S), ("post", POST_S), ("boot", BOOT_S), ("welcome", WELCOME_S))
+    edges = (("hang", HANG_S), ("shutdown", SHUTDOWN_S), ("black", BLACK_S), ("post", POST_S), ("boot", BOOT_S), ("welcome", WELCOME_S))
     acc = 0.0
     for name, length in edges:
         if t < acc + length:
@@ -241,8 +241,27 @@ class RebootFilm:
             self.top.attributes("-topmost", True)
         except tk.TclError:
             pass
+        self.snap = self.photo = None
+        try:                                                      # the window as it was: it freezes (Not Responding) before it shuts down
+            from PIL import ImageGrab, ImageTk
+            rx, ry = root.winfo_rootx(), root.winfo_rooty()
+            self.snap = ImageGrab.grab(bbox=(rx, ry, rx + self.w, ry + self.h))
+        except Exception:                                         # noqa: BLE001
+            self.snap = None
+        self.old_title = ""
+        try:
+            self.old_title = root.title()
+            root.title(self.old_title + " (Not Responding)")
+        except tk.TclError:
+            pass
         self.top.geometry(f"{self.w}x{self.h}+{root.winfo_rootx()}+{root.winfo_rooty()}")
-        self.c = tk.Canvas(self.top, width=self.w, height=self.h, bg="#000000", highlightthickness=0, cursor="none")
+        self.c = tk.Canvas(self.top, width=self.w, height=self.h, bg="#f0f0f0", highlightthickness=0, cursor="watch")
+        if self.snap is not None:
+            try:
+                from PIL import ImageTk
+                self.photo = ImageTk.PhotoImage(self.snap)
+            except Exception:                                     # noqa: BLE001
+                self.photo = None
         self.c.pack()
         for seq in ("<Key>", "<Button>"):
             self.top.bind(seq, lambda e: "break")
@@ -251,6 +270,7 @@ class RebootFilm:
             self.top.focus_force()
         except tk.TclError:
             pass
+        self.titled = True
         self.t0 = time.perf_counter()
         self.played = set()
         self.job = None
@@ -275,7 +295,30 @@ class RebootFilm:
     def draw(self, name, p, t):
         c, w, h = self.c, self.w, self.h
         c.delete("all")
-        if name == "shutdown":
+        if name != "hang" and self.old_title is not None and self.titled:
+            self.titled = False
+            try:
+                self.app.root.title(self.old_title)
+            except tk.TclError:
+                pass
+        if name != "hang":
+            c.configure(cursor="none")
+        if name == "hang":
+            if self.photo is not None:
+                c.create_image(0, 0, image=self.photo, anchor="nw")
+            else:
+                c.create_rectangle(0, 0, w, h, fill="#f0f0f0", outline="")
+            c.create_rectangle(0, 0, w, h, fill="#ffffff", stipple="gray50", outline="")          # washed out, like a frozen window
+            if p > 0.25:                                                                       # then the usual dialog
+                bw, bh = min(w - 40, 420), 118
+                x0, y0 = (w - bw) / 2, (h - bh) / 2
+                c.create_rectangle(x0 + 4, y0 + 4, x0 + bw + 4, y0 + bh + 4, fill="#9a9a9a", outline="")
+                c.create_rectangle(x0, y0, x0 + bw, y0 + bh, fill="#ffffff", outline="#6a6a6a")
+                c.create_rectangle(x0, y0, x0 + bw, y0 + 24, fill="#dfe8f4", outline="#6a6a6a")
+                c.create_text(x0 + 10, y0 + 12, text="Toolbox by Pred", anchor="w", fill="#000000", font=("Segoe UI", 9))
+                c.create_text(x0 + 16, y0 + 56, text="Toolbox is not responding", anchor="w", fill="#003399", font=("Segoe UI", 11))
+                c.create_text(x0 + 16, y0 + 88, text="Waiting for the program to respond ...", anchor="w", fill="#444444", font=("Segoe UI", 9))
+        elif name == "shutdown":
             self._gradient("#2f7fd1", "#0a2f66")
             c.create_text(w / 2, h * 0.46, text="Shutting down", fill="#ffffff", font=("Segoe UI", max(14, w // 34)))
             self._spinner(w / 2, h * 0.58, t)
@@ -352,6 +395,12 @@ class RebootFilm:
         if self.job is not None:
             try:
                 self.app.root.after_cancel(self.job)
+            except tk.TclError:
+                pass
+        if self.titled:
+            self.titled = False
+            try:
+                self.app.root.title(self.old_title)
             except tk.TclError:
                 pass
         try:

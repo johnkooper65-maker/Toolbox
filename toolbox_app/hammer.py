@@ -37,6 +37,7 @@ class HammerMode:
         self.sound = sound
         self.active = False
         self.home = None                    # the widget the hammer is limited to when "whole Toolbox" is off
+        self.ignore = set()                 # controls the hammer never cracks (the page's own buttons: they must always work)
         self.cracks = []                    # [(x, y, seed)] relative to the Toolbox window
         self.overlay = None
         self.last = 0.0
@@ -63,6 +64,10 @@ class HammerMode:
         self.active = True
         self.home = home
         self._cursor(True)
+        try:
+            self._glass()                   # the glass is made now, not in the middle of the first click (a window that appears under
+        except Exception:                   # noqa: BLE001 - the pointer can swallow that click)
+            pass
         return True
 
     def stop(self):
@@ -108,12 +113,20 @@ class HammerMode:
     def _click(self, event):
         if not self.active:
             return
+        if self._ignored(event.widget):
+            return
         if not self.everywhere() and not self._inside(event.widget):
             return
         x, y = event.x_root - self.root.winfo_rootx(), event.y_root - self.root.winfo_rooty()
         if not (0 <= x <= self.root.winfo_width() and 0 <= y <= self.root.winfo_height()):
             return
         self.hit(x, y)
+
+    def _ignored(self, widget):
+        try:
+            return any(str(widget) == str(w) for w in self.ignore)
+        except Exception:                                      # noqa: BLE001
+            return False
 
     def hit(self, x, y):
         """A crack at (x, y) of the Toolbox window."""

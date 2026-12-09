@@ -81,10 +81,11 @@ REDUCE_MOTION = False                    # animations jump to their end instead 
 FOCUS_RING = False                       # a visible outline on whatever has the keyboard focus (access.apply())
 
 
-def build_palette(mode, scheme="Default", accent=None, scheme_color=""):
+def build_palette(mode, scheme="Default", accent=None, scheme_color="", text=""):
     """The palette for light/dark mode, a colour scheme and an optional custom accent colour.
     scheme "Custom" builds the scheme from `scheme_color` (any colour)."""
-    key = (mode, scheme, accent, scheme_color if scheme == "Custom" else "", HIGH_CONTRAST)
+    text = text if valid_color(text) else ""
+    key = (mode, scheme, accent, scheme_color if scheme == "Custom" else "", HIGH_CONTRAST, text)
     if key in _PALETTE_CACHE:
         return _PALETTE_CACHE[key]
     mode = mode if mode in PALETTES else "light"
@@ -119,6 +120,10 @@ def build_palette(mode, scheme="Default", accent=None, scheme_color=""):
     if spec or color:
         pal["row_good"] = mix("#2ea043", pal["bg"], .86 if mode == "light" else .78)
         pal["row_warn"] = mix("#d29922", pal["bg"], .86 if mode == "light" else .78)
+    if text:                                             # the text colour found by the title-letters secret
+        pal["fg"] = text
+        pal["muted"] = mix(text, pal["bg"], .42)
+        MUTED_COLORS.add(pal["muted"].lower())
     _PALETTE_CACHE[key] = pal
     LINK_COLORS.add(pal["link"].lower())     # so labels using the link colour are recolored later
     return pal

@@ -2,9 +2,11 @@
 The rules are in toolbox_app/arcade_engine.py; this file is what you see and press. Everything is drawn on one canvas in the
 game's own units and scaled to the window, so the picture grows when the window does."""
 import math
+import random
 import time
 import tkinter as tk
 
+from toolbox_app import arcade_audio
 from toolbox_app import arcade_engine as ae
 from toolbox_app import dpi
 from toolbox_app.silly_base import App
@@ -37,6 +39,10 @@ class ArcadeGame(App):
         self.bar = bar
         self.best_label = tk.Label(bar, text="", fg="#888888")
         self.best_label.pack(side="right", padx=4)
+        self.sound_on = tk.BooleanVar(value=bool(tool.cfg.get("arcade_sound", True)))
+        arcade_audio.set_enabled(self.sound_on.get())
+        tk.Checkbutton(bar, text="Sound", variable=self.sound_on, command=self._sound_changed).pack(side="right", padx=8)
+        self.dts = []
         bw, bh = self.BASE
         self.canvas = tk.Canvas(self.frame, width=dpi.px(bw), height=dpi.px(bh), bg=self.BG, highlightthickness=0, takefocus=1)
         self.canvas._own_bg = True
@@ -50,6 +56,18 @@ class ArcadeGame(App):
         c.bind("<FocusOut>", lambda e: self.held.clear())
         c.bind("<Configure>", lambda e: self.draw_now())
         c.focus_set()
+
+    # ---- sound
+    def _sound_changed(self):
+        on = bool(self.sound_on.get())
+        arcade_audio.set_enabled(on)
+        self.tool.cfg["arcade_sound"] = on
+        self.tool.save()
+        self.canvas.focus_set()
+
+    @staticmethod
+    def sfx(name):
+        return arcade_audio.play(name)
 
     # ---- best score
     def best(self):
@@ -95,7 +113,7 @@ class ArcadeGame(App):
     def text(self, x, y, s, size, fill="#ffffff", anchor="center"):
         k, ox, oy = self.k, self.ox, self.oy
         return self.canvas.create_text(ox + x * k, oy + y * k, text=s, fill=fill, anchor=anchor,
-                                       font=(FONT, max(6, int(size * k)), "bold"))
+                                       font=(FONT, -max(8, round(size * k * 1.333)), "bold"))     # pixels, not points: points grow again with the Windows scaling
 
     def sprite(self, x, y, rows, color, px=1.0):
         """Draw a little picture made of "X" marks: one square per X."""
@@ -153,15 +171,25 @@ class ArcadeGame(App):
             return
         now = time.perf_counter()
         dt, self.last = min(0.1, now - self.last), now
+        self.dts = (self.dts + [dt])[-4:]                    # Tk wakes up unevenly (16 ms, 31 ms, 16 ms ...): moving by the average
+        smooth = sum(self.dts) / len(self.dts)               # of the last frames keeps the motion even
         if not self.paused:
-            self.update(dt)
+            self.update(smooth)
         self.draw_now()
-        self.later(self.FPS_MS, self._loop)
+        spent = int((time.perf_counter() - now) * 1000)
+        self.later(max(1, self.FPS_MS - spent), self._loop)
 
     def update(self, dt):
         """Advance the game by dt seconds (subclasses)."""
 
+    def leaving(self):
+        """The person is leaving the game (subclasses keep what they want to pick up later)."""
+
     def close(self):
+        try:
+            self.leaving()
+        except Exception:                                    # noqa: BLE001
+            pass
         self.held.clear()
         self.looping = False
         super().close()
@@ -178,23 +206,43 @@ class Game2048App(ArcadeGame):
     TITLE = "2048"
     ID = "2048"
     BG = "#0d1b2a"
+    SLIDE_S = 0.12                                  # how long the tiles take to slide
+    POP_S = 0.14                                    # the pop of a tile that was merged, and the new tile growing in
+    CELL, GAP, X0, Y0 = 62, 6, 18, 58
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         self.game = ae.Game2048(best=self.best())
         self.keep_going = False
+        self.anim = None                            # {"t0", "moves", "merged", "new", "before"} while the last move is still sliding
+        saved = tool.cfg.get("game2048")
+        if isinstance(saved, dict) and self.game.load(saved):
+            self.keep_going = bool(saved.get("keep_going", False))
         tk.Button(self.bar, text="New game", command=self.new_game).pack(side="left", padx=8)
         self.hint.config(text="Arrow keys or W A S D slide the tiles. Equal tiles merge. Reach 2048!")
         self.swipe = None
         self.canvas.bind("<ButtonPress-1>", lambda e: (self.canvas.focus_set(), setattr(self, "swipe", (e.x, e.y))), add="+")
         self.canvas.bind("<ButtonRelease-1>", self.release)
         self.after_move()
+        self.start_loop()
         self.draw_now()
+
+    # ---- saving: the game is kept when the person leaves, and picked up again next time
+    def save_state(self):
+        st = self.game.state()
+        st["keep_going"] = self.keep_going
+        self.tool.cfg["game2048"] = st if not self.game.over else None
+        self.tool.save()
+
+    def leaving(self):
+        self.save_state()
 
     def new_game(self):
         self.game.new_game()
         self.keep_going = False
+        self.anim = None
         self.after_move()
+        self.save_state()
         self.draw_now()
 
     def release(self, e):
@@ -219,29 +267,73 @@ class Game2048App(ArcadeGame):
     def go(self, d):
         if self.game.won and not self.keep_going:
             return
-        if self.game.move(d):
+        g = self.game
+        before = [row[:] for row in g.grid]
+        score = g.score
+        if g.move(d):
+            self.anim = {"t0": time.perf_counter(), "moves": list(g.last_moves), "merged": set(g.last_merged), "new": g.last_new, "before": before}
+            self.sfx("merge" if g.score > score else "slide")
+            if g.won and not self.keep_going:
+                self.sfx("win")
+            elif g.over:
+                self.sfx("gameover")
             self.after_move()
+            self.save_state()
             self.draw_now()
 
     def after_move(self):
         self.set_best(self.game.best)
         self.info.config(text=f"Score {self.game.score}")
 
+    def update(self, dt):
+        a = self.anim
+        if a is not None and time.perf_counter() - a["t0"] > self.SLIDE_S + self.POP_S + 0.02:
+            self.anim = None
+
+    # ---- drawing
+    def tile(self, x, y, v, scale=1.0, outline=""):
+        bg, fg = TILE_COLORS.get(v, ("#3c3a32", "#ffffff"))
+        cell = self.CELL * scale
+        off = (self.CELL - cell) / 2
+        self.rect(x + off, y + off, cell, cell, bg, outline)
+        size = 20 if v < 100 else 16 if v < 1000 else 13
+        self.text(x + self.CELL / 2, y + self.CELL / 2, str(v), size * scale, fg)
+
+    def pos(self, r, c):
+        return self.X0 + c * (self.CELL + self.GAP), self.Y0 + r * (self.CELL + self.GAP)
+
     def draw(self):
         self.frame_start()
         g = self.game
         self.text(150, 22, "2048", 22, "#edc22e")
         self.rect(10, 50, 280, 280, "#16293c", "#2a4a6a")
-        cell, gap = 62, 6
         for r in range(4):
             for c in range(4):
-                v = g.grid[r][c]
-                bg, fg = TILE_COLORS.get(v, ("#3c3a32", "#ffffff"))
-                x, y = 18 + c * (cell + gap), 58 + r * (cell + gap)
-                self.rect(x, y, cell, cell, bg, "#ffffff" if (r, c) == g.last_new and v else "")
-                if v:
-                    size = 20 if v < 100 else 16 if v < 1000 else 13
-                    self.text(x + cell / 2, y + cell / 2, str(v), size, fg)
+                x, y = self.pos(r, c)
+                self.rect(x, y, self.CELL, self.CELL, TILE_COLORS[0][0])
+        a = self.anim
+        t = 0.0 if a is None else time.perf_counter() - a["t0"]
+        if a is not None and t < self.SLIDE_S:                                  # sliding: every tile on its way
+            k = t / self.SLIDE_S
+            k = 1 - (1 - k) ** 2
+            for (r0, c0), (r1, c1), v in a["moves"]:
+                x0, y0 = self.pos(r0, c0)
+                x1, y1 = self.pos(r1, c1)
+                self.tile(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, v)
+        else:
+            q = 0.0 if a is None else (t - self.SLIDE_S) / self.POP_S
+            for r in range(4):
+                for c in range(4):
+                    v = g.grid[r][c]
+                    if not v:
+                        continue
+                    x, y = self.pos(r, c)
+                    if a is not None and (r, c) == a["new"] and q < 1.0:        # the new tile grows in
+                        self.tile(x, y, v, 0.3 + 0.7 * max(0.0, q), "#ffffff")
+                    elif a is not None and (r, c) in a["merged"] and q < 1.0:   # a merged tile pops
+                        self.tile(x, y, v, 1.0 + 0.16 * math.sin(math.pi * max(0.0, q)), "#ffffff")
+                    else:
+                        self.tile(x, y, v)
         if g.won and not self.keep_going:
             self.banner(["YOU MADE 2048!", "Enter: keep going   N: new game"], "#edc22e")
         elif g.over:
@@ -261,8 +353,9 @@ class SnakeApp(ArcadeGame):
         self.game = ae.Snake(walls=bool(tool.cfg.get("snake_walls", True)))
         self.walls = tk.BooleanVar(value=self.game.walls)
         tk.Checkbutton(self.bar, text="Walls", variable=self.walls, command=self.walls_changed).pack(side="left", padx=8)
-        self.state = "ready"                    # ready / play / dead
+        self.state = "ready"                    # ready / play / dying (blinking) / dead
         self.acc = 0.0
+        self.dying = 0.0
         self.hint.config(text="Arrow keys or W A S D to steer. Space starts, P pauses.")
         self.info.config(text="Score 0")
         self.set_best(0)
@@ -277,6 +370,7 @@ class SnakeApp(ArcadeGame):
         self.game = ae.Snake(walls=bool(self.walls.get()))
         self.state = "ready"
         self.acc = 0.0
+        self.dying = 0.0
         self.info.config(text="Score 0")
 
     def key_down(self, key):
@@ -284,6 +378,7 @@ class SnakeApp(ArcadeGame):
         if d:
             if self.state == "ready":
                 self.state = "play"
+                self.sfx("start")
             if self.state == "play":
                 self.game.turn(d)
         elif key in ("space", "Return"):
@@ -292,7 +387,15 @@ class SnakeApp(ArcadeGame):
             elif self.state == "dead":
                 self.restart()
 
+    DYING_S = 1.0                               # the snake blinks this long before the end screen
+
     def update(self, dt):
+        if self.state == "dying":
+            self.dying += dt
+            if self.dying >= self.DYING_S:
+                self.state = "dead"
+                self.sfx("gameover")
+            return
         if self.state != "play":
             return
         self.acc += dt
@@ -301,9 +404,16 @@ class SnakeApp(ArcadeGame):
             r = self.game.step()
             if r == "eat":
                 self.info.config(text=f"Score {self.game.score}")
+                self.sfx("good")
             if not self.game.alive:
-                self.state = "dead"
                 self.set_best(self.game.score)
+                if self.game.won:
+                    self.state = "dead"
+                    self.sfx("win")
+                else:
+                    self.state = "dying"
+                    self.dying = 0.0
+                    self.sfx("die")
 
     def draw(self):
         self.frame_start()
@@ -314,12 +424,16 @@ class SnakeApp(ArcadeGame):
             for y in range(g.H):
                 if (x + y) % 2 == 0:
                     self.rect(ox + x * s, oy + y * s, s, s, "#0d210d")
+        hide = self.state == "dying" and int(self.dying / 0.13) % 2 == 1           # the blink: the snake is there, then it is not
         for i, (x, y) in enumerate(reversed(g.body)):
             head = i == len(g.body) - 1
+            if hide:
+                break
             self.rect(ox + x * s + 1, oy + y * s + 1, s - 2, s - 2, "#7ee787" if head else "#3fb950" if i % 2 else "#2ea043")
         hx, hy = g.body[0]
         for ex, ey in ((3, 4), (10, 4)) if g.dir in "UD" else ((4, 3), (4, 10)):
-            self.rect(ox + hx * s + ex, oy + hy * s + ey, 3, 3, "#000000")
+            if not hide:
+                self.rect(ox + hx * s + ex, oy + hy * s + ey, 3, 3, "#000000")
         if g.food:
             fx, fy = g.food
             self.oval(ox + fx * s + s / 2, oy + fy * s + s / 2 + 1, s / 2 - 2, "#f85149")
@@ -356,7 +470,7 @@ class InvadersApp(ArcadeGame):
         self.game = ae.Invaders()
         self.state = "ready"
         self.flash = 0.0
-        self.hint.config(text="Left / Right (or A / D) move, Space fires, P pauses.")
+        self.hint.config(text="Left / Right (or A / D) move, Space fires (one shot every 0.7 s), P pauses.")
         self.set_best(0)
         self.show_info()
         self.start_loop()
@@ -368,9 +482,11 @@ class InvadersApp(ArcadeGame):
         if key in ("space", "Return"):
             if self.state == "ready":
                 self.state = "play"
+                self.sfx("start")
             elif self.state == "dead":
                 self.game = ae.Invaders()
                 self.state = "play"
+                self.sfx("start")
                 self.show_info()
 
     def update(self, dt):
@@ -380,11 +496,21 @@ class InvadersApp(ArcadeGame):
         move = h.axis(("Left", "a", "A"), ("Right", "d", "D"))
         fire = "space" in h.keys
         for ev in self.game.step(dt, move, fire):
+            if ev == "fire":
+                self.sfx("shoot")
+            elif ev == "hit":
+                self.sfx("hit")
+            elif ev == "ufo":
+                self.sfx("jackpot")
+            elif ev == "wave":
+                self.sfx("levelup")
             if ev in ("lost_life",):
                 self.flash = 0.4
+                self.sfx("boom")
             if ev == "over":
                 self.state = "dead"
                 self.set_best(self.game.score)
+                self.sfx("gameover")
         self.flash = max(0.0, self.flash - dt)
         self.show_info()
 
@@ -402,8 +528,8 @@ class InvadersApp(ArcadeGame):
             self.sprite(g.ufo[0], 24, UFO, "#f85149", 1.0)
         for b in g.bombs:
             self.rect(b[0] - 1, b[1], 2, 6, "#ffffff")
-        if g.shot is not None:
-            self.rect(g.shot[0] - 0.5, g.shot[1], 1.5, 6, "#ffffff")
+        for shot in g.shots:
+            self.rect(shot[0] - 0.5, shot[1], 1.5, 6, "#ffffff")
         if not (self.flash > 0 and int(self.flash * 20) % 2):
             self.sprite(g.px - 6.5, g.PLAYER_Y, CANNON, "#7ee787", 1.0)
         self.line(0, 247, 224, 247, "#3fb950")
@@ -430,6 +556,7 @@ class PacmanApp(ArcadeGame):
         super().__init__(tool, parent)
         self.game = ae.Pacman()
         self.state = "ready"
+        self.chomp = False
         self.hint.config(text="Arrow keys or W A S D steer Pac-Man. Eat every dot. Big dots make the ghosts scared. P pauses.")
         self.set_best(0)
         self.show_info()
@@ -444,28 +571,45 @@ class PacmanApp(ArcadeGame):
         if d:
             if self.state == "ready":
                 self.state = "play"
+                self.sfx("start")
             if self.state == "play":
                 self.game.steer(d)
         elif key in ("space", "Return"):
             if self.state == "ready":
                 self.state = "play"
+                self.sfx("start")
             elif self.state == "dead":
                 self.game = ae.Pacman()
                 self.state = "play"
+                self.sfx("start")
             elif self.state == "won":
                 self.game.next_level()
                 self.state = "play"
+                self.sfx("start")
 
     def update(self, dt):
         if self.state != "play":
             return
         for ev in self.game.step(dt):
+            if ev == "pellet":
+                self.chomp = not self.chomp
+                self.sfx("chomp" if self.chomp else "chomp2")
+            elif ev == "power":
+                self.sfx("power")
+            elif ev == "ghost":
+                self.sfx("ghost")
+            elif ev == "fruit":
+                self.sfx("fruit")
+            elif ev == "died":
+                self.sfx("die")
             if ev == "over":
                 self.state = "dead"
                 self.set_best(self.game.score)
+                self.sfx("gameover")
             elif ev == "cleared":
                 self.state = "won"
                 self.set_best(self.game.score)
+                self.sfx("win")
         self.show_info()
 
     def draw(self):
@@ -485,6 +629,8 @@ class PacmanApp(ArcadeGame):
         if int(t * 4) % 2 == 0:
             for (x, y) in g.power:
                 self.oval(x * s + s / 2, y * s + s / 2, 5, "#ffd9a0")
+        if g.fruit is not None:
+            self.fruit_sprite(g.fruit["name"], self.FRUIT_X * s + s / 2, self.FRUIT_Y * s + s / 2)
         # ghosts
         for gh in g.ghosts:
             self.ghost(gh, t)
@@ -498,6 +644,10 @@ class PacmanApp(ArcadeGame):
             open_ = abs(math.sin(g.mouth * math.pi)) * 40 + 4 if p["dir"] else 28
             face = {"R": 0, "U": 90, "L": 180, "D": 270, None: 0}[p["dir"] or g.want]
             self.pie(px, py, 7, face + open_ / 2, 360 - open_)
+        for pop in g.popups:                                                     # "200", "50", "700" ... rising and fading out
+            rise = pop["age"] * 14
+            col = "#5ee8ff" if pop["age"] < 0.8 else "#2a8da0"
+            self.text(pop["x"] * s + s / 2, pop["y"] * s + s / 2 - 8 - rise, pop["text"], 9, col)
         if g.ready > 0 or self.state == "ready":
             self.text(ae.MAZE_W * s / 2, 11 * s + 8, "READY!", 12, "#ffff00")
         if self.state == "dead":
@@ -506,6 +656,41 @@ class PacmanApp(ArcadeGame):
             self.banner(["LEVEL CLEARED", "Space: next level"], "#edc22e")
         elif self.paused:
             self.banner(["PAUSED", "P to go on"])
+
+    FRUIT_X, FRUIT_Y = ae.Pacman.FRUIT_CELL
+
+    def fruit_sprite(self, name, x, y):
+        if name == "cherry":
+            self.line(x - 3, y + 2, x + 1, y - 6, "#4caf50", 1)
+            self.line(x + 4, y + 3, x + 1, y - 6, "#4caf50", 1)
+            self.oval(x - 3, y + 3, 3.3, "#ff2a2a")
+            self.oval(x + 4, y + 4, 3.3, "#ff2a2a")
+        elif name == "strawberry":
+            self.poly([(x - 5, y - 3), (x + 5, y - 3), (x, y + 7)], "#ff3b3b")
+            self.rect(x - 4, y - 5, 8, 2, "#4caf50")
+            for dx, dy in ((-2, 0), (2, 0), (0, 3)):
+                self.rect(x + dx, y + dy, 1, 1, "#ffee88")
+        elif name == "orange":
+            self.oval(x, y + 1, 5, "#ff9a1a")
+            self.rect(x - 1, y - 6, 3, 2, "#4caf50")
+        elif name == "apple":
+            self.oval(x - 2, y + 1, 4, "#e02424")
+            self.oval(x + 2, y + 1, 4, "#e02424")
+            self.rect(x - 1, y - 6, 1, 3, "#8b5a2b")
+        elif name == "melon":
+            self.oval(x, y, 5.5, "#4caf50")
+            self.line(x - 4, y - 1, x + 4, y + 1, "#c8f0c0", 1)
+            self.line(x - 3, y + 3, x + 3, y - 3, "#c8f0c0", 1)
+        elif name == "galaxian":
+            self.poly([(x - 6, y - 4), (x + 6, y - 4), (x, y + 6)], "#2a6aff")
+            self.rect(x - 1, y - 6, 2, 5, "#ffe600")
+        elif name == "bell":
+            self.poly([(x - 5, y + 4), (x - 3, y - 4), (x + 3, y - 4), (x + 5, y + 4)], "#ffe600")
+            self.oval(x, y + 5, 1.6, "#ffffff")
+        else:                                                                    # the key
+            self.oval(x - 1, y - 3, 3, "#5ee8ff")
+            self.rect(x - 1.5, y - 1, 2, 8, "#5ee8ff")
+            self.rect(x + 0.5, y + 4, 3, 1.5, "#5ee8ff")
 
     def pie(self, cx, cy, r, start, extent):
         k, ox, oy = self.k, self.ox, self.oy
@@ -542,12 +727,14 @@ class PinballApp(ArcadeGame):
     BASE = (300, 520)
     TITLE = "Pinball"
     ID = "pinball"
-    BG = "#10061e"
+    BG = "#070418"
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         self.game = ae.Pinball()
         self.state = "ready"
+        rng = random.Random(7)
+        self.stars = [(rng.uniform(14, 286), rng.uniform(10, 440), rng.choice((0.6, 0.8, 1.0, 1.3)), rng.random() * 6.3) for _ in range(46)]
         self.hint.config(text="Z or Left arrow: left flipper.   / or Right arrow: right flipper.   Space starts.   P pauses.")
         self.set_best(0)
         self.show_info()
@@ -560,9 +747,11 @@ class PinballApp(ArcadeGame):
         if key in ("space", "Return"):
             if self.state == "ready":
                 self.state = "play"
+                self.sfx("start")
             elif self.state == "dead":
                 self.game = ae.Pinball()
                 self.state = "play"
+                self.sfx("start")
                 self.show_info()
 
     def update(self, dt):
@@ -570,32 +759,71 @@ class PinballApp(ArcadeGame):
             return
         h = self.held
         g = self.game
+        was = (g.left_up, g.right_up)
         g.left_up = any(k in h.keys for k in ("z", "Z", "Left", "Shift_L", "a", "A"))
         g.right_up = any(k in h.keys for k in ("slash", "Right", "Shift_R", "m", "M", "d", "D"))
+        if (g.left_up and not was[0]) or (g.right_up and not was[1]):
+            self.sfx("flipper")
         for ev in g.step(dt):
-            if ev == "over":
+            if ev == "bumper":
+                self.sfx("bumper")
+            elif ev == "sling":
+                self.sfx("hit")
+            elif ev == "lane":
+                self.sfx("good")
+            elif ev == "lanes":
+                self.sfx("jackpot")
+            elif ev == "lost":
+                self.sfx("die")
+            elif ev == "over":
                 self.state = "dead"
                 self.set_best(g.score)
+                self.sfx("gameover")
         self.show_info()
 
     def draw(self):
         self.frame_start()
         g = self.game
-        for (a, c) in g.WALLS:
-            self.line(a[0], a[1], c[0], c[1], "#8a5cff", 4)
-        for i, (bx, by, br) in enumerate(g.BUMPERS):
+        t = time.perf_counter()
+        for (x, y, r, ph) in self.stars:                                         # a little starfield behind the table
+            tw = 0.5 + 0.5 * math.sin(t * 1.6 + ph)
+            col = "#" + "".join(f"{int(v):02x}" for v in (70 + 150 * tw, 80 + 150 * tw, 130 + 120 * tw))
+            self.oval(x, y, r, col)
+        self.oval(60, 330, 26, "#1a0f3d")                                         # a planet with a ring, just decoration
+        self.oval(60, 330, 20, "#2b1a66")
+        self.line(30, 338, 90, 322, "#4a35a0", 2)
+        for (x0, x1), lit in zip(g.LANES, g.lanes):                               # the three lanes at the top
+            self.rect(x0 + 6, 18, x1 - x0 - 12, 30, "#ffd23f" if lit else "#1c1448", "#8a5cff")
+            self.oval((x0 + x1) / 2, 33, 5, "#fff6c0" if lit else "#3a2a80")
+        for (a, c) in g.WALLS + g.GUIDES:
+            self.line(a[0], a[1], c[0], c[1], "#3a1f8a", 7)
+            self.line(a[0], a[1], c[0], c[1], "#8a5cff", 3)
+        for i, ((a, c), (b2, d)) in enumerate(zip(g.SLINGS, g.SLING_BODY[1::2])):  # the kickers: a lit triangle
+            on = i in g.sling_flash
+            ax, ay = a
+            cx, cy = c
+            side = 1 if i == 0 else -1
+            self.poly([(ax, ay), (ax, cy - 16), (cx, cy)], "#ffe600" if on else "#ff6a00", "#ffffff")
+        for i, (bx, by, br) in enumerate(g.BUMPERS):                              # glowing mushroom bumpers
             lit = i in g.flash
-            self.oval(bx, by, br, "#ffe600" if lit else "#ff3b8d", "#ffffff")
-            self.oval(bx, by, br - 7, "#ffffff" if lit else "#8a1b4f")
+            hues = ("#ff3b8d", "#37d9ff", "#a06bff", "#ffd23f", "#4cffb0", "#4cffb0")
+            base = hues[i % len(hues)]
+            self.oval(bx, by, br + 4, "#2a1860" if not lit else "#fff2a0")
+            self.oval(bx, by, br, "#ffffff" if lit else base, "#ffffff")
+            self.oval(bx, by, br * 0.55, base if lit else "#12072e")
+            self.oval(bx - br * 0.3, by - br * 0.3, br * 0.18, "#ffffff")
         for side in "LR":
             a, c = g.flipper_seg(side)
-            self.line(a[0], a[1], c[0], c[1], "#37d9ff", 9)
-            self.oval(a[0], a[1], 4, "#ffffff")
+            self.line(a[0], a[1], c[0], c[1], "#0a5a80", 11)
+            self.line(a[0], a[1], c[0], c[1], "#37d9ff", 8)
+            self.line(a[0], a[1] - 1, c[0], c[1] - 1, "#c6f6ff", 2)
+            self.oval(a[0], a[1], 5, "#ffffff")
         if g.ball is not None and self.state != "dead":
             b = g.ball
-            self.oval(b["x"], b["y"], g.R, "#e8e8f0", "#ffffff")
-            self.oval(b["x"] - 2, b["y"] - 2, 2, "#ffffff")
-        self.text(150, 300, "PINBALL", 18, "#4a2a8a")
+            self.oval(b["x"] + 1.2, b["y"] + 1.5, g.R, "#000000")                  # shadow
+            self.oval(b["x"], b["y"], g.R, "#dfe3f2", "#ffffff")
+            self.oval(b["x"] - 2, b["y"] - 2.2, 2.2, "#ffffff")
+        self.text(150, 300, "SPACE PINBALL", 12, "#3a2a8a")
         if self.state == "ready":
             self.banner(["PINBALL", "Space: start"], "#37d9ff")
         elif self.state == "dead":

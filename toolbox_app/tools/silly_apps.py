@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
 
-from toolbox_app import access, dpi
+from toolbox_app import access, arcade_audio, dpi
 from toolbox_app import dualsense as ds
 from toolbox_app import silly_more as sm
 from toolbox_app.silly_base import KEY_POLL_MS, App
@@ -194,7 +194,7 @@ class HackerApp(App):
 
 # ============================================================================================ Tic-tac-toe
 class TicTacToeApp(App):
-    CELL = 96
+    CELL = 120
     THINK_MS = 380
 
     def __init__(self, tool, parent):
@@ -231,9 +231,16 @@ class TicTacToeApp(App):
         self.score_label = tk.Label(bar, text="")
         self.score_label.pack(side="right")
         size = dpi.px(self.CELL * 3 + 20)
-        self.canvas = tk.Canvas(self.frame, width=size, height=size, highlightthickness=0, cursor="hand2")
+        self.canvas = tk.Canvas(self.frame, width=size, height=size, highlightthickness=0, bg="#0e1530")
+        self.canvas._own_bg = True
         self.canvas.pack(pady=8)
         self.canvas.bind("<Button-1>", self.on_click)
+        self.canvas.bind("<Motion>", self.on_motion)
+        self.canvas.bind("<Leave>", lambda e: self.set_hover(None))
+        self.hover = None
+        self.mark_t = {}                                     # cell -> when its mark was drawn (the marks draw themselves in)
+        self.win_t0 = 0.0
+        self.anim_job = None
         self.status = tk.Label(self.frame, text="", font=("Segoe UI", 12, "bold"))
         self.status.pack()
         self.new_game()
@@ -274,6 +281,7 @@ class TicTacToeApp(App):
         self.turn = "X"
         self.over = False
         self.win_line = None
+        self.mark_t = {}
         self.side_box.config(state="readonly" if self.vs_computer() else "disabled")
         self.level_box.config(state="readonly" if self.vs_computer() else "disabled")
         self.show_score()
@@ -314,6 +322,8 @@ class TicTacToeApp(App):
 
     def place(self, i):
         self.board[i] = self.turn
+        self.mark_t[i] = time.perf_counter()
+        arcade_audio.play("place")
         result = sm.ttt_winner(self.board)
         if result:
             self.finish(result)
@@ -332,10 +342,14 @@ class TicTacToeApp(App):
 
     def finish(self, result):
         self.over = True
+        self.win_t0 = time.perf_counter()
         self.score[result] = self.score.get(result, 0) + 1
         if result == "draw":
             self.status.config(text="It's a draw.")
+            arcade_audio.play("tick")
         else:
+            lost = self.vs_computer() and result != self.human()
+            arcade_audio.play("die" if lost else "win")
             for line in sm.LINES:
                 if all(self.board[i] == result for i in line):
                     self.win_line = line
@@ -346,350 +360,126 @@ class TicTacToeApp(App):
                 self.status.config(text="%s wins!" % result)
         self.show_score()
 
+    # ---- hover and the little animations
+    def on_motion(self, e):
+        i = self.cell_at(e.x, e.y)
+        if i is not None and (self.over or self.board[i] or (self.vs_computer() and self.turn != self.human())):
+            i = None
+        self.set_hover(i)
+
+    def set_hover(self, i):
+        if i != self.hover:
+            self.hover = i
+            try:
+                self.canvas.config(cursor="hand2" if i is not None else "")
+            except tk.TclError:
+                pass
+            self.draw()
+
+    def animating(self):
+        now = time.perf_counter()
+        return any(now - t < 0.3 for t in self.mark_t.values()) or (self.win_line is not None and now - self.win_t0 < 3.0) or \
+            (self.over and self.win_line is None and now - self.win_t0 < 0.6)
+
+    def anim_tick(self):
+        self.anim_job = None
+        if not self.ok():
+            return
+        self.draw()
+        if self.animating() and not access.reduce_motion():
+            self.anim_job = self.later(16, self.anim_tick)
+
     def draw(self):
         c = self.canvas
         c.delete("all")
         pad, cell = dpi.px(10), dpi.px(self.CELL)
-        ink = self.tool.palette().get("fg", "#dddddd") if hasattr(self.tool, "palette") else "#dddddd"
-        for k in (1, 2):
-            c.create_line(pad + k * cell, pad + 6, pad + k * cell, pad + 3 * cell - 6, fill="#888888", width=3)
-            c.create_line(pad + 6, pad + k * cell, pad + 3 * cell - 6, pad + k * cell, fill="#888888", width=3)
-        m = cell * 0.24
+        now = time.perf_counter()
+        calm = access.reduce_motion()
+        self._ink = self.tool.palette().get("fg", "#dddddd") if hasattr(self.tool, "palette") else "#dddddd"
+        full = pad * 2 + cell * 3
+        gap = dpi.px(5)
+        r = dpi.px(14)
+
+        def rounded(x0, y0, x1, y1, rad, **kw):
+            pts = [x0 + rad, y0, x1 - rad, y0, x1, y0, x1, y0 + rad, x1, y1 - rad, x1, y1, x1 - rad, y1, x0 + rad, y1, x0, y1, x0, y1 - rad,
+                   x0, y0 + rad, x0, y0]
+            return c.create_polygon(pts, smooth=True, **kw)
+
+        for i in range(10):                                                      # a soft gradient behind the board
+            c.create_rectangle(0, full * i / 10, full, full * (i + 1) / 10 + 1, fill=("#0e1530", "#0f1834", "#111b3a", "#121e40", "#131f44", "#111b3c", "#0f1836", "#0e1632", "#0d1430", "#0c122c")[i], outline="")
+        winset = set(self.win_line) if self.win_line else set()
+        for i in range(9):
+            x0, y0 = pad + (i % 3) * cell + gap, pad + (i // 3) * cell + gap
+            x1, y1 = x0 + cell - 2 * gap, y0 + cell - 2 * gap
+            fill, edge = "#18244f", "#2a3a78"
+            if i in winset:
+                pulse = 0.5 + 0.5 * math.sin((now - self.win_t0) * 7.0)
+                fill, edge = ("#5a4a12" if pulse > .5 else "#463a0e"), "#f5c542"
+            elif i == self.hover:
+                fill, edge = "#22336f", "#5a7ae0"
+            rounded(x0 + dpi.px(2), y0 + dpi.px(3), x1 + dpi.px(2), y1 + dpi.px(3), r, fill="#080d20", outline="")      # a shadow
+            rounded(x0, y0, x1, y1, r, fill=fill, outline=edge, width=2)
+            rounded(x0 + dpi.px(4), y0 + dpi.px(3), x1 - dpi.px(4), y0 + dpi.px(9), dpi.px(3), fill=mix_hex(fill, "#ffffff", .08), outline="")
+        m = cell * 0.26
+        w = max(4, dpi.px(9))
         for i, v in enumerate(self.board):
             x0, y0 = pad + (i % 3) * cell, pad + (i // 3) * cell
+            p = 1.0 if calm else min(1.0, (now - self.mark_t.get(i, 0.0)) / 0.22)
             if v == "X":
-                c.create_line(x0 + m, y0 + m, x0 + cell - m, y0 + cell - m, fill="#e8505b", width=8, capstyle="round")
-                c.create_line(x0 + cell - m, y0 + m, x0 + m, y0 + cell - m, fill="#e8505b", width=8, capstyle="round")
+                a = (x0 + m, y0 + m, x0 + cell - m, y0 + cell - m)
+                b = (x0 + cell - m, y0 + m, x0 + m, y0 + cell - m)
+                for (ax, ay, bx, by), q in ((a, min(1.0, p * 2)), (b, max(0.0, p * 2 - 1))):
+                    if q > 0:
+                        ex, ey = ax + (bx - ax) * q, ay + (by - ay) * q
+                        c.create_line(ax, ay, ex, ey, fill="#7a1f3a", width=w + dpi.px(6), capstyle="round")
+                        c.create_line(ax, ay, ex, ey, fill="#ff5a78", width=w, capstyle="round")
+                        c.create_line(ax, ay, ex, ey, fill="#ffb3c0", width=max(1, w // 3), capstyle="round")
             elif v == "O":
-                c.create_oval(x0 + m, y0 + m, x0 + cell - m, y0 + cell - m, outline="#4aa3ff", width=8)
+                box = (x0 + m, y0 + m, x0 + cell - m, y0 + cell - m)
+                ext = max(1, 359.9 * p)
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#1c4f96", width=w + dpi.px(6))
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#4aa3ff", width=w)
+                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#b8dcff", width=max(1, w // 3))
+        if self.hover is not None and not self.over and not self.board[self.hover]:        # a ghost of the mark you would place
+            i = self.hover
+            x0, y0 = pad + (i % 3) * cell, pad + (i // 3) * cell
+            mm = cell * 0.3
+            if self.turn == "X":
+                for ax, ay, bx, by in ((x0 + mm, y0 + mm, x0 + cell - mm, y0 + cell - mm), (x0 + cell - mm, y0 + mm, x0 + mm, y0 + cell - mm)):
+                    c.create_line(ax, ay, bx, by, fill="#4a2a5a", width=w, capstyle="round")
+            else:
+                c.create_oval(x0 + mm, y0 + mm, x0 + cell - mm, y0 + cell - mm, outline="#2a4a7a", width=w)
         if self.win_line:
             a, b = self.win_line[0], self.win_line[2]
             ax, ay = pad + (a % 3 + .5) * cell, pad + (a // 3 + .5) * cell
             bx, by = pad + (b % 3 + .5) * cell, pad + (b // 3 + .5) * cell
-            c.create_line(ax, ay, bx, by, fill="#f5c542", width=10, capstyle="round")
-        self._ink = ink
+            q = 1.0 if calm else min(1.0, (now - self.win_t0) / 0.35)
+            ex, ey = ax + (bx - ax) * q, ay + (by - ay) * q
+            dx, dy = bx - ax, by - ay
+            ln = math.hypot(dx, dy) or 1
+            ax, ay = ax - dx / ln * cell * .3, ay - dy / ln * cell * .3                    # the line sticks out a little at both ends
+            ex, ey = ex + (dx / ln * cell * .3 if q >= 1 else 0), ey + (dy / ln * cell * .3 if q >= 1 else 0)
+            c.create_line(ax, ay, ex, ey, fill="#7a5a10", width=dpi.px(16), capstyle="round")
+            c.create_line(ax, ay, ex, ey, fill="#f5c542", width=dpi.px(9), capstyle="round")
+            c.create_line(ax, ay, ex, ey, fill="#fff3b0", width=dpi.px(3), capstyle="round")
+            if not calm:
+                for j in range(5):                                                      # sparkles around the line
+                    f = ((now - self.win_t0) * 0.9 + j * .2) % 1.0
+                    sx, sy = ax + (bx - ax) * f, ay + (by - ay) * f
+                    rr = dpi.px(2 + 3 * abs(math.sin((now - self.win_t0) * 8 + j)))
+                    c.create_oval(sx - rr, sy - rr - dpi.px(10), sx + rr, sy + rr - dpi.px(10), fill="#ffffff", outline="")
+        if self.animating() and self.anim_job is None and not calm:
+            self.anim_job = self.later(16, self.anim_tick)
+
+
+def mix_hex(c1, c2, t):
+    a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
 
 # ============================================================================================ slot machine
-SYMBOL_NAMES = {"cherry": "Cherry", "lemon": "Lemon", "orange": "Orange", "plum": "Plum", "bell": "Bell", "bar": "BAR",
-                "seven": "Seven", "diamond": "Diamond"}
-
-
-def draw_symbol(c, name, cx, cy, s, tag):
-    """One slot symbol, drawn with shapes (so it looks the same on every PC) centred at (cx, cy) in a cell of size s."""
-    def oval(x0, y0, x1, y1, **kw):
-        c.create_oval(cx + x0 * s, cy + y0 * s, cx + x1 * s, cy + y1 * s, tags=tag, **kw)
-
-    def poly(points, **kw):
-        flat = []
-        for px, py in points:
-            flat += [cx + px * s, cy + py * s]
-        c.create_polygon(*flat, tags=tag, **kw)
-
-    if name == "cherry":
-        c.create_line(cx - .12 * s, cy + .12 * s, cx + .05 * s, cy - .3 * s, fill="#3b7d23", width=max(2, s * .04), tags=tag)
-        c.create_line(cx + .17 * s, cy + .18 * s, cx + .05 * s, cy - .3 * s, fill="#3b7d23", width=max(2, s * .04), tags=tag)
-        oval(-.3, -.02, -.02, .26, fill="#d62828", outline="#7a0f0f", width=2)
-        oval(.04, .04, .32, .32, fill="#d62828", outline="#7a0f0f", width=2)
-        poly([(.05, -.3), (.2, -.36), (.26, -.26), (.12, -.22)], fill="#58a832", outline="#3b7d23")
-    elif name == "lemon":
-        oval(-.34, -.2, .34, .2, fill="#ffe14d", outline="#b8a000", width=2)
-        poly([(.3, -.04), (.42, 0), (.3, .04)], fill="#ffe14d", outline="#b8a000")
-        poly([(-.3, -.04), (-.42, 0), (-.3, .04)], fill="#ffe14d", outline="#b8a000")
-    elif name == "orange":
-        oval(-.28, -.26, .28, .3, fill="#ff8c1a", outline="#a85200", width=2)
-        poly([(0, -.26), (.14, -.38), (.2, -.28), (.06, -.22)], fill="#58a832", outline="#3b7d23")
-    elif name == "plum":
-        oval(-.27, -.22, .27, .32, fill="#7b2d8e", outline="#43104f", width=2)
-        oval(-.14, -.1, -.02, .02, fill="#b266c6", outline="")
-        c.create_line(cx, cy - .22 * s, cx + .04 * s, cy - .36 * s, fill="#3b7d23", width=max(2, s * .04), tags=tag)
-    elif name == "bell":
-        oval(-.26, -.32, .26, .12, fill="#f5c542", outline="#9a7400", width=2)
-        poly([(-.26, -.08), (.26, -.08), (.36, .2), (-.36, .2)], fill="#f5c542", outline="#9a7400", width=2)
-        oval(-.08, .17, .08, .33, fill="#9a7400", outline="")
-    elif name == "bar":
-        c.create_rectangle(cx - .38 * s, cy - .18 * s, cx + .38 * s, cy + .18 * s, fill="#222222", outline="#aaaaaa", width=2, tags=tag)
-        c.create_text(cx, cy, text="BAR", fill="#ffffff", font=("Segoe UI", max(8, int(s * .2)), "bold"), tags=tag)
-    elif name == "seven":
-        f = ("Segoe UI", max(12, int(s * .62)), "bold")
-        c.create_text(cx + 2, cy + 2, text="7", fill="#5a0000", font=f, tags=tag)
-        c.create_text(cx, cy, text="7", fill="#ff2a2a", font=f, tags=tag)
-    elif name == "diamond":
-        poly([(0, -.34), (.3, -.08), (0, .34), (-.3, -.08)], fill="#59d8ff", outline="#0b6b8f", width=2)
-        c.create_line(cx - .3 * s, cy - .08 * s, cx + .3 * s, cy - .08 * s, fill="#d9f6ff", tags=tag)
-        c.create_line(cx, cy - .34 * s, cx - .1 * s, cy - .08 * s, cx, cy + .34 * s, fill="#d9f6ff", tags=tag)
-        c.create_line(cx, cy - .34 * s, cx + .1 * s, cy - .08 * s, cx, cy + .34 * s, fill="#d9f6ff", tags=tag)
-
-
-LINE_COLORS = ("#f5c542", "#ff6b6b", "#4aa3ff", "#7bd88f", "#c78bff")
-
-
-class SlotsApp(App):
-    """A pretend slot machine: fake credits, five lines, a paytable and reels that spin and slow down one by one."""
-    CELL = 84
-    REEL_W = 112
-    GAP = 14
-    FRAME = 16
-
-    def __init__(self, tool, parent):
-        super().__init__(tool, parent)
-        self.machine = sm.SlotMachine()
-        self.machine.load(tool.cfg.get("slots"))
-        self.spinning = False
-        self.shown_credits = self.machine.credits
-        self.offsets = [float(p) for p in self.machine.positions]
-        self.anim = None
-        self.win_lines = []
-        self.flash = 0
-        left = tk.Frame(self.frame)
-        left.pack(side="left", padx=(6, 12), pady=8)
-        self.info = tk.Label(left, text="", font=("Segoe UI", 12, "bold"))
-        self.info.pack(anchor="w")
-        pad = 14
-        self.cw = dpi.px(self.CELL)
-        self.rw = dpi.px(self.REEL_W)
-        self.gap = dpi.px(self.GAP)
-        self.pad = dpi.px(pad)
-        width = self.pad * 2 + self.rw * 3 + self.gap * 2
-        height = self.pad * 2 + self.cw * 3
-        self.canvas = tk.Canvas(left, width=width, height=height, bg="#1a1020", highlightthickness=0)
-        self.canvas.pack(pady=6)
-        self.msg = tk.Label(left, text="Press SPIN (or Space).", font=("Segoe UI", 11), wraplength=width)
-        self.msg.pack(anchor="w", pady=(0, 4))
-        row = tk.Frame(left)
-        row.pack(fill="x")
-        self.spin_btn = tk.Button(row, text="SPIN", width=10, font=("Segoe UI", 12, "bold"), command=self.spin)
-        self.spin_btn.pack(side="left")
-        self.bet_dn = tk.Button(row, text="Bet -", command=lambda: self.change_bet(-1))
-        self.bet_dn.pack(side="left", padx=(10, 2))
-        self.bet_up = tk.Button(row, text="Bet +", command=lambda: self.change_bet(1))
-        self.bet_up.pack(side="left", padx=2)
-        self.max_btn = tk.Button(row, text="Max bet", command=self.max_bet)
-        self.max_btn.pack(side="left", padx=2)
-        row2 = tk.Frame(left)
-        row2.pack(fill="x", pady=(4, 0))
-        self.lines_dn = tk.Button(row2, text="Lines -", command=lambda: self.change_lines(-1))
-        self.lines_dn.pack(side="left")
-        self.lines_up = tk.Button(row2, text="Lines +", command=lambda: self.change_lines(1))
-        self.lines_up.pack(side="left", padx=4)
-        self.refill_btn = tk.Button(row2, text="Refill credits", command=self.refill, state="disabled")
-        self.refill_btn.pack(side="left", padx=10)
-        tk.Label(row2, text="Fake money only. Nothing here is real.", fg="#888888").pack(side="left", padx=6)
-        right = tk.Frame(self.frame)
-        right.pack(side="left", anchor="n", pady=8)
-        tk.Label(right, text="Paytable (x bet on a line)", font=("Segoe UI", 10, "bold")).pack(anchor="w")
-        table = tk.Frame(right)
-        table.pack(anchor="w")
-        self._mini = []
-        for r, name in enumerate(reversed(sm.SYMBOLS)):
-            mini = tk.Canvas(table, width=dpi.px(26), height=dpi.px(24), highlightthickness=0)
-            mini.grid(row=r, column=0, pady=1)
-            self._mini.append((mini, name))
-            tk.Label(table, text="3 x %s = %d" % (SYMBOL_NAMES[name], sm.PAYOUT[name])).grid(row=r, column=1, sticky="w", padx=4)
-        tk.Label(right, text="2 cherries on the left = %d" % sm.TWO_CHERRIES, fg="#888888").pack(anchor="w", pady=(4, 0))
-        self.stats = tk.Label(right, text="", fg="#888888", justify="left")
-        self.stats.pack(anchor="w", pady=(8, 0))
-        self._key_ids = []
-        top = tool.winfo_toplevel()
-        for seq in ("<space>", "<Return>"):
-            self._key_ids.append((top, seq, top.bind(seq, self.on_key, add="+")))
-        self.draw_minis()
-        self.draw_reels(self.offsets)
-        self.refresh()
-
-    # ---- keys
-    def on_key(self, e=None):
-        try:
-            focus = self.tool.focus_get()
-        except (KeyError, tk.TclError):
-            focus = None
-        if focus is not None and focus.winfo_class() in ("Entry", "TEntry", "Text", "TCombobox", "Spinbox"):
-            return None
-        if self.ok() and self.spin():
-            return "break"
-        return None
-
-    def close(self):
-        for top, seq, fid in self._key_ids:
-            try:
-                top.unbind(seq, fid)
-            except tk.TclError:
-                pass
-        self._key_ids = []
-        self.save()
-        super().close()
-
-    def save(self):
-        self.tool.cfg["slots"] = self.machine.state()
-        self.tool.save()
-
-    # ---- drawing
-    def draw_minis(self):
-        for mini, name in self._mini:
-            mini.delete("all")
-            draw_symbol(mini, name, dpi.px(13), dpi.px(12), dpi.px(22), "s")
-
-    def reel_x(self, r):
-        return self.pad + r * (self.rw + self.gap)
-
-    def draw_reels(self, offsets, lit=()):
-        c = self.canvas
-        c.delete("all")
-        top = self.pad
-        for r in range(3):
-            x0 = self.reel_x(r)
-            c.create_rectangle(x0, top, x0 + self.rw, top + self.cw * 3, fill="#f4efe6", outline="#c9a227", width=3)
-            strip = self.machine.strips[r]
-            n = len(strip)
-            o = offsets[r]
-            first = int(math.floor(o)) - 2
-            for i in range(first, first + 6):
-                y = top + self.cw * 1.5 + (i - o) * self.cw
-                if y + self.cw / 2 < top or y - self.cw / 2 > top + self.cw * 3:
-                    continue
-                draw_symbol(c, strip[i % n], x0 + self.rw / 2, y, self.cw * 0.95, "sym")
-            # cover the part of the symbols that left the window
-            c.create_rectangle(x0, top - self.cw * 2, x0 + self.rw, top, fill="#1a1020", outline="")
-            c.create_rectangle(x0, top + self.cw * 3, x0 + self.rw, top + self.cw * 3 + self.cw * 2, fill="#1a1020", outline="")
-            c.create_rectangle(x0, top, x0 + self.rw, top + self.cw * 3, outline="#c9a227", width=3)
-        for k in range(self.machine.lines):
-            line = sm.PAYLINES[k]
-            y = top + self.cw * (line[0] + .5)
-            c.create_polygon(self.pad - 12, y - 6, self.pad - 2, y, self.pad - 12, y + 6, fill=LINE_COLORS[k], outline="")
-        for n in lit:
-            line = sm.PAYLINES[n]
-            pts = []
-            for r in range(3):
-                pts += [self.reel_x(r) + self.rw / 2, top + self.cw * (line[r] + .5)]
-            c.create_line(*pts, fill=LINE_COLORS[n], width=6, capstyle="round", joinstyle="round")
-
-    def refresh(self):
-        m = self.machine
-        self.info.config(text="Credits: %d      Bet per line: %d      Lines: %d      Total bet: %d" % (
-            self.shown_credits, m.bet, m.lines, m.total_bet()))
-        busy = self.spinning
-        self.spin_btn.config(state="disabled" if busy or not m.can_spin() else "normal")
-        for b in (self.bet_dn, self.bet_up, self.max_btn, self.lines_dn, self.lines_up):
-            b.config(state="disabled" if busy else "normal")
-        self.refill_btn.config(state="normal" if not busy and not m.can_spin() else "disabled")
-        self.stats.config(text="Spins: %d\nBiggest win: %d\nPlayed: %d\nWon: %d" % (m.spins, m.biggest, m.spent, m.won))
-
-    # ---- buttons
-    def change_bet(self, d):
-        if self.spinning:
-            return False
-        self.machine.bet_step(d)
-        self.machine.set_bet(self.machine.bet)
-        self.draw_reels(self.offsets)
-        self.refresh()
-        return True
-
-    def max_bet(self):
-        if self.spinning:
-            return False
-        best = sm.BETS[0]
-        for b in sm.BETS:
-            if b * self.machine.lines <= self.machine.credits:
-                best = b
-        self.machine.bet = best
-        self.refresh()
-        return True
-
-    def change_lines(self, d):
-        if self.spinning:
-            return False
-        self.machine.lines = max(1, min(sm.MAX_LINES, self.machine.lines + d))
-        self.machine.set_bet(self.machine.bet)
-        self.draw_reels(self.offsets)
-        self.refresh()
-        return True
-
-    def refill(self):
-        if self.spinning:
-            return False
-        self.machine.refill()
-        self.shown_credits = self.machine.credits
-        self.msg.config(text="Here are some fresh pretend credits.")
-        self.refresh()
-        self.save()
-        return True
-
-    # ---- the spin
-    def spin(self):
-        if self.spinning or not self.ok():
-            return False
-        m = self.machine
-        if not m.can_spin():
-            self.msg.config(text="Not enough credits. Lower the bet or refill.")
-            return False
-        before = list(m.positions)
-        result = m.spin()
-        self.spinning = True
-        self.win_lines = []
-        self.result = result
-        self.shown_credits = result["credits"] - result["win"]
-        self.msg.config(text="Spinning...")
-        calm = access.reduce_motion()
-        self.anim = []
-        for r in range(3):
-            length = len(m.strips[r])
-            extra = (before[r] - result["positions"][r]) % length
-            loops = 0 if calm else 2 + r
-            self.anim.append({"from": float(before[r]), "dist": loops * length + extra,
-                              "time": 0.25 + 0.1 * r if calm else 1.1 + 0.55 * r})
-        self.t0 = time.perf_counter()
-        self.refresh()
-        self.later(self.FRAME, self.step)
-        return True
-
-    @staticmethod
-    def ease(x):
-        x = max(0.0, min(1.0, x))
-        return 1 - (1 - x) ** 3
-
-    def step(self):
-        if not self.ok() or not self.spinning:
-            return
-        t = time.perf_counter() - self.t0
-        done = True
-        for r, a in enumerate(self.anim):
-            k = self.ease(t / a["time"])
-            self.offsets[r] = a["from"] - a["dist"] * k
-            if t < a["time"]:
-                done = False
-        self.draw_reels(self.offsets)
-        if done:
-            for r in range(3):
-                self.offsets[r] = float(self.result["positions"][r])
-            self.land()
-        else:
-            self.later(self.FRAME, self.step)
-
-    def land(self):
-        res = self.result
-        self.spinning = False
-        self.shown_credits = res["credits"]
-        self.win_lines = [w[0] for w in res["wins"]]
-        self.draw_reels(self.offsets, self.win_lines)
-        if res["win"]:
-            names = ", ".join("%s" % SYMBOL_NAMES[w[1][0]] for w in res["wins"][:3])
-            self.msg.config(text="You won %d!  (%s)" % (res["win"], names))
-            if not access.reduce_motion():
-                self.flash = 6
-                self.later(120, self.blink)
-        else:
-            self.msg.config(text="No win this time.")
-        self.refresh()
-        self.save()
-        if not self.machine.can_spin():
-            self.msg.config(text=self.msg.cget("text") + "  You're out of credits - press Refill.")
-
-    def blink(self):
-        if not self.ok() or self.spinning or self.flash <= 0:
-            return
-        self.flash -= 1
-        self.draw_reels(self.offsets, self.win_lines if self.flash % 2 == 0 else ())
-        self.later(120, self.blink)
+from toolbox_app.tools.slots_ui import SYMBOL_NAMES, SlotsApp, draw_symbol          # noqa: E402,F401 - the slot machine has its own file now
 
 
 # ============================================================================================ DualSense trackpad

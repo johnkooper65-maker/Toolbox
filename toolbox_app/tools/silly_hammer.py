@@ -16,15 +16,29 @@ class HammerApp(App):
         self.everywhere = tk.BooleanVar(value=hammer.HammerMode.everywhere())
         self.btn = tk.Button(self.frame, text="Pick up the hammer", font=("Segoe UI", 11, "bold"), command=self.toggle)
         self.btn.pack(fill="x", pady=2)
-        tk.Checkbutton(self.frame, text="Use the hammer in the whole Toolbox (not just here)", variable=self.everywhere,
-                       command=self.everywhere_changed).pack(anchor="w", pady=(6, 0))
-        tk.Button(self.frame, text="Repair all the cracks", command=self.repair).pack(anchor="w", pady=(8, 2))
+        self.every_box = tk.Checkbutton(self.frame, text="Use the hammer in the whole Toolbox (not just here)", variable=self.everywhere,
+                                        command=self.everywhere_changed)
+        self.every_box.pack(anchor="w", pady=(6, 0))
+        self.repair_btn = tk.Button(self.frame, text="Repair all the cracks", command=self.repair)
+        self.repair_btn.pack(anchor="w", pady=(8, 2))
         self.status = tk.Label(self.frame, text="", anchor="w", fg="#888888")
         self.status.pack(fill="x", pady=(4, 0))
         self.pad = tk.Frame(self.frame, height=140)
         self.pad._card = True
         self.pad.pack(fill="x", pady=(10, 4))
         tk.Label(self.pad, text="(a spot to practise on)", fg="#888888").place(relx=0.5, rely=0.5, anchor="center")
+        self.picture = None
+        try:                                                           # a picture of the hammer on top
+            from PIL import ImageTk
+            from toolbox_app import cursor_skins
+            img = cursor_skins.render("hammer", 64)
+            if img is not None:
+                self.picture = ImageTk.PhotoImage(img, master=self.frame)
+                tk.Label(self.frame, image=self.picture).place(relx=1.0, x=-8, y=4, anchor="ne")
+        except Exception:                                              # noqa: BLE001 - no picture is no problem
+            pass
+        if self.mode is not None:                                      # the page's own buttons are never cracked: the hammer can always be put down
+            self.mode.ignore.update({self.btn, self.repair_btn, self.every_box})
         self.refresh()
         self.tick()
 
@@ -62,6 +76,8 @@ class HammerApp(App):
         self.later(400, self.tick)
 
     def close(self):
+        if self.mode is not None:
+            self.mode.ignore.difference_update({self.btn, self.repair_btn, self.every_box})
         if self.mode is not None and self.mode.active and not hammer.HammerMode.everywhere():
             self.mode.stop()                       # it only worked here, so it stays here
         super().close()

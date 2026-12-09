@@ -4,10 +4,12 @@ import math
 import random
 import time
 import tkinter as tk
+from tkinter import font as tkfont
 
 from toolbox_app import sfx34
 
 SEQUENCE = ("up", "up", "down", "down", "left", "right", "left", "right", "b", "a", "return")
+ARM_S = 6.0                                         # after the arrows, typing is off this long (waiting for B, A, Enter)
 GAP_S = 8.0                                         # a pause longer than this starts the code over
 
 
@@ -21,6 +23,18 @@ class KonamiDetector:
     def norm(keysym):
         k = str(keysym).lower()
         return "return" if k in ("kp_enter", "return") else k
+
+    def armed(self):
+        """True while the first eight keys (the arrows) of the code were just typed: B, A and Enter are expected next."""
+        if len(self.keys) < 8 or len(self.keys) >= len(SEQUENCE):
+            return False
+        if self.clock() - self.last > ARM_S:
+            return False
+        return tuple(self.keys) == SEQUENCE[:len(self.keys)]
+
+    def is_next(self, keysym):
+        """True when this key is the next one of a code that is in progress (after the arrows): it must not go to the search."""
+        return self.armed() and self.norm(keysym) == SEQUENCE[len(self.keys)]
 
     def feed(self, keysym):
         """One key was pressed. Returns True when the last keys typed are the code."""
@@ -147,8 +161,13 @@ class KonamiOverlay:
             c.create_text(w / 2 + 4, cy + 64 + 4, text=sub, fill="#29adff", font=font)
             c.create_text(w / 2, cy + 64, text=sub, fill=COLORS[int(t * 8) % len(COLORS)], font=font)
             bob = math.sin(t * 8) * 6
-            self._pixels(COIN, COIN_COLORS, w / 2 - 4 * PIXEL - 150, cy + 36 + bob)
-            self._pixels(COIN, COIN_COLORS, w / 2 - 4 * PIXEL + 150, cy + 36 - bob)
+            try:
+                half = tkfont.Font(root=self.top, font=font).measure(sub) / 2          # the coins sit beside the words, not on them
+            except tk.TclError:
+                half = len(sub) * font[1] * 0.35
+            gap = half + 24 + 8 * PIXEL
+            self._pixels(COIN, COIN_COLORS, w / 2 - gap, cy + 64 - 4 * PIXEL + bob)
+            self._pixels(COIN, COIN_COLORS, w / 2 + gap - 8 * PIXEL, cy + 64 - 4 * PIXEL - bob)
             self._pixels(PAD, PAD_COLORS, w / 2 - 6 * PIXEL, cy + 120)
             if blink:
                 c.create_text(w / 2, cy + 120 + 7 * PIXEL + 30, text="PRESS ANY KEY", fill="#fff1e8", font=("Consolas", 14, "bold"))

@@ -124,7 +124,8 @@ class TitleBar(tk.Frame):
         found.add(i)
         system.set_setting(FOUND_KEY, sorted(found))
         self.paint()
-        if len(found) >= LETTER_COUNT and not self.hub.on("secret_title_colours"):
+        if len(found) >= LETTER_COUNT and (not self.hub.on("secret_title_colours") or self.hub.again("title")):
+            self.hub.clear_again("title")
             self.start_rainbow(unlock=True)
 
     def start_rainbow(self, unlock=False):
