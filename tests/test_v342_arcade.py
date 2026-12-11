@@ -21,7 +21,7 @@ check("10 cards, five on top and five below", len(pos) == 10 and len({y for x, y
 check("cards fit the screen and don't overlap", all(0 <= x and x + ar.CARD_W <= ar.MENU_W and y + ar.CARD_H < 380 for x, y in pos) and
       all(not (a[0] < b[0] + ar.CARD_W and b[0] < a[0] + ar.CARD_W and a[1] < b[1] + ar.CARD_H and b[1] < a[1] + ar.CARD_H) for i, a in enumerate(pos) for b in pos[i + 1:]))
 check("arrow keys wrap and go up / down", ar.move_selection(0, "Left") == 9 and ar.move_selection(9, "Right") == 0 and ar.move_selection(1, "Down") == 6 and ar.move_selection(5, "Up") == 0 and ar.move_selection(3, "Down") == 8 and ar.move_selection(6, "Up") == 1)
-check("the order lists every game once", sorted(ar.ORDER) == sorted(["2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "solitaire"]) and set(ar.COVERS) == set(ar.ORDER) == set(ar.INFO))
+check("the order lists every game once", sorted(ar.ORDER) == sorted(["2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "cards"]) and set(ar.COVERS) == set(ar.ORDER) == set(ar.INFO))
 root = tk.Tk(); root.geometry("900x720+0+0")
 errs = []; root.report_callback_exception = lambda *a: errs.append(a[1])
 def pump(t=.2):

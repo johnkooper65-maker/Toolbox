@@ -94,7 +94,7 @@ def pump(t=.2):
     end = time.time() + t
     while time.time() < end: root.update(); time.sleep(.01)
 tool = ar.ArcadeTool(root, lambda: None); tool.pack(fill="both", expand=True); pump(.6)
-check("it has a cover and is in the order", "solitaire" in ar.ORDER and "solitaire" in ar.COVERS and "solitaire" in ar.INFO and "solitaire" in ag.GAMES)
+check("it has a cover and is in the order (as the Card games)", "cards" in ar.ORDER and "cards" in ar.COVERS and "cards" in ar.INFO and "solitaire" in ag.GAMES)
 tool.open_game("solitaire"); pump(.4); app = tool.app
 check("the game opens", isinstance(app, ag.SolitaireApp) and len(app.canvas.find_all()) > 100)
 class E: pass
@@ -148,16 +148,20 @@ check("a win is saved as a best score and the saved game is cleared", tool.cfg.g
 app.key_down("n"); pump(.2)
 check("N after a win deals again", app.fly is None and not app.game.won() and app.game.moves == 0)
 # keeping the game
-app.game = ae.Solitaire(seed=21); app.game.draw(); app.game.draw(); st = app.game.state()
+from toolbox_app import cards_engine as ce
+app.level = "normal"; app.game = ae.Solitaire(draw_n=1, deal_seed=ce.pool("klondike", "normal")[0]); app.game.draw(); app.game.draw(); st = app.game.state()
 tool.show_menu(); pump(.2)
-check("leaving keeps the game", tool.cfg.get("solitaire") == st)
+check("leaving keeps the game", tool.cfg.get("solitaire") == dict(st, level="normal"))
 tool.open_game("solitaire"); pump(.3)
 check("... and it is picked up again", tool.app.game.state() == st)
-# draw 3 toggle
-tool.app.game.moves = 0; tool.app.toggle_draw(); pump(.1)
-check("draw 3: toggling with no moves deals a draw-3 game", tool.app.game.draw_n == 3 and tool.cfg["solitaire_draw"] == 3)
+# levels (hard = draw 3)
+tool.app.game.moves = 0
+for _ in range(3):
+    if tool.app.level == "hard": break
+    tool.app.toggle_level(); pump(.1)
+check("hard: toggling with no moves deals a draw-3 game", tool.app.level == "hard" and tool.app.game.draw_n == 3 and tool.app.game.deal_seed in ce.pool("klondike", "hard"))
 tool.app.do_draw(); check("... it turns over three", len(tool.app.game.waste) == 3)
-tool.app.toggle_draw(); check("toggling in a game waits for the next one", tool.app.game.draw_n == 3 and tool.cfg["solitaire_draw"] == 1)
+tool.app.toggle_level(); check("toggling in a game waits for the next one", tool.app.game.draw_n == 3 and tool.cfg["cards"]["level"]["klondike"] != "hard")
 tool.app.new_game(); check("... the next game uses it", tool.app.game.draw_n == 1)
 # sizes
 for sz in ("500x420", "1400x900", "320x300"):

@@ -1,4 +1,4 @@
-"""The Mini arcade's own games: 2048, Snake, Space Invaders, Pac-Man, Pinball and Solitaire (Minesweeper and Pong come from silly_games.py).
+"""The Mini arcade's own games: 2048, Snake, Space Invaders, Pac-Man, Pinball and Solitaire (Klondike, part of the Card games in cardgames.py; Minesweeper and Pong come from silly_games.py).
 The rules are in toolbox_app/arcade_engine.py; this file is what you see and press. Everything is drawn on one canvas in the
 game's own units and scaled to the window, so the picture grows when the window does."""
 import math
@@ -8,8 +8,11 @@ import tkinter as tk
 
 from toolbox_app import arcade_audio
 from toolbox_app import arcade_engine as ae
+from toolbox_app import cards_engine as ce
 from toolbox_app import dpi
 from toolbox_app.silly_base import App
+from toolbox_app.tools import cardart
+from toolbox_app.tools.cardart import CardArt
 from toolbox_app.tools.silly_games import Held
 
 FONT = "Courier New"
@@ -940,12 +943,13 @@ class PinballApp(ArcadeGame):
 
 
 # ============================================================================================ Solitaire
-class SolitaireApp(ArcadeGame):
+class SolitaireApp(CardArt, ArcadeGame):
     """Klondike. Drag cards (or double-click / right-click to send one up), click the stock to turn cards over. The picture is only drawn
     when something changes, and a drag just moves the picked-up cards, so the game uses no time while you think."""
     BASE = (700, 520)
-    TITLE = "Solitaire"
+    TITLE = "Klondike"
     ID = "solitaire"
+    PARENT = "cards"                                # opened from the Card games screen
     BG = "#0d4a2b"
     CW, CH = 80, 108
     X0, PITCH = 20, 96.67
@@ -953,15 +957,18 @@ class SolitaireApp(ArcadeGame):
     HID_STEP, UP_STEP, UP_MIN = 10, 26, 15
     FAN = 18                                        # how far each of the three waste cards sticks out in draw-3
     DOUBLE_S = 0.4
-    RED, BLACK, FACE, BACK, BACK2 = "#c62828", "#1b1b1b", "#f6f4ea", "#1f3f9a", "#3a63d6"
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
-        want = 3 if tool.cfg.get("solitaire_draw") == 3 else 1
-        self.game = ae.Solitaire(draw_n=want)
+        self.level = cardart.get_level(tool.cfg, "klondike")
+        self.game = ae.Solitaire(draw_n=ce.level_info("klondike", self.level)["draw_n"], deal_seed=ce.pick_seed("klondike", self.level))
         saved = tool.cfg.get("solitaire")
-        if isinstance(saved, dict):
-            self.game.load(saved)
+        # a saved game is picked up only when its deal is one of the solved ones (a game saved by an older version has no such deal: it is dropped)
+        if isinstance(saved, dict) and saved.get("level") in ce.LEVELS["klondike"] and saved.get("deal_seed") in ce.pool("klondike", saved["level"]):
+            keep = ae.Solitaire(draw_n=ce.level_info("klondike", saved["level"])["draw_n"], deal_seed=saved["deal_seed"])
+            if keep.load(saved):
+                self.game, self.level = keep, saved["level"]
+                cardart.set_level(tool.cfg, "klondike", self.level)
         self.drag = None
         self.marks = []                             # [(x, y, w, h)] a hint is showing
         self.mark_job = None
@@ -974,7 +981,7 @@ class SolitaireApp(ArcadeGame):
         self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
         self.undo_btn.pack(side="left", padx=2)
         tk.Button(self.bar, text="Hint", command=self.show_hint).pack(side="left", padx=2)
-        self.draw_btn = tk.Button(self.bar, command=self.toggle_draw)
+        self.draw_btn = tk.Button(self.bar, command=self.toggle_level)
         self.draw_btn.pack(side="left", padx=2)
         c = self.canvas
         c.bind("<ButtonPress-1>", self.press, add="+")
@@ -1075,65 +1082,21 @@ class SolitaireApp(ArcadeGame):
     def refresh_labels(self):
         g = self.game
         self.info.config(text=f"Score {g.score}   Moves {g.moves}")
-        self.draw_btn.config(text="Draw 3" if self.pending_draw() == 3 else "Draw 1")
+        self.draw_btn.config(text="Level: " + self.level.capitalize() + (" (draw 3)" if self.level == "hard" else " (draw 1)"))
         self.undo_btn.config(state="normal" if g.history and not self.fly else "disabled")
         self.best_label.config(text=f"Best {self.best()}")
         self.hint.config(text="Drag cards, or double-click one to send it up. Click the stock to turn over. U undo, H hint, N new game.")
 
-    def pending_draw(self):
-        return 3 if self.tool.cfg.get("solitaire_draw") == 3 else 1
-
-    def toggle_draw(self):
-        self.tool.cfg["solitaire_draw"] = 1 if self.pending_draw() == 3 else 3
+    def toggle_level(self):
+        self.level = cardart.next_level("klondike", self.level)
+        cardart.set_level(self.tool.cfg, "klondike", self.level)
         self.tool.save()
         if self.game.moves == 0:
             self.new_game()
         else:
             self.refresh_labels()
-            self.hint.config(text=f"Draw {self.pending_draw()} starts with the next new game.")
+            self.hint.config(text=ce.LEVEL_TEXT["klondike"][self.level] + " - it starts with the next new game.")
         self.canvas.focus_set()
-
-    # ------------------------------------------------------------ drawing
-    def suit(self, cx, cy, r, s, color):
-        if s == 3:                                                       # diamond
-            self.poly([(cx, cy - r), (cx + r * 0.75, cy), (cx, cy + r), (cx - r * 0.75, cy)], color)
-        elif s == 1:                                                     # heart
-            self.oval(cx - r * 0.5, cy - r * 0.3, r * 0.52, color)
-            self.oval(cx + r * 0.5, cy - r * 0.3, r * 0.52, color)
-            self.poly([(cx - r * 0.98, cy - r * 0.05), (cx + r * 0.98, cy - r * 0.05), (cx, cy + r)], color)
-        elif s == 0:                                                     # spade
-            self.oval(cx - r * 0.5, cy + r * 0.15, r * 0.52, color)
-            self.oval(cx + r * 0.5, cy + r * 0.15, r * 0.52, color)
-            self.poly([(cx - r * 0.98, cy + r * 0.05), (cx + r * 0.98, cy + r * 0.05), (cx, cy - r)], color)
-            self.poly([(cx, cy + r * 0.1), (cx - r * 0.3, cy + r), (cx + r * 0.3, cy + r)], color)
-        else:                                                            # club
-            self.oval(cx, cy - r * 0.5, r * 0.46, color)
-            self.oval(cx - r * 0.52, cy + r * 0.2, r * 0.46, color)
-            self.oval(cx + r * 0.52, cy + r * 0.2, r * 0.46, color)
-            self.poly([(cx, cy), (cx - r * 0.3, cy + r), (cx + r * 0.3, cy + r)], color)
-
-    def card(self, x, y, n, h=None):
-        """A face-up card (h: only the top h units of it show, the rest is under the next card)."""
-        CW, CH = self.CW, self.CH
-        col = self.RED if ae.card_red(n) else self.BLACK
-        self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
-        rank = ae.RANKS[ae.card_rank(n)]
-        self.text(x + 5, y + 10, rank, 13, col, anchor="w")
-        self.suit(x + CW - 11, y + 11, 6.5, ae.card_suit(n), col)
-        if h is None or h > 40:
-            self.suit(x + CW / 2, y + CH / 2 + 4, 20, ae.card_suit(n), col)
-
-    def back(self, x, y):
-        CW, CH = self.CW, self.CH
-        self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
-        self.rect(x + 4, y + 4, CW - 8, CH - 8, self.BACK)
-        self.rect(x + 9, y + 9, CW - 18, CH - 18, self.BACK2)
-        self.rect(x + 13, y + 13, CW - 26, CH - 26, self.BACK)
-
-    def slot(self, x, y, label=""):
-        self.rect(x, y, self.CW, self.CH, "#0b3d24", "#1d7a47")
-        if label:
-            self.text(x + self.CW / 2, y + self.CH / 2, label, 22, "#1d7a47")
 
     def draw(self):
         self.frame_start()
@@ -1340,7 +1303,8 @@ class SolitaireApp(ArcadeGame):
         self.auto = False
         self.fly = None
         self.clear_marks()
-        self.game.new_game(self.pending_draw())
+        seed = ce.pick_seed("klondike", self.level, avoid=(self.game.deal_seed,))     # always a deal that a solver has won
+        self.game.new_game(ce.level_info("klondike", self.level)["draw_n"], deal_seed=seed)
         self.stuck = False
         self.refresh_labels()
         self.save_state()
@@ -1477,7 +1441,10 @@ class SolitaireApp(ArcadeGame):
     def save_state(self):
         self.save_job = None
         g = self.game
-        self.tool.cfg["solitaire"] = g.state() if not g.won() else None
+        st = g.state() if not g.won() else None
+        if st is not None:
+            st["level"] = self.level
+        self.tool.cfg["solitaire"] = st
         self.tool.save()
 
     def leaving(self):

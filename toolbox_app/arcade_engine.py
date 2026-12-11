@@ -1006,18 +1006,26 @@ class Solitaire:
     ("s",) the stock."""
     COLS = 7
 
-    def __init__(self, seed=None, draw_n=1, rng=None):
+    def __init__(self, seed=None, draw_n=1, rng=None, deal_seed=None):
         self.rng = rng or random.Random(seed)
         self.draw_n = 3 if draw_n == 3 else 1
         self.history = []
-        self.new_game()
+        self.deal_seed = None
+        self.new_game(deal_seed=deal_seed)
 
     # ---- dealing
-    def new_game(self, draw_n=None):
+    def new_game(self, draw_n=None, deal_seed=None):
+        """Deal. With deal_seed the deal is decided by that number alone (cards_engine.det_shuffle): the seeds in cards_seeds.py are the ones
+        that a solver has won; without it the deal is random."""
         if draw_n is not None:
             self.draw_n = 3 if draw_n == 3 else 1
         deck = list(range(52))
-        self.rng.shuffle(deck)
+        self.deal_seed = deal_seed
+        if deal_seed is None:
+            self.rng.shuffle(deck)
+        else:
+            from toolbox_app.cards_engine import det_shuffle
+            deck = det_shuffle(deck, deal_seed)
         self.tab = []
         self.hidden = []
         for c in range(self.COLS):
@@ -1210,7 +1218,8 @@ class Solitaire:
     # ---- keeping the game
     def state(self):
         return {"tab": [p[:] for p in self.tab], "hidden": self.hidden[:], "stock": self.stock[:], "waste": self.waste[:],
-                "found": [p[:] for p in self.found], "score": self.score, "moves": self.moves, "recycles": self.recycles, "draw_n": self.draw_n}
+                "found": [p[:] for p in self.found], "score": self.score, "moves": self.moves, "recycles": self.recycles, "draw_n": self.draw_n,
+                "deal_seed": self.deal_seed}
 
     def load(self, st):
         """Pick up a saved game. Returns False (changing nothing) when the data is not a whole deck."""
@@ -1238,6 +1247,7 @@ class Solitaire:
             self.moves = max(0, int(st.get("moves", 0)))
             self.recycles = max(0, int(st.get("recycles", 0)))
             self.draw_n = 3 if st.get("draw_n") == 3 else 1
+            self.deal_seed = st.get("deal_seed") if isinstance(st.get("deal_seed"), int) else None
             self.history = []
             return True
         except (KeyError, TypeError, ValueError):
