@@ -533,6 +533,11 @@ class TableauApp(CardGameApp):
             return
         self.sfx("back")
         self.animate(old)                                    # back where they came from
+        if dst is None:
+            self.refused(d)
+
+    def refused(self, d):
+        """The cards were dropped where they can't go (a game may say why)."""
 
     def go(self, src, dst, old=None):
         return self.act(["m", src, dst], old=old)
@@ -706,6 +711,36 @@ class FreeCellApp(TableauApp):
             if g.can_move(src, ("f", s)):
                 out.append((("f", s), self.found_rect(s)))
         return out
+
+    def refused(self, d):
+        """A run dropped on a column it would fit on, but too long for the free cells and empty columns there are: say so
+        (the rule is the same as in the original: a run can be as long as (free cells + 1) x 2 for every empty column)."""
+        g = self.game
+        cards = d["cards"]
+        if len(cards) < 2:
+            return
+        x, y = d["x"], d["y"]
+        best, best_area = None, 0
+        for c in range(g.COLS):
+            if c == d["src"][1]:
+                continue
+            pile = g.tab[c]
+            if pile and not g.fits(pile[-1], cards[0]):
+                continue
+            rx, ry, rw, rh = self.dst_rect(("t", c))
+            rh = self.FLOOR - ry if pile else rh
+            w = min(x + self.CW, rx + rw) - max(x, rx)
+            h = min(y + self.CH, ry + rh) - max(y, ry)
+            if w > 0 and h > 0 and w * h > best_area:
+                best, best_area = c, w * h
+        if best is None or best_area <= self.CW * self.CH * 0.12 or len(cards) <= g.capacity(best):
+            return
+        free = sum(1 for c in g.cells if c is None)
+        empty = sum(1 for i, p in enumerate(g.tab) if not p and i != best)
+        cap = g.capacity(best)
+        self.hint.config(text="Not enough room for %d cards at once: with %d free cell%s and %d other empty column%s you can move %d%s."
+                         % (len(cards), free, "" if free == 1 else "s", empty, "" if empty == 1 else "s", cap,
+                            " card" if cap == 1 else " cards"))
 
     def quick_move(self, src):
         g = self.game

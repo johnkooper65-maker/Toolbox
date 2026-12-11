@@ -4,6 +4,7 @@ ADDED
 - Soundboard: you can now give a sound its own key. Right-click a sound and choose "Set a key...", then press the key (you can hold Ctrl, Alt or Shift too). The key plays the sound from any program, and it shows on the sound's tile. Toolbox then asks if it should keep the Soundboard running in the background, so your keys still work after you leave the tool.
 - Explorer Tools > Cleanup: new button "Clean as administrator...". Windows asks for permission, then the leftovers that need administrator rights (Windows Temp, old Windows Update downloads and so on) are cleaned too, without restarting Toolbox.
 CHANGED
+- FreeCell: when you drop a run of cards where there is not enough room for it (a run can be as long as the free cells and empty columns allow, like in the original), the game now says how many cards you can move right now.
 - The "Classic right-click menu (Windows 11)" switch (Settings and Registry Explorer > Quick fixes) works again after the November 2026 Windows 11 update, which needs a second registry key. Toggle it off and on once if it was already on, then restart File Explorer.
 - The Silly tool is now a grid of picture tiles, 4 wide, so the thing you want is easier to find.
 - The Mini arcade is no longer hidden: it is in the tool list from the start.
