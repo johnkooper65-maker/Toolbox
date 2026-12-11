@@ -12,7 +12,6 @@ ADDED
 - Explorer Tools > Cleanup: new button "Clean as administrator...". Windows asks for permission, then the leftovers that need administrator rights (Windows Temp, old Windows Update downloads and so on) are cleaned too, without restarting Toolbox.
 - Mini arcade: Solitaire (Klondike) is part of the arcade, and Pong now has sounds (paddle, wall and point).
 - Pressing the arrow keys on the main menu stops typing from starting a search for 30 seconds, so the arrow keys and the secret code can be used without the search popping up.
-- Konami code: the Mini arcade is no longer a secret, so the code (up, up, down, down, left, right, left, right, B, A, Enter) now unlocks cheats inside the arcade instead. Type it while you are in the arcade and cheat buttons (stars) appear in Snake, Space Invaders, Pac-Man, Pinball, Pong, Minesweeper, Tic-tac-toe, Blackjack and Higher or Lower. They are not available in daily challenges.
 CHANGED
 - Blackjack no longer uses chips or bets: you play for wins, and Toolbox keeps your wins, losses, pushes and win streak.
 - Card faces are tidier: the corner shows only the rank, the suit symbols are smooth and centred, and the jack, queen and king have a small crown or cap with one big suit symbol. Pyramid shows the last three cards of the waste fanned out, so the previous card no longer looks thrown away.
