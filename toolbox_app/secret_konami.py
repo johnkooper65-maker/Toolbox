@@ -1,5 +1,5 @@
-"""The cheat code: the arrow keys in a famous order, B, A, Enter - anywhere in the Toolbox - unlocks the Mini arcade. A little
-8-bit animation plays over the window while it does."""
+"""The cheat code: the arrow keys in a famous order, B, A, Enter - typed inside the Mini arcade - unlocks the cheat buttons in some of its games.
+A little 8-bit animation plays over the window while it does."""
 import math
 import random
 import time
@@ -68,7 +68,7 @@ def banner_text(t):
         return "", ""
     if t < 2.4:
         return "CHEAT CODE ACCEPTED", ""
-    return "NEW TOOL UNLOCKED", "MINI ARCADE"
+    return "CHEAT BUTTONS UNLOCKED", "IN THE MINI ARCADE"
 
 
 class KonamiOverlay:

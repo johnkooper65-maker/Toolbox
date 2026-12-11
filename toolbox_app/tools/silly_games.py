@@ -4,7 +4,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from toolbox_app import dpi
+from toolbox_app import arcade_audio, dpi
 from toolbox_app import games_engine as ge
 from toolbox_app.silly_base import App
 
@@ -50,6 +50,8 @@ CUSTOM = "Custom"
 
 
 class MinesApp(App):
+    CHEAT = ("Show mines", "A small red dot marks every mine.")
+
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         saved = tool.cfg.get("mines")
@@ -79,6 +81,7 @@ class MinesApp(App):
             self.spins[key] = sp
         tk.Button(top, text="New game", command=self.new_game).pack(side="left", padx=4)
         tk.Button(top, text="Save & quit", command=self.save_and_quit).pack(side="left", padx=4)
+        self.bar = top                                       # (the cheat button of the arcade goes here)
         info = tk.Frame(self.frame)
         info.pack(fill="x", pady=2)
         self.left_label = tk.Label(info, text="", font=("Segoe UI", 11, "bold"))
@@ -280,6 +283,9 @@ class MinesApp(App):
         self.save_game()                                      # (a finished game is not kept: this also forgets the saved one)
 
     # ---- drawing
+    def cheat_changed(self):
+        self.draw_all()
+
     def draw_all(self):
         if not self.ok() or self.board is None:
             return
@@ -315,11 +321,15 @@ class MinesApp(App):
             if state == ge.FLAG:
                 wrong = b.lost and not b.mine[i]
                 c.create_text(x0 + s / 2, y0 + s / 2, text="✗" if wrong else "⚑", fill="#ff6b6b" if not wrong else "#ffd0d0", font=font, tags=tag)
+            elif self.cheating and b.placed and b.mine[i]:
+                r = max(2, s * 0.14)
+                c.create_oval(x0 + s / 2 - r, y0 + s / 2 - r, x0 + s / 2 + r, y0 + s / 2 + r, fill="#ff5050", outline="", tags=tag)
 
 
 # ============================================================================================ Pong
 class PongApp(App):
     FRAME = 16
+    CHEAT = ("Big paddle", "Your paddle is almost twice as long.")
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
@@ -342,6 +352,10 @@ class PongApp(App):
         self.go_btn = tk.Button(top, text="Start", width=8, command=self.toggle)
         self.go_btn.pack(side="left", padx=4)
         tk.Button(top, text="New match", command=self.new_match).pack(side="left", padx=4)
+        self.bar = top                                       # (the cheat button of the arcade goes here)
+        self.sound_on = tk.BooleanVar(value=bool(tool.cfg.get("arcade_sound", True)))
+        arcade_audio.set_enabled(self.sound_on.get())
+        tk.Checkbutton(top, text="Sound", variable=self.sound_on, command=self.sound_changed).pack(side="right", padx=8)
         self.canvas = tk.Canvas(self.frame, width=dpi.px(PONG_W), height=dpi.px(PONG_H), bg="#000000", highlightthickness=0, takefocus=1)
         self.canvas.pack(fill="both", expand=True, pady=6)
         self.hint = tk.Label(self.frame, text="", fg="#888888")
@@ -361,6 +375,19 @@ class PongApp(App):
         self.new_match()
         c.focus_set()
 
+    def sound_changed(self):
+        on = bool(self.sound_on.get())
+        arcade_audio.set_enabled(on)
+        self.tool.cfg["arcade_sound"] = on
+        self.tool.save()
+        self.canvas.focus_set()
+
+    def play_sounds(self):
+        """A little ting when the ball hits a paddle or the wall, a coin sound when somebody scores."""
+        events, self.game.events = self.game.events, []
+        for ev in events[-3:]:
+            arcade_audio.play({"paddle": "paddle", "wall": "tick", "point": "coin"}.get(ev, "tick"))
+
     # ---- setup
     def options_changed(self):
         self.tool.cfg["pong"] = {"mode": self.mode.get(), "level": self.level.get()}
@@ -370,8 +397,13 @@ class PongApp(App):
     def vs_computer(self):
         return self.mode.get() == "Vs computer"
 
+    def cheat_changed(self):
+        self.game.big_paddle = bool(self.cheating)
+        self.draw()
+
     def new_match(self):
         self.game = ge.Pong(ai=self.level.get() if self.vs_computer() else None)
+        self.game.big_paddle = bool(getattr(self, "cheating", False))
         self.running_game = False
         self.level_box.config(state="readonly" if self.vs_computer() else "disabled")
         self.go_btn.config(text="Start")
@@ -413,7 +445,7 @@ class PongApp(App):
             return
         k = self.scale()
         g = self.game
-        g.left = max(0.0, min(g.H - g.PADDLE_H, (e.y - self.offset()[1]) / k - g.PADDLE_H / 2))
+        g.left = max(0.0, min(g.H - g.lh(), (e.y - self.offset()[1]) / k - g.lh() / 2))
 
     def inputs(self):
         if self.vs_computer():
@@ -430,6 +462,7 @@ class PongApp(App):
         if self.running_game:
             a, b = self.inputs()
             self.game.step(dt, a, b)
+            self.play_sounds()
             self.draw()
             if self.game.winner is not None:
                 self.running_game = False
@@ -455,8 +488,8 @@ class PongApp(App):
         c.create_rectangle(ox, oy, ox + g.W * k, oy + g.H * k, outline="#333333")
         for y in range(0, int(g.H), 24):
             c.create_line(ox + g.W * k / 2, oy + y * k, ox + g.W * k / 2, oy + (y + 12) * k, fill="#444444")
-        for x, y in ((g.MARGIN, g.left), (g.W - g.MARGIN - g.PADDLE_W, g.right)):
-            c.create_rectangle(ox + x * k, oy + y * k, ox + (x + g.PADDLE_W) * k, oy + (y + g.PADDLE_H) * k, fill="#f0f0f0", outline="")
+        for x, y, ph in ((g.MARGIN, g.left, g.lh()), (g.W - g.MARGIN - g.PADDLE_W, g.right, g.PADDLE_H)):
+            c.create_rectangle(ox + x * k, oy + y * k, ox + (x + g.PADDLE_W) * k, oy + (y + ph) * k, fill="#f0f0f0", outline="")
         r = g.BALL
         c.create_oval(ox + (g.x - r) * k, oy + (g.y - r) * k, ox + (g.x + r) * k, oy + (g.y + r) * k, fill="#f0f0f0", outline="")
         big = ("Consolas", max(14, int(34 * k)), "bold")

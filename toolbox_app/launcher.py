@@ -15,7 +15,7 @@ from datetime import datetime
 from toolbox_app import core
 from toolbox_app import fx
 from toolbox_app.core import COMBINE_KEY, delete_config_keys, load_config, log_error, save_config
-from toolbox_app import dpi, palette, pictures, portable, rgbmode, taskbar
+from toolbox_app import dpi, palette, pictures, portable, rewards_apply, rgbmode, taskbar
 from toolbox_app import menulayout as ml
 from toolbox_app import menuwidgets, menupanels, widgets_extra
 from toolbox_app.secrets_hub import Secrets
@@ -145,6 +145,7 @@ class Launcher:
         self.tip_card = None                              # the first-open tour card of a tool, while there is one
         self.secrets = Secrets(self)                           # the cheat code, the windy cursor, cursor skins ...
         root.after(300, self.secrets.apply_cursor_skin)
+        root.after(700, lambda: rewards_apply.apply_all(self))          # the Daily challenge rewards: rainbow logo, cursor trail, cursor skin
         root.after(2500, self._warm_settings)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<Destroy>", self._root_destroyed, add="+")

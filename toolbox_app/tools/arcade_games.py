@@ -14,6 +14,7 @@ from toolbox_app.silly_base import App
 from toolbox_app.tools import cardart
 from toolbox_app.tools.cardanim import CardAnim
 from toolbox_app.tools.cardart import CardArt
+from toolbox_app.tools.carddaily import DailyMode
 from toolbox_app.tools.silly_games import Held
 
 FONT = "Courier New"
@@ -355,6 +356,7 @@ class Game2048App(ArcadeGame):
 
 # ============================================================================================ Snake
 class SnakeApp(ArcadeGame):
+    CHEAT = ("Ghost snake", "Go through the walls and through yourself.")
     BASE = (400, 330)
     TITLE = "Snake"
     ID = "snake"
@@ -403,6 +405,7 @@ class SnakeApp(ArcadeGame):
     DYING_S = 1.0                               # the snake blinks this long before the end screen
 
     def update(self, dt):
+        self.game.ghost = self.cheating
         if self.state == "dying":
             self.dying += dt
             if self.dying >= self.DYING_S:
@@ -473,6 +476,7 @@ ROW_COLORS = ("#f85149", "#d29922", "#d29922", "#3fb950", "#3fb950")
 
 
 class InvadersApp(ArcadeGame):
+    CHEAT = ("Calm aliens", "The aliens hardly ever drop a bomb.")
     BASE = (224, 256)
     TITLE = "Space Invaders"
     ID = "invaders"
@@ -503,6 +507,7 @@ class InvadersApp(ArcadeGame):
                 self.show_info()
 
     def update(self, dt):
+        self.game.calm = self.cheating
         if self.state != "play":
             return
         h = self.held
@@ -559,6 +564,7 @@ GHOST_COLORS = {"blinky": "#ff3030", "pinky": "#ffa0d0", "inky": "#30d8ff", "cly
 
 
 class PacmanApp(ArcadeGame):
+    CHEAT = ("Freeze ghosts", "The ghosts stand still and cannot hurt Pac-Man.")
     CELL = 16
     BASE = (ae.MAZE_W * 16, ae.MAZE_H * 16 + 8)
     TITLE = "Pac-Man"
@@ -601,6 +607,7 @@ class PacmanApp(ArcadeGame):
                 self.sfx("start")
 
     def update(self, dt):
+        self.game.cheat_freeze = self.cheating
         if self.state != "play":
             return
         for ev in self.game.step(dt):
@@ -720,7 +727,7 @@ class PacmanApp(ArcadeGame):
         elif mode == "fright":
             body = "#2121de" if not (g.fright < 2 and int(t * 6) % 2) else "#ffffff"
         else:
-            body = GHOST_COLORS[gh["name"]]
+            body = GHOST_COLORS[gh["name"]] if not g.cheat_freeze else "#8fe3ff"          # frozen: ice blue
         if body:
             r = 7
             self.oval(x, y - 1, r, body)
@@ -737,6 +744,7 @@ class PacmanApp(ArcadeGame):
 
 # ============================================================================================ Pinball
 class PinballApp(ArcadeGame):
+    CHEAT = ("Ball saver", "The ball cannot drain: it bounces back off the floor.")
     BASE = (330, 520)
     TITLE = "Pinball"
     ID = "pinball"
@@ -774,6 +782,7 @@ class PinballApp(ArcadeGame):
                 self.show_info()
 
     def update(self, dt):
+        self.game.saver = self.cheating
         if self.state != "play":
             return
         h = self.held
@@ -944,7 +953,7 @@ class PinballApp(ArcadeGame):
 
 
 # ============================================================================================ Solitaire
-class SolitaireApp(CardAnim, CardArt, ArcadeGame):
+class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
     """Klondike. Drag cards (or double-click / right-click to send one up), click the stock to turn cards over. The picture is only drawn
     when something changes, and a drag just moves the picked-up cards, so the game uses no time while you think."""
     BASE = (700, 520)
@@ -961,9 +970,12 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
-        self.level = cardart.get_level(tool.cfg, "klondike")
-        self.game = ae.Solitaire(draw_n=ce.level_info("klondike", self.level)["draw_n"], deal_seed=ce.pick_seed("klondike", self.level))
-        saved = tool.cfg.get("solitaire")
+        self.apply_style()
+        self.setup_daily("klondike")
+        self.level = self.daily["level"] if self.daily else cardart.get_level(tool.cfg, "klondike")
+        self.game = ae.Solitaire(draw_n=ce.level_info("klondike", self.level)["draw_n"],
+                                 deal_seed=self.daily["seed"] if self.daily else ce.pick_seed("klondike", self.level))
+        saved = None if self.daily else tool.cfg.get("solitaire")
         # a saved game is picked up only when its deal is one of the solved ones (a game saved by an older version has no such deal: it is dropped)
         if isinstance(saved, dict) and saved.get("level") in ce.LEVELS["klondike"] and saved.get("deal_seed") in ce.pool("klondike", saved["level"]):
             keep = ae.Solitaire(draw_n=ce.level_info("klondike", saved["level"])["draw_n"], deal_seed=saved["deal_seed"])
@@ -978,12 +990,13 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         self.save_job = None
         self.stuck = self.game.stuck()
         self.last_click = (0.0, None)
-        tk.Button(self.bar, text="New game", command=self.new_game).pack(side="left", padx=(8, 2))
+        tk.Button(self.bar, text="Restart" if self.daily else "New game", command=self.new_game).pack(side="left", padx=(8, 2))
         self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
         self.undo_btn.pack(side="left", padx=2)
         tk.Button(self.bar, text="Hint", command=self.show_hint).pack(side="left", padx=2)
         self.draw_btn = tk.Button(self.bar, command=self.toggle_level)
-        self.draw_btn.pack(side="left", padx=2)
+        if not self.daily:
+            self.draw_btn.pack(side="left", padx=2)
         c = self.canvas
         c.bind("<ButtonPress-1>", self.press, add="+")
         c.bind("<B1-Motion>", self.motion)
@@ -1092,6 +1105,8 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         self.hint.config(text="Drag cards, or double-click one to send it up. Click the stock to turn over. U undo, H hint, N new game.")
 
     def toggle_level(self):
+        if self.daily:
+            return
         self.level = cardart.next_level("klondike", self.level)
         cardart.set_level(self.tool.cfg, "klondike", self.level)
         self.tool.save()
@@ -1133,7 +1148,7 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
                 self.card(x, self.TOP_Y, pile[-1])
             else:
                 self.slot(x, self.TOP_Y)
-                self.suit(x + CW / 2, self.TOP_Y + CH / 2, 16, s, "#1d7a47")
+                self.suit(x + CW / 2, self.TOP_Y + CH / 2, 16, s, self.SLOT_LINE)
         # the columns
         for col in range(g.COLS):
             pile = g.tab[col]
@@ -1163,8 +1178,13 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         if self.fly is not None:
             for f in self.fly["cards"]:
                 self.card(f["x"], f["y"], f["n"])
+                self.gold_sparkles(f["x"], f["y"])
             self.text(self.BASE[0] / 2, 330, "YOU WON!", 34, "#ffe94a")
-            self.text(self.BASE[0] / 2, 370, f"Score {g.score}    N: new game", 12, "#ffffff")
+            if self.daily:
+                for i, line in enumerate(self.daily_lines()):
+                    self.text(self.BASE[0] / 2, 368 + i * 22, line, 12 if i == 0 else 13, "#ffffff" if i == 0 else "#6bff6b")
+            else:
+                self.text(self.BASE[0] / 2, 370, f"Score {g.score}    N: new game", 12, "#ffffff")
         elif self.stuck:
             self.banner(["NO MOVES LEFT", "U: undo   N: new game"], "#f85149")
 
@@ -1324,7 +1344,7 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         self.clear_marks()
         self.end_anim()
         old = self.snap()
-        seed = ce.pick_seed("klondike", self.level, avoid=(self.game.deal_seed,))     # always a deal that a solver has won
+        seed = self.daily["seed"] if self.daily else ce.pick_seed("klondike", self.level, avoid=(self.game.deal_seed,))     # always a deal that a solver has won
         self.game.new_game(ce.level_info("klondike", self.level)["draw_n"], deal_seed=seed)
         self.stuck = False
         self.refresh_labels()
@@ -1411,9 +1431,11 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         self.auto = False
         g = self.game
         self.set_best(g.score)
+        self.daily_complete()
         self.sfx("win")
-        self.tool.cfg["solitaire"] = None
-        self.tool.save()
+        if not self.daily:
+            self.tool.cfg["solitaire"] = None
+            self.tool.save()
         self.fly = {"cards": [], "queue": [(s, 12 - i) for i in range(13) for s in range(4)], "t": 0.0, "next": 0.0}
         self.refresh_labels()
         self.start_loop()
@@ -1455,6 +1477,9 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
         f["cards"] = alive
         if not f["queue"] and not alive:
             self.fly = None
+            if self.daily:
+                self.daily_leave()
+                return
             self.new_game()                                   # the show is over: a fresh deal
             self.hint.config(text="Well played! A new game is ready.")
 
@@ -1465,6 +1490,8 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
 
     def save_state(self):
         self.save_job = None
+        if self.daily:
+            return
         g = self.game
         st = g.state() if not g.won() else None
         if st is not None:
@@ -1474,7 +1501,7 @@ class SolitaireApp(CardAnim, CardArt, ArcadeGame):
 
     def leaving(self):
         self.auto = False
-        self.save_state()
+        self.save_state()                                    # (does nothing in a daily challenge)
 
 
 GAMES = {"2048": Game2048App, "snake": SnakeApp, "invaders": InvadersApp, "pacman": PacmanApp, "pinball": PinballApp, "solitaire": SolitaireApp}

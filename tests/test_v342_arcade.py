@@ -13,7 +13,7 @@ save_config({"keys_prompt_done": True, "silly": {"mines": {"preset": "Expert", "
 from toolbox_app.tools import arcade as ar, arcade_games as ag, silly as sl
 # ---- the tool is hidden until the secret
 ent = [e for e in registry.TOOLS if e["name"] == "Mini arcade"]
-check("it is a hidden tool", len(ent) == 1 and ent[0].get("secret") == "secret_arcade")
+check("it is a normal tool now (open from the start)", len(ent) == 1 and not ent[0].get("secret"))
 check("pong / minesweeper / slots / tic-tac-toe are no longer Silly tiles", not any(t[0] in ("pong", "mines", "slots", "tictactoe") for t in sl.TILES))
 # ---- layout
 pos = ar.card_positions()

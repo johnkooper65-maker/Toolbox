@@ -476,10 +476,67 @@ def s_hammer():
     return diagonal(pen, (10, 36), 45) + ((255, 200, 120),)
 
 
+# ------------------------------------------------------------------------------------------------ the Daily challenge rewards
+def s_ace():
+    """The ace of spades."""
+    pen = Pen()
+    card = [(26, 6), (102, 6), (102, 120), (26, 120)]
+    pen.poly(card, (250, 247, 236, 255), w=5)
+    pen.fill([(32, 12), (96, 12), (96, 22), (32, 22)], (255, 255, 255, 255))
+    body = []
+    for i in range(0, 360, 6):
+        t = math.radians(i)
+        x = 16 * math.sin(t) ** 3
+        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)      # a heart turned upside down is the top of a spade
+        body.append((64 + x * 2.35, 66 + y * 2.35))
+    pen.fill(body, (28, 28, 36, 255))
+    pen.fill([(58, 80), (70, 80), (78, 108), (50, 108)], (28, 28, 36, 255))
+    pen.line([(37, 38), (43, 16), (49, 38)], (28, 28, 36, 255), 4)
+    pen.line([(39, 30), (47, 30)], (28, 28, 36, 255), 3)
+    pen.line([(26, 6), (102, 6), (102, 120), (26, 120), (26, 6)], OUT, 5)
+    pen.spark(88, 28, 6, (255, 214, 90, 255))
+    return flat(pen, (27, 7)) + ((170, 200, 255),)
+
+
+def s_crown():
+    """A golden crown with gems."""
+    pen = Pen()
+    body = [(20, 100), (14, 34), (42, 62), (64, 22), (86, 62), (114, 34), (108, 100)]
+    pen.poly(body, (255, 204, 58, 255), w=5)
+    pen.fill([(26, 92), (22, 50), (42, 70), (50, 92)], (255, 236, 150, 255))
+    pen.fill([(84, 92), (90, 70), (108, 52), (103, 92)], (222, 150, 20, 255))
+    pen.poly([(18, 92), (110, 92), (108, 108), (20, 108)], (230, 160, 26, 255), w=5)
+    for cx, cy, col in ((14, 32, (226, 56, 76, 255)), (64, 20, (70, 140, 255, 255)), (114, 32, (60, 200, 120, 255))):
+        pen.oval(cx, cy, 8, 8, col, w=4)
+    for cx, col in ((40, (226, 56, 76, 255)), (64, (70, 140, 255, 255)), (88, (60, 200, 120, 255))):
+        pen.oval(cx, 100, 5, 5, col, w=3)
+    pen.line(body + [body[0]], OUT, 5)
+    return flat(pen, (14, 32)) + ((255, 220, 100),)
+
+
+def s_joker():
+    """A jester's hat with bells."""
+    pen = Pen()
+    left = [(24, 100), (22, 70), (8, 24), (46, 58), (50, 100)]
+    mid = [(50, 100), (46, 58), (64, 12), (82, 58), (78, 100)]
+    right = [(78, 100), (82, 58), (120, 24), (106, 70), (104, 100)]
+    pen.poly(left, (226, 56, 76, 255), w=5)
+    pen.poly(mid, (70, 140, 255, 255), w=5)
+    pen.poly(right, (226, 56, 76, 255), w=5)
+    pen.poly([(22, 92), (106, 92), (106, 112), (22, 112)], (255, 204, 58, 255), w=5)
+    for cx in (36, 64, 92):
+        pen.poly([(cx, 94), (cx + 7, 102), (cx, 110), (cx - 7, 102)], (226, 56, 76, 255), w=3)
+    for cx, cy in ((8, 22), (64, 10), (120, 22)):
+        pen.oval(cx, cy, 8, 8, (255, 214, 60, 255), w=4)
+        pen.oval(cx - 2.5, cy - 2.5, 2.6, 2.6, (255, 255, 220, 255), out=None)
+    return flat(pen, (8, 22)) + ((255, 230, 120),)
+
+
 SKIN_FUNCS = {
     "pixel": s_pixel, "gold": s_gold, "neon": s_neon, "sword": s_sword, "pickaxe": s_pickaxe, "wand": s_wand, "saber": s_saber,
     "banana": s_banana, "carrot": s_carrot, "fish": s_fish, "plane": s_plane, "heart": s_heart, "star": s_star, "rocket": s_rocket,
     "donut": s_donut, "ghost": s_ghost, "crystal": s_crystal, "paw": s_paw, "hand": s_glove, "eye": s_eye, "hammer": s_hammer,
+    "ace": s_ace, "crown": s_crown, "joker": s_joker,
 }
 
 

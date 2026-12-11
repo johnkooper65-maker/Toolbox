@@ -253,6 +253,8 @@ class Pong:
         self.winner = None
         self.hits = 0
         self.aim_error = 0.0
+        self.events = []                                 # what just happened, for the sounds: "wall", "paddle", "point" (the game window empties it)
+        self.big_paddle = False                          # the cheat button of the arcade: a taller paddle for the player on the left
         self.serve(self.rng.choice((-1, 1)))
 
     def serve(self, direction):
@@ -264,8 +266,12 @@ class Pong:
         self.aim_error = self.rng.uniform(-1, 1)
         self.wait = 0.8                                  # a short pause before the ball moves
 
-    def _paddle_move(self, y, direction, dt, factor=1.0):
-        return max(0.0, min(self.H - self.PADDLE_H, y + direction * self.PADDLE_SPEED * factor * dt))
+    def lh(self):
+        """The height of the left paddle (taller with the arcade's cheat button)."""
+        return self.PADDLE_H * (1.9 if self.big_paddle else 1.0)
+
+    def _paddle_move(self, y, direction, dt, factor=1.0, h=None):
+        return max(0.0, min(self.H - (h or self.PADDLE_H), y + direction * self.PADDLE_SPEED * factor * dt))
 
     def ai_direction(self):
         """-1 / 0 / +1 for the computer's paddle: it follows the ball when it comes its way and drifts home otherwise."""
@@ -295,7 +301,7 @@ class Pong:
         speed2 = 1.0
         if self.ai:
             up2, speed2 = self.ai_direction()
-        self.left = self._paddle_move(self.left, up1, dt)
+        self.left = self._paddle_move(self.left, up1, dt, 1.0, self.lh())
         self.right = self._paddle_move(self.right, up2, dt, speed2)
         if self.wait > 0:
             self.wait -= dt
@@ -305,12 +311,14 @@ class Pong:
         r = self.BALL
         if self.y < r:
             self.y, self.vy = r, abs(self.vy)
+            self.events.append("wall")
         elif self.y > self.H - r:
             self.y, self.vy = self.H - r, -abs(self.vy)
+            self.events.append("wall")
         lx = self.MARGIN + self.PADDLE_W
         rx = self.W - self.MARGIN - self.PADDLE_W
-        if self.vx < 0 and self.x - r <= lx and self.x > self.MARGIN and self.left - r <= self.y <= self.left + self.PADDLE_H + r:
-            self._bounce(self.left, 1, lx + r)
+        if self.vx < 0 and self.x - r <= lx and self.x > self.MARGIN and self.left - r <= self.y <= self.left + self.lh() + r:
+            self._bounce(self.left, 1, lx + r, self.lh())
         elif self.vx > 0 and self.x + r >= rx and self.x < self.W - self.MARGIN and self.right - r <= self.y <= self.right + self.PADDLE_H + r:
             self._bounce(self.right, -1, rx - r)
         if self.x < -r * 2:
@@ -319,9 +327,11 @@ class Pong:
             return self._point(0)
         return None
 
-    def _bounce(self, paddle_y, direction, x):
-        offset = max(-1.0, min(1.0, (self.y - (paddle_y + self.PADDLE_H / 2)) / (self.PADDLE_H / 2)))
+    def _bounce(self, paddle_y, direction, x, h=None):
+        h = h or self.PADDLE_H
+        offset = max(-1.0, min(1.0, (self.y - (paddle_y + h / 2)) / (h / 2)))
         self.hits += 1
+        self.events.append("paddle")
         self.speed = min(self.FASTEST, self.speed * self.SPEEDUP)
         angle = offset * self.MAX_ANGLE
         self.vx, self.vy = direction * self.speed * math.cos(angle), self.speed * math.sin(angle)
@@ -329,6 +339,7 @@ class Pong:
         self.aim_error = self.rng.uniform(-1, 1)
 
     def _point(self, side):
+        self.events.append("point")
         self.score[side] += 1
         if self.score[side] >= self.win_score:
             self.winner = side

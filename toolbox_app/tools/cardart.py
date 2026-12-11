@@ -1,10 +1,16 @@
-"""How playing cards look in the Mini arcade: smooth suit symbols, number cards with the usual pip layouts, face cards with a crown (king, queen) or a cap (jack) over a big suit symbol.
+"""How playing cards look in the Mini arcade: smooth suit symbols, number cards with the usual pip layouts, face cards with a crown (king, queen) or a cap (jack) over a big suit symbol. The corner shows only the rank.
 A mixin for the arcade game windows (it uses the drawing helpers of ArcadeGame: rect, oval, poly, text) - the card size is CW x CH
 and everything scales with CW, so the same code draws the big cards of Solitaire and the small ones of Spider."""
 import math
 
 from toolbox_app import arcade_engine as ae
 from toolbox_app import cards_engine as ce
+
+
+def _shade(color, f):
+    """A colour made darker (f < 1) or lighter (f > 1)."""
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(v * f))) for v in (r, g, b))
 
 
 def _fit(pts):
@@ -87,11 +93,38 @@ PIPS = {
 class CardArt:
     CW, CH = 80, 108
     RED, BLACK, FACE, BACK, BACK2 = "#c62828", "#1b1b1b", "#f6f4ea", "#1f3f9a", "#3a63d6"
+    SLOT_LINE, SLOT_FILL = "#1d7a47", "#0b3d24"
+
+    def apply_style(self):
+        """The card back and table colour the player picked (Daily challenge rewards) - the free ones until a reward unlocks more."""
+        try:
+            from toolbox_app import daily_store
+            self.BACK, self.BACK2 = daily_store.card_back()
+            felt, line = daily_store.felt()
+        except Exception:                                    # noqa: BLE001 - the classic look is always there
+            return
+        self.BG, self.SLOT_LINE, self.SLOT_FILL = felt, line, _shade(felt, 0.78)
+        self.gold_win = daily_store.gold_win_on()
+        try:
+            self.canvas.configure(bg=felt)
+        except Exception:                                    # noqa: BLE001
+            pass
 
     def suit(self, cx, cy, r, s, color):
         """One suit symbol (0 spade, 1 heart, 2 club, 3 diamond) of size r around (cx, cy)."""
         for shape in GLYPHS[s]:
             self.poly([(cx + x * r, cy + y * r) for x, y in shape], color, color)      # outlined in the same colour: Tk leaves the right and bottom pixels of a plain polygon out, which made the symbols look lopsided
+
+    gold_win = False                                       # the Daily challenge reward "Golden victory"
+
+    def gold_sparkles(self, x, y):
+        """A few golden sparkles around a card of the winning shower (only once the reward is won)."""
+        if not self.gold_win:
+            return
+        import random
+        for _ in range(3):
+            self.text(x + random.uniform(-6, self.CW + 6), y + random.uniform(-6, self.CH + 6), "\u2726", random.choice((8, 10, 12)),
+                      random.choice(("#ffd23a", "#fff1a8", "#ffb000")))
 
     def emblem(self, cx, cy, hw, hh, rank):
         """The crown of a king, the tiara of a queen or the cap of a jack, centred on (cx, cy), half as wide as hw and as high as hh."""
@@ -122,8 +155,7 @@ class CardArt:
         col = self.RED if ae.card_red(n) else self.BLACK
         s, r = ae.card_suit(n), ae.card_rank(n)
         self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
-        self.text(x + 5 * u, y + 10 * u, ae.RANKS[r], 13 * u, col, anchor="w")
-        self.suit(x + CW - 11 * u, y + 11 * u, 6.2 * u, s, col)
+        self.text(x + 5 * u, y + 10 * u, ae.RANKS[r], 13 * u, col, anchor="w")             # the corner is just the rank: no little suit symbol next to it
         if h is not None and h <= 40 * u:
             return
         cx, cy = x + CW / 2, y + CH / 2 + 5 * u
@@ -145,6 +177,6 @@ class CardArt:
         self.rect(x + 13 * u, y + 13 * u, CW - 26 * u, CH - 26 * u, self.BACK)
 
     def slot(self, x, y, label=""):
-        self.rect(x, y, self.CW, self.CH, "#0b3d24", "#1d7a47")
+        self.rect(x, y, self.CW, self.CH, self.SLOT_FILL, self.SLOT_LINE)
         if label:
-            self.text(x + self.CW / 2, y + self.CH / 2, label, 22 * self.CW / 80.0, "#1d7a47")
+            self.text(x + self.CW / 2, y + self.CH / 2, label, 22 * self.CW / 80.0, self.SLOT_LINE)

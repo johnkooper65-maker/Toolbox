@@ -1,0 +1,58 @@
+"""Daily challenge engine: deterministic, winnable, streaks and rewards."""
+import os, sys, datetime
+sys.path.insert(0, "/home/claude/stage/toolbox")
+from toolbox_app import daily_engine as de, cards_engine as ce
+FAILS = []
+def check(n, ok, extra=""):
+    if not ok: FAILS.append(n); print("FAIL", n, extra)
+    else: print("ok  ", n)
+
+d0 = datetime.date(2026, 12, 11)
+seen = set(); good = True
+for i in range(400):
+    day = d0 + datetime.timedelta(days=i)
+    c = de.challenge(day)
+    c2 = de.challenge(de.day_of(day))
+    if c != c2: good = False
+    if c["seed"] not in ce.pool(c["game"], c["level"]): good = False; print("bad seed", c)
+    if c["level"] not in ce.LEVELS[c["game"]]: good = False
+    seen.add((c["game"], c["level"]))
+check("400 days: deterministic, seed from a solved pool, valid level", good)
+check("every game comes round (all 5 games)", {g for g, _ in seen} == set(de.GAMES))
+check("levels vary", len(seen) >= 10, str(len(seen)))
+# five days in a row show five different games
+days = [de.challenge(d0 + datetime.timedelta(days=i))["game"] for i in range(5)]
+check("five days = five games", len(set(days)) == 5)
+
+st = de.clean(None)
+check("empty state", st["streak"] == 0 and st["best"] == 0 and de.streak(st, "2026-12-11") == 0)
+st, new, already = de.complete(st, "2026-12-11")
+check("first win: streak 1, reward 1 unlocked", st["streak"] == 1 and [r[1] for r in new] == ["back_crimson"] and not already)
+st2, new2, already2 = de.complete(st, "2026-12-11")
+check("same day twice changes nothing", already2 and new2 == [] and st2["streak"] == 1 and st2["total"] == 1)
+st, new, _ = de.complete(st, "2026-12-12")
+check("second day: streak 2, ace skin", st["streak"] == 2 and [r[1] for r in new] == ["skin_ace"])
+st, new, _ = de.complete(st, "2026-12-13")
+check("third day: trail", [r[1] for r in new] == ["trail"] and de.has(st, "trail"))
+check("streak counts on the next day without a win yet", de.streak(st, "2026-12-14") == 3)
+check("streak is gone after a missed day", de.streak(st, "2026-12-15") == 0)
+st, new, _ = de.complete(st, "2026-12-16")
+check("miss a day: streak restarts at 1, best stays 3", st["streak"] == 1 and st["best"] == 3 and new == [])
+check("rewards stay unlocked after a broken streak", de.has(st, "trail") and de.has(st, "skin_ace"))
+nxt, left = de.next_reward(st, "2026-12-16")
+check("next reward + days left from the running streak", nxt[1] == "logo_rgb" and left == 4, str((nxt, left)))
+# a long run
+st = de.clean(None)
+for i in range(60):
+    st, new, _ = de.complete(st, d0 + datetime.timedelta(days=i))
+check("60 days: all rewards unlocked", len(de.unlocked_ids(st)) == len(de.REWARDS) and de.next_reward(st, d0 + datetime.timedelta(days=59))[0] is None)
+check("done list is capped", len(st["done"]) <= de.KEEP_DAYS and st["total"] == 60)
+check("skins from rewards", set(de.skins(st)) == {"ace", "joker", "crown"})
+check("backs/felts/trails available once unlocked", "gold" in de.available(de.BACKS, st) and "black" in de.available(de.FELTS, st) and "hearts" in de.available(de.TRAILS, st))
+fresh = de.clean(None)
+check("locked ones are not available", de.available(de.BACKS, fresh) == ["classic"] and de.available(de.FELTS, fresh) == ["green"] and de.available(de.TRAILS, fresh) == [])
+check("pick falls back to the free one", de.pick(de.BACKS, "gold", fresh, "classic") == "classic")
+check("calendar", len(de.calendar(st, "2026-12-11", 14)) == 14 and de.calendar(st, "2026-12-11", 14)[-1][0] == "2026-12-11")
+bad = de.clean({"done": ["x", 5, "2026-01-02"], "streak": -3, "best": "z", "last": "nonsense"})
+check("clean survives junk", bad["done"] == ["2026-01-02"] and bad["streak"] == 0 and bad["last"] == "2026-01-02")
+print("FAILS:", FAILS)

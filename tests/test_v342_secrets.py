@@ -50,7 +50,7 @@ kd2 = secret_konami.KonamiDetector(clock=lambda: t[0])
 for k in seq[:6]: kd2.feed(k)
 t[0] += 20
 check("a long pause starts it over", not any(kd2.feed(k) for k in seq[6:]))
-check("banner text", secret_konami.banner_text(0.5) == ("", "") and secret_konami.banner_text(1.5)[0] == "CHEAT CODE ACCEPTED" and secret_konami.banner_text(3)[1] == "MINI ARCADE")
+check("banner text", secret_konami.banner_text(0.5) == ("", "") and secret_konami.banner_text(1.5)[0] == "CHEAT CODE ACCEPTED" and secret_konami.banner_text(3) == ("CHEAT BUTTONS UNLOCKED", "IN THE MINI ARCADE"))
 
 # ---------------- cursor skins
 check("there are plenty of skins", len(cursor_skins.SKINS) >= 16 and len(set(cursor_skins.IDS)) == len(cursor_skins.IDS))
@@ -140,21 +140,27 @@ system.set_setting("secret_cursor", False); system.set_setting("secret_title_col
 app.on_hidden_code("cursor"); pump(.2)
 check("the code CURS0R unlocks the skins and the achievement", sh.on("secret_cursor") and "secret:windy" in app.ach.done)
 
-# cheat code in the window
-system.set_setting("secret_arcade", False)
-check("the arcade is not in the menu before the code", "Mini arcade" not in {e["name"] for e in app.visible_pool()})
+# cheat code: only inside the Mini arcade, and it unlocks the cheat buttons
+import types
+system.set_setting("secret_arcade_cheats", False)
+check("the Mini arcade is in the menu from the start", "Mini arcade" in {e["name"] for e in app.visible_pool()})
 pops.clear()
-for k in seq:
-    class E: pass
-    e = E(); e.keysym = k; e.widget = root
-    sh._key(e)
-check("the cheat code in the window starts the animation", sh.overlay is not None and system.get_setting("secret_arcade") is True)
+def type_code():
+    for k in seq:
+        class E: pass
+        e = E(); e.keysym = k; e.widget = root
+        sh._key(e)
+type_code()
+check("the code typed anywhere else does nothing", sh.overlay is None and not system.get_setting("secret_arcade_cheats"))
+changed = []
+app.tool = types.SimpleNamespace(KONAMI=True, cheats_changed=lambda: changed.append(1))
+type_code()
+check("the cheat code inside the arcade starts the animation and sets the cheat flag", sh.overlay is not None and system.get_setting("secret_arcade_cheats") is True)
 pump(1.0)
 sh.overlay.finish(); pump(.3)
-names_before = {e["name"] for e in app.visible_pool()}
-check("(the arcade is in the menu once the code was typed)", "Mini arcade" in {e["name"] for e in app.visible_pool()})
-check("the animation ends and the secret is done", sh.overlay is None and "secret:konami" in app.ach.done)
+check("the animation ends, the arcade is told about the cheats, the secret is done", sh.overlay is None and changed and "secret:konami" in app.ach.done)
 check("popup", any("Mini arcade" in (p[1] or "") for p in pops), pops)
+app.tool = None
 
 # plus button
 system.set_setting("secret_plus_free", False)

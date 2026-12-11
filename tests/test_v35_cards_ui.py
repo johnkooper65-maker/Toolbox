@@ -170,13 +170,9 @@ check("seed always from the solved list", a.game.seed in ce.pool("pyramid", a.le
 a = open_("blackjack")
 check("blackjack has no level button", a.level_btn is None)
 a.game.rng = random.Random(11)
-bank0 = a.game.bank
+check("blackjack: no bet buttons or bank", not hasattr(a.game, "bank") and not hasattr(a, "bet_btns"))
 for rnd in range(60):
-    if a.game.broke():
-        a.do_deal(); continue
     while a.shown < 99: pump(.05)
-    bank_before = a.game.bank
-    a.game.set_bet(rng.choice((10, 20, 50)))
     a.do_deal()
     guard = 0
     while a.game.phase == "play" and guard < 20:
@@ -186,21 +182,15 @@ for rnd in range(60):
         elif a.game.can_double() and r < .3: a.do_double()
         elif r < .65 and a.game.can_hit(): a.do_hit()
         else: a.do_stand()
-    check_ok = a.game.phase == "over"
-    if not check_ok:
+    if a.game.phase != "over":
         check("blackjack round ends", False); break
-    net = sum(d for _r, d in a.game.results)
-    bets = 0
-    if a.game.bank - bank_before != net - 0 and True:
-        pass
     while a.shown < 99: pump(.05)
-    if a.game.bank < 0:
-        check("blackjack bank never negative", False); break
 else:
     check("blackjack 60 rounds ran", True)
-check("blackjack bank is a multiple of 5", a.game.bank % 5 == 0, str(a.game.bank))
+rec = dict(a.game.record)
+check("blackjack record counted", sum(rec.values()) >= 60, str(rec))
 a.leaving(); b = open_("blackjack")
-check("blackjack bank kept", b.game.bank == a.game.bank, "%s %s" % (a.game.bank, b.game.bank))
+check("blackjack record kept", b.game.record == rec, "%s %s" % (rec, b.game.record))
 
 # ------------------------------------------------------------ Higher / Lower
 a = open_("highlow")

@@ -395,7 +395,7 @@ class SettingsWindow:
     def _fill_secret_cards(self):
         from toolbox_app import cursor_skins, title_colors
         box = self.secret_box
-        if system.get_setting(cursor_skins.UNLOCK_SETTING, False):
+        if system.get_setting(cursor_skins.UNLOCK_SETTING, False) or self._reward_skin_ids():
             self._build_cursor_card(box)
         if system.get_setting("secret_title_colours", False):
             self._build_text_card(box)
@@ -405,13 +405,23 @@ class SettingsWindow:
         except Exception:                                    # noqa: BLE001
             pass
 
+    @staticmethod
+    def _reward_skin_ids():
+        """The cursor skins that Daily challenge rewards have unlocked."""
+        try:
+            from toolbox_app import daily_engine, daily_store
+            return daily_engine.skins(daily_store.state())
+        except Exception:                                    # noqa: BLE001
+            return []
+
     def _build_cursor_card(self, parent):
         from toolbox_app import cursor_skins
         box = _card(parent, "Cursor skins")
         tk.Label(box, text="Change the pointer inside Toolbox. It follows the mouse like the normal one.", font=(UI, 9),
                  fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
-        names = ["Normal pointer"] + [s[1] for s in cursor_skins.SKINS]
-        ids = [""] + list(cursor_skins.IDS)
+        got, got_names = cursor_skins.available(bool(system.get_setting(cursor_skins.UNLOCK_SETTING, False)), self._reward_skin_ids())
+        names = ["Normal pointer"] + got_names
+        ids = [""] + got
         now = str(system.get_setting(cursor_skins.SETTING, "") or "")
         row = tk.Frame(box)
         row.pack(fill="x")

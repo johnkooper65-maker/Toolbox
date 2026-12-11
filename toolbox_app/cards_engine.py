@@ -767,25 +767,25 @@ def bj_value(cards):
 
 
 class Blackjack:
-    """A table for one: a shoe of six decks, the dealer stands on every 17, blackjack pays 3 to 2, double down on two cards, split a pair once.
-    Chips are whole tens. phase: "bet" (place a bet), "play", "over" (the round is settled, `results` says how each hand went)."""
+    """A table for one, played for the fun of it - no chips, no bank, no bets: a shoe of six decks, the dealer stands on every 17, double down on two
+    cards, split a pair once. phase: "play" or "over" (the round is settled, `results` says how each hand went: "win", "blackjack", "push", "lose",
+    "bust"). `record` counts the rounds' results, `streak` / `best_streak` the rounds in a row that were not lost."""
     DECKS = 6
-    START = 1000
-    MIN_BET = 10
 
-    def __init__(self, rng=None, bank=None):
+    def __init__(self, rng=None, record=None, best_streak=0):
         self.rng = rng or random.Random()
-        self.bank = self.START if bank is None else int(bank)
-        self.bet = 50
         self.shoe = []
-        self.phase = "bet"
+        self.phase = "over"
         self.hands = []
         self.dealer = []
         self.active = 0
         self.results = []
         self.reshuffled = False
         self.rounds = 0
-        self.peak = self.bank
+        rec = record if isinstance(record, dict) else {}
+        self.record = {k: int(rec.get(k, 0) or 0) for k in ("win", "lose", "push")}
+        self.streak = 0
+        self.best_streak = int(best_streak or 0)
 
     def _shuffle(self):
         self.shoe = list(range(52)) * self.DECKS
@@ -797,32 +797,17 @@ class Blackjack:
             self._shuffle()
         return self.shoe.pop()
 
-    def broke(self):
-        return self.phase in ("bet", "over") and self.bank < self.MIN_BET
-
-    def reset_bank(self):
-        self.bank = self.START
-        self.peak = self.bank
-        self.bet = min(self.bet, self.bank)
-        self.phase = "bet"
-
-    def set_bet(self, bet):
-        bet = int(bet) // self.MIN_BET * self.MIN_BET
-        self.bet = max(self.MIN_BET, min(bet, max(self.MIN_BET, self.bank)))
-        return self.bet
-
     def can_deal(self):
-        return self.phase in ("bet", "over") and self.bank >= self.MIN_BET and self.bet <= self.bank
+        return self.phase != "play"
 
     def deal(self):
-        """Start a round with the current bet. Returns False when it cannot."""
+        """Start a round. Returns False when one is being played."""
         if not self.can_deal():
             return False
         self.reshuffled = False
         if len(self.shoe) < 52:
             self._shuffle()
-        self.bank -= self.bet
-        self.hands = [{"cards": [self._take(), self._take()], "bet": self.bet, "done": False, "doubled": False, "split": False}]
+        self.hands = [{"cards": [self._take(), self._take()], "done": False, "doubled": False, "split": False}]
         self.dealer = [self._take(), self._take()]
         self.active = 0
         self.results = []
@@ -843,12 +828,12 @@ class Blackjack:
 
     def can_double(self):
         h = self.hand() if self.phase == "play" else None
-        return bool(h) and not h["done"] and len(h["cards"]) == 2 and self.bank >= h["bet"]
+        return bool(h) and not h["done"] and len(h["cards"]) == 2
 
     def can_split(self):
         h = self.hand() if self.phase == "play" else None
         return bool(h) and not h["done"] and len(self.hands) == 1 and len(h["cards"]) == 2 and \
-            card_rank(h["cards"][0]) == card_rank(h["cards"][1]) and self.bank >= h["bet"]
+            card_rank(h["cards"][0]) == card_rank(h["cards"][1])
 
     def hit(self):
         if not self.can_hit():
@@ -868,11 +853,10 @@ class Blackjack:
         return True
 
     def double(self):
+        """Double down: one more card, and that is the hand."""
         if not self.can_double():
             return False
         h = self.hand()
-        self.bank -= h["bet"]
-        h["bet"] *= 2
         h["doubled"] = True
         h["cards"].append(self._take())
         h["done"] = True
@@ -883,8 +867,7 @@ class Blackjack:
         if not self.can_split():
             return False
         h = self.hands[0]
-        self.bank -= h["bet"]
-        second = {"cards": [h["cards"].pop()], "bet": h["bet"], "done": False, "doubled": False, "split": True}
+        second = {"cards": [h["cards"].pop()], "done": False, "doubled": False, "split": True}
         h["split"] = True
         h["cards"].append(self._take())
         second["cards"].append(self._take())
@@ -922,24 +905,28 @@ class Blackjack:
         for h in self.hands:
             pv = bj_value(h["cards"])[0]
             player_bj = len(h["cards"]) == 2 and pv == 21 and not h["split"]
-            bet = h["bet"]
             if player_bj and dealer_bj:
-                res, back = "push", bet
+                res = "push"
             elif player_bj:
-                res, back = "blackjack", bet + bet * 3 // 2
+                res = "blackjack"
             elif dealer_bj:
-                res, back = "lose", 0
+                res = "lose"
             elif pv > 21:
-                res, back = "bust", 0
+                res = "bust"
             elif dv > 21 or pv > dv:
-                res, back = "win", bet * 2
+                res = "win"
             elif pv == dv:
-                res, back = "push", bet
+                res = "push"
             else:
-                res, back = "lose", 0
-            self.bank += back
-            self.results.append((res, back - bet))
-        self.peak = max(self.peak, self.bank)
+                res = "lose"
+            self.results.append(res)
+        for res in self.results:                                 # the record counts every hand
+            self.record["win" if res in ("win", "blackjack") else "push" if res == "push" else "lose"] += 1
+        if any(r in ("win", "blackjack") for r in self.results) and not any(r in ("lose", "bust") for r in self.results):
+            self.streak += 1
+        elif any(r in ("lose", "bust") for r in self.results) and not any(r in ("win", "blackjack") for r in self.results):
+            self.streak = 0
+        self.best_streak = max(self.best_streak, self.streak)
         self.phase = "over"
 
 

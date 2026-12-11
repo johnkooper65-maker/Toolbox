@@ -1,7 +1,8 @@
-"""Everything hidden in the Toolbox that needs the whole window to watch for it, in one place: the cheat code, the windy cursor,
-the cursor skins and the unlock flags the other secrets use. Created by the launcher as `launcher.secrets`.
+"""Everything hidden in the Toolbox that needs the whole window to watch for it, in one place: the cheat code (only inside the Mini arcade),
+the windy cursor, the cursor skins and the unlock flags the other secrets use. Created by the launcher as `launcher.secrets`.
 
-Unlock flags (system settings): secret_arcade, secret_cursor, secret_plus_free, secret_title_colours, secret_hammer."""
+Unlock flags (system settings): secret_arcade_cheats (the cheat buttons in the Mini arcade), secret_cursor, secret_plus_free, secret_title_colours,
+secret_hammer. (The Mini arcade itself is open to everybody now; secret_arcade is no longer used.)"""
 import random
 import tkinter as tk
 
@@ -11,7 +12,7 @@ from toolbox_app.secret_crack import RebootFilm
 from toolbox_app.hammer import HammerMode
 from toolbox_app.secret_windy import WindyCursor, spawn_chance
 
-ARCADE, SKINS, PLUS, TITLE, HAMMER = "secret_arcade", "secret_cursor", "secret_plus_free", "secret_title_colours", "secret_hammer"
+ARCADE, SKINS, PLUS, TITLE, HAMMER = "secret_arcade_cheats", "secret_cursor", "secret_plus_free", "secret_title_colours", "secret_hammer"
 AGAIN = "secret_again"                           # secrets the RESET code opened for another try: "windy", "matrix", "plus", "title"
 SPAWN_WAIT_MS = 10 * 1000                        # the SPAWN_CURSOR code: this long, then the next roll is a sure thing
 ROLL_EVERY_MS = 5 * 60 * 1000                    # also roll now and then while one screen stays open
@@ -73,7 +74,14 @@ class Secrets:
         return picking or self.busy_flag or self.overlay is not None or self.reboot is not None
 
     # ---- the cheat code
+    def in_arcade(self):
+        """The cheat code only counts while the Mini arcade is open."""
+        return bool(getattr(getattr(self.app, "tool", None), "KONAMI", False))
+
     def _key(self, event):
+        if not self.in_arcade():
+            self.konami.keys = []                              # typed anywhere else: nothing happens, and the keys do not add up
+            return
         try:
             if event.widget.winfo_class() == "Text":          # typing a document is not the cheat code
                 return
@@ -83,8 +91,8 @@ class Secrets:
             self.konami_entered()
 
     def konami_entered(self):
-        """The code was typed. First time: the animation, the tool appears, the achievement. Later: a little hello."""
-        if self.busy():
+        """The code was typed inside the arcade. First time: the animation, the cheat buttons appear, the achievement. Later: the animation again."""
+        if self.busy() or not self.in_arcade():
             return False
         first = not self.on(ARCADE)
         system.set_setting(ARCADE, True)
@@ -93,8 +101,10 @@ class Secrets:
 
     def _konami_done(self, first):
         self.overlay = None
+        tool = getattr(self.app, "tool", None)
         try:
-            self.app.refresh_grid(animate=True)
+            if tool is not None and hasattr(tool, "cheats_changed"):
+                tool.cheats_changed()
         except Exception:                                    # noqa: BLE001
             pass
         if first:
@@ -133,9 +143,16 @@ class Secrets:
         self._settings_changed()
         return True
 
+    def skin_allowed(self, sid):
+        """A skin from the cursor secret needs the secret; a skin from the Daily challenge needs its reward."""
+        if sid in cursor_skins.REWARD_IDS:
+            from toolbox_app import daily_engine, daily_store
+            return sid in daily_engine.skins(daily_store.state())
+        return self.on(SKINS)
+
     def apply_cursor_skin(self):
         sid = str(system.get_setting(cursor_skins.SETTING, "") or "")
-        if sid and not self.on(SKINS):
+        if sid and not self.skin_allowed(sid):
             sid = ""
         if sid and cursor_skins.skin(sid) is None:
             sid = ""

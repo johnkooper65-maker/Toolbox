@@ -145,11 +145,10 @@ check("tripeaks: taking scores and extends the streak", tp.score > t0 and tp.str
 
 # ---- Blackjack
 check("blackjack values", ce.bj_value([c(0, 1), c(1, 13)]) == (21, True) and ce.bj_value([c(0, 1), c(1, 1), c(2, 9)]) == (21, True) and ce.bj_value([c(0, 10), c(1, 6), c(2, 9)])[0] == 25)
-bj = ce.Blackjack(random.Random(1), 1000)
+bj = ce.Blackjack(random.Random(1))
+check("blackjack: no chips anywhere", not any(hasattr(bj, n) for n in ("bank", "bet", "set_bet", "broke", "reset_bank", "MIN_BET")))
+check("blackjack: a table before the first deal can deal", bj.phase == "over" and bj.can_deal())
 for _ in range(300):
-    if bj.broke(): bj.reset_bank()
-    bj.set_bet(random.choice((10, 50, 100)))
-    before = bj.bank
     bj.deal()
     guard = 0
     while bj.phase == "play" and guard < 30:
@@ -158,15 +157,19 @@ for _ in range(300):
         elif bj.can_double() and random.random() < .3: bj.double()
         elif bj.can_hit() and random.random() < .5: bj.hit()
         else: bj.stand()
-    net = sum(d for _r, d in bj.results)
-    if bj.phase != "over" or bj.bank != before + net:
-        check("blackjack round settles and bank = before + net", False, "%s %s %s" % (before, net, bj.bank)); break
+    if bj.phase != "over" or not bj.results or any(r not in ("win", "blackjack", "push", "lose", "bust") for r in bj.results):
+        check("blackjack round settles with named results", False, str(bj.results)); break
 else:
-    check("blackjack: 300 rounds settle and the bank always adds up", True)
-bj = ce.Blackjack(random.Random(2), 1000); bj.bet = 100
+    check("blackjack: 300 rounds settle with named results", True)
+rc = bj.record
+check("blackjack: the record counts every hand", sum(rc.values()) >= 300 and set(rc) == {"win", "lose", "push"}, str(rc))
+check("blackjack: deal during a round is refused", (bj.deal() or True) and (bj.phase == "over" or not bj.deal()))
+bj = ce.Blackjack(random.Random(2))
 bj.shoe = [c(0, 2)] * 60 + [c(1, 9), c(1, 5), c(0, 13), c(0, 1)]      # the shoe pops from the end: player A K, dealer 5 9
 bj.deal()
-check("blackjack: a natural pays 3 to 2", bj.phase == "over" and bj.results[0][0] == "blackjack" and bj.results[0][1] == 150, str(bj.results))
+check("blackjack: a natural wins at once", bj.phase == "over" and bj.results[0] == "blackjack" and bj.record["win"] == 1 and bj.streak == 1, str(bj.results))
+bj = ce.Blackjack(random.Random(3), {"win": 4, "lose": 2, "push": 1}, 5)
+check("blackjack: the saved record is kept", bj.record == {"win": 4, "lose": 2, "push": 1} and bj.best_streak == 5)
 
 # ---- Higher / Lower
 hl = ce.HigherLower(random.Random(3))

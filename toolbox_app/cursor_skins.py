@@ -70,9 +70,17 @@ def _entry(sid, name, hot=(2, 2)):
     return (sid, name, None, hot)
 
 
-SKINS = tuple(_entry(i, n) for i, n in _NAMES) + tuple(_entry(i, n) for i, n in _PICTURES)
+REWARD_NAMES = (("ace", "Ace of spades"), ("joker", "Joker"), ("crown", "Golden crown"))    # the Daily challenge rewards (daily_engine.REWARD_SKINS)
+SKINS = tuple(_entry(i, n) for i, n in _NAMES) + tuple(_entry(i, n) for i, n in _PICTURES) + tuple(_entry(i, n) for i, n in REWARD_NAMES)
 HAMMER = ("hammer", "Hammer", None, (6, 17))                  # not one of the skins to pick: the hammer secret's pointer
 IDS = tuple(s[0] for s in SKINS)
+REWARD_IDS = tuple(i for i, _n in REWARD_NAMES)
+
+
+def available(secret_found, reward_ids):
+    """(ids, names) of the skins that can be picked: the ones the cursor secret opened (when found) and the Daily challenge rewards that were won."""
+    out = [s for s in SKINS if (s[0] in REWARD_IDS and s[0] in reward_ids) or (s[0] not in REWARD_IDS and secret_found)]
+    return [s[0] for s in out], [s[1] for s in out]
 
 
 def skin(sid):

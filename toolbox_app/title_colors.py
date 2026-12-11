@@ -59,6 +59,22 @@ def found_letters():
     return {int(i) for i in raw if isinstance(i, int) and 0 <= i < LETTER_COUNT} if isinstance(raw, list) else set()
 
 
+_BARS = []                                            # every title bar that exists (the small one in the corner and the big one)
+
+
+def logo_changed():
+    """The Daily challenge's rainbow logo was switched on or off (or just won): every title bar looks at the setting again."""
+    for bar in list(_BARS):
+        try:
+            if bar.winfo_exists():
+                bar.logo_sync()
+            else:
+                _BARS.remove(bar)
+        except tk.TclError:
+            if bar in _BARS:
+                _BARS.remove(bar)
+
+
 def all_found():
     return len(found_letters()) >= LETTER_COUNT
 
@@ -73,6 +89,7 @@ class TitleBar(tk.Frame):
         self.labels = []
         self.job = None
         self.rainbow_on = False
+        self.logo_job = None
         self.colors = load_colors()
         n = 0
         groups = (("Toolbox",), ("by", "Pred"))
@@ -93,6 +110,8 @@ class TitleBar(tk.Frame):
                     self.labels.append(lb)
                     n += 1
         self.paint()
+        _BARS.append(self)
+        self.logo_sync()
 
     # ---- colours
     def paint(self, override=None):
@@ -113,6 +132,38 @@ class TitleBar(tk.Frame):
             self.hub.app.apply_theme(self)
         except Exception:                                    # noqa: BLE001
             pass
+
+    # ---- the Daily challenge reward: the title shimmers in every colour, all the time
+    def logo_sync(self):
+        """Start or stop the shimmer (the reward must be won and switched on; not with reduced motion)."""
+        try:
+            from toolbox_app import access, daily_store
+            want = daily_store.logo_rgb_on() and not access.reduce_motion()
+        except Exception:                                    # noqa: BLE001
+            want = False
+        if want and self.logo_job is None:
+            self.logo_tick()
+        elif not want:
+            if self.logo_job is not None:
+                try:
+                    self.after_cancel(self.logo_job)
+                except tk.TclError:
+                    pass
+                self.logo_job = None
+            if not self.rainbow_on:
+                self.reload()                                # back to the colours the player chose (or the theme's own)
+
+    def logo_tick(self):
+        self.logo_job = None
+        try:
+            if not self.winfo_exists():
+                return
+            if not self.rainbow_on and self.winfo_ismapped():
+                t = time.time()
+                self.paint({i: rainbow_color(i, t * 0.35) for i in range(len(self.labels))})
+            self.logo_job = self.after(90 if self.winfo_ismapped() else 250, self.logo_tick)
+        except tk.TclError:
+            self.logo_job = None
 
     # ---- the secret
     def pressed(self, i):

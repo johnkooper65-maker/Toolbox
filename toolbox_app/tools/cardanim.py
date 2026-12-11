@@ -14,6 +14,7 @@ import time
 
 import tkinter as tk
 
+from toolbox_app import arcade_audio
 from toolbox_app.tools.cardart import CardArt
 
 
@@ -143,9 +144,25 @@ class CardAnim:
         tw["t0"] = time.perf_counter()
         self.tw = tw
         self.items = new
+        self.deal_sound(tw, origin)
         self.start_loop()
         self.draw_now()
         return tw["total"]
+
+    @staticmethod
+    def sfx(name):
+        """The card games make card sounds (the games ask for their old beeps by name: they are turned into card sounds)."""
+        return arcade_audio.play_card(name)
+
+    def deal_sound(self, tw, origin):
+        """A whole deal is a shuffle or a riffle, not a click per card."""
+        if not origin:
+            return
+        n = sum(1 for v in tw["t"].values() if abs(v["x0"] - origin[0]) < 1 and abs(v["y0"] - origin[1]) < 1)
+        if n >= 20:
+            self.sfx("card_shuffle")
+        elif n >= 6:
+            self.sfx("card_fan")
 
     def end_anim(self):
         """Finish at once (the player did something): the cards are where they belong."""

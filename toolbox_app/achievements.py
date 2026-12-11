@@ -23,7 +23,8 @@ GOLD = "#FFD700"
 SECRETS = (
     ("pickaxe", "Mining the matrix", "You broke the menu with a pickaxe and saw what is behind it.",
      "Bragging rights. The red button has retired."),
-    ("konami", "Cheat code accepted", "You typed a famous cheat code.", "The Mini arcade, a new tool in your menu."),
+    ("konami", "Cheat code accepted", "You typed a famous cheat code inside the Mini arcade.",
+     "Cheat buttons in some Mini arcade games: freeze the ghosts, see the dealer's hand and more."),
     ("matrix", "Crack in the matrix", "You found the crack and broke the window.",
      "The hammer in Silly, to put cracks in the Toolbox."),
     ("windy", "Gone with the wind", "You caught the cursor that dashes across the screen.",

@@ -41,7 +41,7 @@ launcher.time.time = real
 # the cheat code still goes through (the lock does not stop the code itself)
 reset()
 for k in ["Up", "Up", "Down", "Down", "Left", "Right", "Left", "Right"]: key(k)
-check("the arrows of the code are seen by the detector", app.secrets.konami.armed())
+check("the cheat code only counts inside the Mini arcade (nothing armed in the menu)", not app.secrets.konami.armed())
 key("b"); check("B does not start a search", g.search_text() == "")
 # arrow keys inside a tool do nothing to the lock
 app.search_lock_until = 0.0

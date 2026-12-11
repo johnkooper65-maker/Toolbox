@@ -14,6 +14,40 @@ class App:
         self.running = True
         self._jobs = set()
 
+    # ---- the Mini arcade's cheat button (it is only there once the cheat code was typed inside the arcade, never in a daily challenge)
+    CHEAT = None                       # (button text, what it does) - a game that has a cheat sets it
+    cheating = False
+    cheat_btn = None
+
+    def install_cheat(self):
+        """Add the cheat button to the game's bar (the arcade calls this when a game opens, and when the cheat code is typed)."""
+        if self.CHEAT is None or self.cheat_btn is not None:
+            return
+        host = getattr(self, "bar", None) or self.frame
+        self.cheat_btn = tk.Button(host, text="\u2605 " + self.CHEAT[0], command=self.cheat_toggle)
+        if host is self.frame:
+            self.cheat_btn.pack(side="top", anchor="e", padx=6, pady=(4, 0))
+        else:
+            self.cheat_btn.pack(side="right", padx=6)
+        self.cheat_btn._fg_override = None
+        self.cheat_show()
+
+    def cheat_toggle(self):
+        self.cheating = not self.cheating
+        self.cheat_changed()
+        self.cheat_show()
+        try:
+            self.canvas.focus_set()
+        except Exception:                                    # noqa: BLE001
+            pass
+
+    def cheat_show(self):
+        if self.cheat_btn is not None:
+            self.cheat_btn.config(text="\u2605 " + self.CHEAT[0] + (": ON" if self.cheating else ""), relief="sunken" if self.cheating else "raised")
+
+    def cheat_changed(self):
+        """The cheat was switched on or off (games override this)."""
+
     def later(self, ms, fn):
         def run():
             self._jobs.discard(job)

@@ -87,7 +87,7 @@ def bad_bg(w, allowed):
 ALLOWED = {PAL["bg"], PAL["surface"], PAL["accent"], PAL["button"], PAL["border"]}
 check("grid is themed", not bad_bg(tool.content, ALLOWED), bad_bg(tool.content, ALLOWED)[:3])
 go("ball"); check("8 ball screen uses the theme (no blinding grey)", not bad_bg(tool.content, ALLOWED) and tool.app.canvas["bg"] == PAL["surface"], bad_bg(tool.content, ALLOWED)[:3])
-back(); check("after Back the grid is themed again and the ball is gone", not bad_bg(tool.content, ALLOWED) and not any(isinstance(x, tk.Canvas) for x in all_widgets(tool.content)), bad_bg(tool.content, ALLOWED)[:3])
+back(); check("after Back the grid is themed again and the ball is gone", not bad_bg(tool.content, ALLOWED) and not any(isinstance(x, tk.Canvas) and not hasattr(x, "icon") for x in all_widgets(tool.content)), bad_bg(tool.content, ALLOWED)[:3])
 go("spinner"); check("spinner canvas matches the theme", tool.app.canvas["bg"] == PAL["surface"])
 tool.apply_theme_extras(dict(PAL, surface="#223344")); check("changing theme repaints the open app", tool.app.canvas["bg"] == "#223344")
 tool.apply_theme_extras(PAL); back()

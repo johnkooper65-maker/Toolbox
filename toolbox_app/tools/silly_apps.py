@@ -194,6 +194,7 @@ class HackerApp(App):
 
 # ============================================================================================ Tic-tac-toe
 class TicTacToeApp(App):
+    CHEAT = ("Best move", "The status line names the best square to play.")
     CELL = 120
     THINK_MS = 380
 
@@ -230,6 +231,7 @@ class TicTacToeApp(App):
         tk.Button(bar, text="Reset score", command=self.reset_score).pack(side="left", padx=6)
         self.score_label = tk.Label(bar, text="")
         self.score_label.pack(side="right")
+        self.bar = bar                                       # (the cheat button of the arcade goes here)
         size = dpi.px(self.CELL * 3 + 20)
         self.canvas = tk.Canvas(self.frame, width=size, height=size, highlightthickness=0, bg="#0e1530")
         self.canvas._own_bg = True
@@ -290,13 +292,22 @@ class TicTacToeApp(App):
         if self.vs_computer() and self.turn == self.computer():
             self.later(self.THINK_MS, self.computer_move)
 
+    SQUARES = ("top left", "top middle", "top right", "middle left", "centre", "middle right", "bottom left", "bottom middle", "bottom right")
+
+    def cheat_changed(self):
+        self.say_turn()
+
     def say_turn(self):
         if self.over:
             return
         if self.vs_computer():
-            self.status.config(text="Your turn (%s)" % self.turn if self.turn == self.human() else "The computer is thinking...")
+            text = "Your turn (%s)" % self.turn if self.turn == self.human() else "The computer is thinking..."
         else:
-            self.status.config(text="%s's turn" % self.turn)
+            text = "%s's turn" % self.turn
+        if self.cheating and (not self.vs_computer() or self.turn == self.human()):
+            best = sm.ttt_move(list(self.board), self.turn, sm.LEVELS[-1])
+            text += "   \u2605 best move: " + self.SQUARES[best]
+        self.status.config(text=text)
 
     def cell_at(self, x, y):
         pad = dpi.px(10)

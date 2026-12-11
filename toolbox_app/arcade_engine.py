@@ -154,6 +154,7 @@ class Snake:
     def __init__(self, rng=None, walls=True):
         self.rng = rng or random.Random()
         self.walls = walls                       # False: the snake comes out on the other side
+        self.ghost = False                       # the arcade's cheat button: the snake goes through walls and through itself
         self.reset()
 
     def reset(self):
@@ -197,13 +198,13 @@ class Snake:
         dx, dy = DIRS[self.dir]
         hx, hy = self.body[0][0] + dx, self.body[0][1] + dy
         if not (0 <= hx < self.W and 0 <= hy < self.H):
-            if self.walls:
+            if self.walls and not self.ghost:
                 self.alive = False
                 return "dead"
             hx, hy = hx % self.W, hy % self.H
         grows = (hx, hy) == self.food
         tail_moves = [] if grows else [self.body[-1]]
-        if (hx, hy) in self.body and (hx, hy) not in tail_moves:
+        if (hx, hy) in self.body and (hx, hy) not in tail_moves and not self.ghost:
             self.alive = False
             return "dead"
         self.body.insert(0, (hx, hy))
@@ -235,6 +236,7 @@ class Invaders:
         self.px = self.W / 2
         self.shots = []                         # [[x, y], ...]: shots on their way up (several can be)
         self.cooldown = 0.0
+        self.calm = False                       # the arcade's cheat button: the aliens drop far fewer bombs
         self.start_wave()
 
     def start_wave(self):
@@ -328,7 +330,8 @@ class Invaders:
             elif self._hit_shield(sx, sy):
                 self.shots.remove(shot)
         # bombs
-        if self.aliens and len(self.bombs) < 2 + min(2, self.level // 2) and self.rng.random() < dt * (0.8 + self.level * 0.15):
+        calm = 0.12 if self.calm else 1.0
+        if self.aliens and len(self.bombs) < (1 if self.calm else 2 + min(2, self.level // 2)) and self.rng.random() < dt * (0.8 + self.level * 0.15) * calm:
             cols = {}
             for (c, r) in self.aliens:
                 cols[c] = max(cols.get(c, -1), r)
@@ -427,6 +430,7 @@ class Pacman:
         self.level = 1
         self.over = False
         self.won = False
+        self.cheat_freeze = False                # the arcade's cheat button: the ghosts stand still and cannot hurt Pac-Man
         self.parse()
         self.reset_actors()
 
@@ -688,6 +692,8 @@ class Pacman:
                     g["x"], g["y"], g["dir"] = float(self.door_cell[0]), float(self.house[0][1]), "U"
                     g["mode"] = "leaving"
                 continue
+            if self.cheat_freeze:
+                continue
             if g["mode"] in ("scatter", "chase") and g["mode"] != base:
                 g["mode"] = base
                 g["turn_back"] = True
@@ -700,6 +706,8 @@ class Pacman:
         # meetings
         for g in self.ghosts:
             if g["mode"] in ("house", "eyes"):
+                continue
+            if self.cheat_freeze and g["mode"] != "fright":
                 continue
             if math.hypot(g["x"] - self.pac["x"], g["y"] - self.pac["y"]) < 0.55:
                 if g["mode"] == "fright":
@@ -778,6 +786,7 @@ class Pinball:
         self.lanes = [False, False, False]                      # which rollover lanes are lit
         self.sling_flash = {}
         self.pull = False                                       # the plunger is held back
+        self.saver = False                                      # the arcade's cheat button: the ball cannot drain
         self.serve()
 
     def serve(self):
@@ -907,7 +916,11 @@ class Pinball:
                 self.score += 100 if br > 12 else 150
                 self.flash[i] = 0.15
                 events.append("bumper")
-        if b["y"] > 492.0 or b["x"] < -30 or b["x"] > self.W + 30:                 # below the flippers: gone
+        if self.saver and b["y"] > 488.0 and 12 < b["x"] < 288:                     # the arcade's cheat button: the floor is shut, the ball bounces back
+            b["y"] = 484.0
+            b["vy"] = -abs(b["vy"]) * 0.9 - 260.0
+            events.append("flip")
+        elif b["y"] > 492.0 or b["x"] < -30 or b["x"] > self.W + 30:                 # below the flippers: gone
             self.ball = None
             self.balls_left -= 1
             events.append("lost")

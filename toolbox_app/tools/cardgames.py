@@ -16,6 +16,8 @@ from toolbox_app.tools import cardart
 from toolbox_app.tools.arcade_games import ArcadeGame
 from toolbox_app.tools.cardanim import CardAnim
 from toolbox_app.tools.cardart import CardArt
+from toolbox_app.tools.carddaily import DailyMode
+from toolbox_app.tools.cardhub import CardsHubApp, DailyApp
 
 FELT = "#0d4a2b"
 SLOT_LINE = "#1d7a47"
@@ -28,7 +30,7 @@ def tup(x):
 
 
 # ============================================================================================ the base of the card games
-class CardGameApp(CardAnim, CardArt, ArcadeGame):
+class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
     """One card game on one canvas. Subclasses set GAME (the key in cards_engine.LEVELS, None when the game has no levels), BASE, and fill in
     make_game(), apply(), draw() and the mouse. Moves go through act(), which logs them (for saving), plays the sound and redraws."""
     PARENT = "cards"                                  # opened from the Card games screen
@@ -40,7 +42,9 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
-        self.level = cardart.get_level(tool.cfg, self.GAME) if self.GAME else None
+        self.apply_style()
+        self.setup_daily(self.GAME)
+        self.level = (self.daily["level"] if self.daily else cardart.get_level(tool.cfg, self.GAME)) if self.GAME else None
         self.log = []
         self.marks = []
         self.mark_job = None
@@ -51,7 +55,7 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         self.auto = False
         self.last_click = (0.0, None)
         self.game = None
-        self.new_btn = tk.Button(self.bar, text="New game", command=self.new_game)
+        self.new_btn = tk.Button(self.bar, text="Restart" if self.daily else "New game", command=self.new_game)
         self.new_btn.pack(side="left", padx=(8, 2))
         self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
         self.undo_btn.pack(side="left", padx=2)
@@ -60,7 +64,8 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         self.level_btn = None
         if self.GAME:
             self.level_btn = tk.Button(self.bar, command=self.toggle_level)
-            self.level_btn.pack(side="left", padx=2)
+            if not self.daily:                              # (the daily challenge is one deal at one level)
+                self.level_btn.pack(side="left", padx=2)
         c = self.canvas
         c.bind("<ButtonPress-1>", self.press, add="+")
         c.bind("<B1-Motion>", self.motion)
@@ -87,6 +92,8 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         raise NotImplementedError
 
     def seed_for(self, avoid=()):
+        if self.daily:
+            return self.daily["seed"]
         return ce.pick_seed(self.GAME, self.level, avoid=avoid)
 
     def deal_new(self):
@@ -100,6 +107,8 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         return sv.get(self.GAME) if isinstance(sv, dict) and isinstance(sv.get(self.GAME), dict) else None
 
     def resume(self):
+        if self.daily:
+            return False
         sv = self.saved()
         if not sv:
             return False
@@ -129,6 +138,8 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
 
     def save_state(self):
         self.save_job = None
+        if self.daily:
+            return                                           # a daily challenge is never kept: leaving it means starting it again
         cfg = cardart.cards_cfg(self.tool.cfg)
         if not isinstance(cfg.get("save"), dict):
             cfg["save"] = {}
@@ -142,11 +153,13 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
 
     def leaving(self):
         self.auto = False
-        if self.GAME:
+        if self.GAME and not self.daily:
             self.save_state()
 
     # ---- levels
     def toggle_level(self):
+        if self.daily:
+            return
         self.level = cardart.next_level(self.GAME, self.level)
         cardart.set_level(self.tool.cfg, self.GAME, self.level)
         self.tool.save()
@@ -212,6 +225,9 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
             self.later(int(dur * 1000) + 60, self.win_after)
         elif self.can_auto():
             self.start_auto(dur)
+
+    def cheat_changed(self):
+        self.draw_now()
 
     def win_after(self):
         if self.game is not None and self.game.won() and self.fly is None:
@@ -321,8 +337,13 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         if self.fly is not None:
             for f in self.fly["cards"]:
                 self.card(f["x"], f["y"], f["n"])
+                self.gold_sparkles(f["x"], f["y"])
             self.text(self.BASE[0] / 2, self.BASE[1] * 0.58, self.WON_TEXT, 30, "#ffe94a")
-            self.text(self.BASE[0] / 2, self.BASE[1] * 0.58 + 38, f"{self.win_line()}    N: new game", 12, "#ffffff")
+            if self.daily:
+                for i, line in enumerate(self.daily_lines()):
+                    self.text(self.BASE[0] / 2, self.BASE[1] * 0.58 + 36 + i * 22, line, 12 if i == 0 else 13, "#ffffff" if i == 0 else "#6bff6b")
+            else:
+                self.text(self.BASE[0] / 2, self.BASE[1] * 0.58 + 38, f"{self.win_line()}    N: new game", 12, "#ffffff")
         elif self.stuck:
             self.banner(["NO MOVES LEFT", "U: undo   N: new game"], "#f85149")
 
@@ -330,6 +351,7 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
     def win(self):
         self.auto = False
         self.set_best(getattr(self.game, "score", 0))
+        self.daily_complete()
         self.sfx("win")
         self.log = []
         self.save_state()
@@ -382,6 +404,9 @@ class CardGameApp(CardAnim, CardArt, ArcadeGame):
         f["cards"] = alive
         if not f["queue"] and not alive:
             self.fly = None
+            if self.daily:
+                self.daily_leave()
+                return
             self.new_game()
             self.hint.config(text="Well played! A new game is ready.")
 
@@ -735,7 +760,7 @@ class FreeCellApp(TableauApp):
                 self.card(x, y, pile[-1])
             else:
                 self.slot(x, y)
-                self.suit(x + CW / 2, y + CH / 2, 16, s, SLOT_LINE)
+                self.suit(x + CW / 2, y + CH / 2, 16, s, self.SLOT_LINE)
         for col in range(g.COLS):
             pile = g.tab[col]
             if not pile:
@@ -926,7 +951,7 @@ class SpiderApp(TableauApp):
                 s = g.done[i]
                 self.suit(sx + 13, y + 38, 8, s, self.RED if s in (1, 3) else self.BLACK)
             else:
-                self.rect(sx, y + 20, 26, 36, "#0b3d24", SLOT_LINE)
+                self.rect(sx, y + 20, 26, 36, self.SLOT_FILL, self.SLOT_LINE)
         for col in range(g.COLS):
             pile = g.tab[col]
             if not pile:
@@ -959,6 +984,7 @@ class PyramidApp(CardGameApp):
     PITCH, ROW = 72, 46
     TOP_Y = 16
     STOCK = (40, 420)
+    FAN = 30                                                  # the waste is a pile: the last cards before the top one show, fanned to the left
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
@@ -1010,7 +1036,7 @@ class PyramidApp(CardGameApp):
         return self.BASE[0] + 20, 150
 
     def waste_rect(self):
-        return self.STOCK[0] + 96, self.STOCK[1], self.CW, self.CH
+        return self.STOCK[0] + 96 + 3 * self.FAN, self.STOCK[1], self.CW, self.CH
 
     def place_rect(self, p):
         if p[0] == "w":
@@ -1121,7 +1147,11 @@ class PyramidApp(CardGameApp):
             self.slot(x, y, "↻" if g.can_draw() else "")
         x, y, _w, _h = self.waste_rect()
         if g.waste:
+            under = g.waste[:-1][-3:]                                         # the cards that were turned over before it stay in sight
+            for j, n in enumerate(under):
+                self.card(x - (len(under) - j) * self.FAN, y, n)
             self.card(x, y, g.waste[-1])
+            self.text(x + CW / 2, y + CH + 11, str(len(g.waste)), 9, "#9fd4b4")
         else:
             self.slot(x, y)
         if self.sel is not None:
@@ -1271,7 +1301,8 @@ class TriPeaksApp(CardGameApp):
 
 # ============================================================================================ Blackjack
 class BlackjackApp(CardGameApp):
-    """Blackjack against the dealer: bet, then hit, stand, double down or split a pair. Blackjack pays 3 to 2; the dealer stands on 17."""
+    """Blackjack against the dealer: hit, stand, double down or split a pair. Played for fun, with no chips; the dealer stands on 17."""
+    CHEAT = ("See dealer's hand", "The dealer's face-down card is shown.")
     BASE = (700, 500)
     TITLE = "Blackjack"
     ID = "blackjack"
@@ -1283,10 +1314,7 @@ class BlackjackApp(CardGameApp):
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         cfg = cardart.cards_cfg(tool.cfg)
-        bank = cfg.get("bj_bank")
-        self.game = ce.Blackjack(bank=bank if isinstance(bank, int) and bank >= 0 else None)
-        if isinstance(cfg.get("bj_bet"), int):
-            self.game.set_bet(cfg["bj_bet"])
+        self.game = ce.Blackjack(record=cfg.get("bj_record"), best_streak=cfg.get("bj_streak", 0))
         self.shown = 99                               # how many of the dealer's cards are face up (counted up while the dealer plays)
         self.say = ""
         for w in (self.new_btn, self.undo_btn, self.hint_btn):
@@ -1297,8 +1325,6 @@ class BlackjackApp(CardGameApp):
             b = tk.Button(self.bar, text=text, command=cmd, width=6)
             b.pack(side="left", padx=(8 if key == "deal" else 1, 1))
             self.btns[key] = b
-        for text, step in (("-50", -50), ("-10", -10), ("+10", 10), ("+50", 50)):
-            tk.Button(self.bar, text=text, command=lambda s=step: self.bet_by(s), width=3).pack(side="left", padx=1)
         self.start()
 
     def start(self):
@@ -1307,34 +1333,39 @@ class BlackjackApp(CardGameApp):
     def is_stuck(self):
         return False
 
-    # no seeds, no saving of a half-played round: the bank is what is kept
+    def cheat_toggle(self):                                  # the face-down card turns over (or back) with the usual animation
+        self.end_anim()
+        old = self.snap()
+        self.cheating = not self.cheating
+        self.cheat_show()
+        self.animate(old)
+        self.canvas.focus_set()
+
+    # no seeds, no saving of a half-played round: what is kept is the record (rounds won, lost, pushed) and the best streak
     def save_state(self):
         self.save_job = None
         cfg = cardart.cards_cfg(self.tool.cfg)
-        cfg["bj_bank"] = self.game.bank if self.game.phase != "play" else self.game.bank + sum(h["bet"] for h in self.game.hands)
-        cfg["bj_bet"] = self.game.bet
+        cfg["bj_record"] = dict(self.game.record)
+        cfg["bj_streak"] = self.game.best_streak
         self.tool.save()
 
     def leaving(self):
         self.save_state()
 
     def best(self):
-        return int(cardart.cards_cfg(self.tool.cfg).get("bj_peak", 0) or 0)
+        return self.game.best_streak
 
     def set_best(self, score):
-        cfg = cardart.cards_cfg(self.tool.cfg)
-        if score > self.best():
-            cfg["bj_peak"] = int(score)
-            self.tool.save()
+        pass
 
     def refresh_labels(self):
         g = self.game
-        self.info.config(text=f"Bank {g.bank}")
-        self.best_label.config(text=f"Best bank {max(self.best(), g.peak)}")
-        self.set_best(g.peak)
+        r = g.record
+        self.info.config(text=f"Won {r['win']}   Lost {r['lose']}   Pushed {r['push']}")
+        self.best_label.config(text=f"Best streak {g.best_streak}")
         play = g.phase == "play"
         dealing = g.phase == "play" or self.shown < len(g.dealer)
-        self.btns["deal"].config(text="Rebuy" if g.broke() else "Deal", state="normal" if (g.broke() or (not dealing and g.can_deal())) else "disabled")
+        self.btns["deal"].config(text="Deal", state="normal" if (not dealing and g.can_deal()) else "disabled")
         self.btns["hit"].config(state="normal" if play and g.can_hit() else "disabled")
         self.btns["stand"].config(state="normal" if play and g.can_hit() else "disabled")
         self.btns["double"].config(state="normal" if play and g.can_double() else "disabled")
@@ -1342,17 +1373,7 @@ class BlackjackApp(CardGameApp):
         self.hint.config(text=self.hint_text())
 
     def hint_text(self):
-        return "Bet with the buttons, then Deal. Keys: Enter deal, H hit, S stand, D double, X split. Blackjack pays 3 to 2."
-
-    def bet_by(self, step):
-        g = self.game
-        if g.phase == "play":
-            return
-        g.set_bet(g.bet + step)
-        self.sfx("menu_move")
-        self.refresh_labels()
-        self.draw_now()
-        self.canvas.focus_set()
+        return "Press Deal. Keys: Enter deal, H hit, S stand, D double, X split. Just for fun: no chips, no money."
 
     # ---- the round
     def stock_pos(self):                                      # the shoe
@@ -1367,11 +1388,7 @@ class BlackjackApp(CardGameApp):
             return
         self.end_anim()
         old = self.snap()
-        if g.broke():
-            g.reset_bank()
-            self.say = "A fresh bankroll."
-            self.sfx("good")
-        elif g.can_deal():
+        if g.can_deal():
             self.say = ""
             self.shown = 99
             g.deal()
@@ -1437,8 +1454,9 @@ class BlackjackApp(CardGameApp):
         if self.shown >= len(g.dealer):
             self.shown = 99
             self.say = self.result_text()
-            net = sum(r[1] for r in g.results)
-            self.sfx("win" if net > 0 else ("gameover" if net < 0 else "menu_move"))
+            good = sum(1 for r in g.results if r in ("win", "blackjack"))
+            bad = sum(1 for r in g.results if r in ("lose", "bust"))
+            self.sfx("win" if good > bad else ("gameover" if bad > good else "menu_move"))
         else:
             self.later(self.STEP_MS, self._reveal)
         self.refresh_labels()
@@ -1446,13 +1464,7 @@ class BlackjackApp(CardGameApp):
 
     def result_text(self):
         names = {"win": "WIN", "blackjack": "BLACKJACK", "push": "PUSH", "lose": "LOSE", "bust": "BUST"}
-        parts = []
-        for res, delta in self.game.results:
-            parts.append(f"{names[res]} {delta:+d}" if delta else names[res])
-        text = "   |   ".join(parts)
-        if self.game.broke():
-            text += "   -   out of chips: press Rebuy"
-        return text
+        return "   |   ".join(names[res] for res in self.game.results)
 
     def game_key(self, key):
         if key in ("Return", "space", "KP_Enter"):
@@ -1465,12 +1477,8 @@ class BlackjackApp(CardGameApp):
             self.do_double()
         elif key in ("x", "X"):
             self.do_split()
-        elif key == "Up":
-            self.bet_by(10)
-        elif key == "Down":
-            self.bet_by(-10)
 
-    def key_down(self, key):                                 # (no undo, no new game: the bank is the game)
+    def key_down(self, key):                                 # (no undo, no new game: a round is the game)
         if self.fly is not None:
             return
         self.game_key(key)
@@ -1494,12 +1502,14 @@ class BlackjackApp(CardGameApp):
         self.frame_start()
         g = self.game
         bw = self.BASE[0]
-        self.text(bw / 2, 16, "BLACKJACK PAYS 3 TO 2     DEALER STANDS ON 17", 9, "#9fd4b4")
+        self.text(bw / 2, 16, "DEALER STANDS ON 17     BLACKJACK BEATS ALL BUT BLACKJACK", 9, "#9fd4b4")
         sx, sy = self.stock_pos()                                      # the shoe
         self.back(sx + 5, sy + 5)
         self.back(sx, sy)
         if g.dealer:
             hide = 1 if g.phase == "play" else (self.shown if self.shown < len(g.dealer) else None)
+            if self.cheating and g.phase == "play":
+                hide = None                                                  # the cheat: the dealer's whole hand is face up
             self.draw_hand(g.dealer, bw / 2, self.DEALER_Y, hidden_from=hide)
             if hide is None or hide >= 2:
                 total = ce.bj_value(g.dealer[:hide] if hide else g.dealer)[0]
@@ -1513,23 +1523,23 @@ class BlackjackApp(CardGameApp):
             cx = bw / 2 if n == 1 else bw * (0.27 if hi == 0 else 0.73)
             self.draw_hand(h["cards"], cx, self.PLAYER_Y)
             total, soft = ce.bj_value(h["cards"])
-            label = ("%d%s" % (total, " (soft)" if soft and total < 21 else "")) + ("  bet %d" % h["bet"])
+            label = "%d%s" % (total, " (soft)" if soft and total < 21 else "") + ("  doubled" if h["doubled"] else "")
             col = "#ffe94a" if (g.phase == "play" and hi == g.active and not h["done"]) else "#ffffff"
             self.text(cx, self.PLAYER_Y + self.CH + 14, label, 11, col)
             if g.phase == "over" and self.shown >= 99 and hi < len(g.results):
-                res, delta = g.results[hi]
+                res = g.results[hi]
                 self.text(cx, self.PLAYER_Y - 16, {"win": "WIN", "blackjack": "BLACKJACK!", "push": "PUSH", "lose": "LOSE", "bust": "BUST"}[res],
-                          14, "#6bff6b" if delta > 0 else ("#f85149" if delta < 0 else "#ffe94a"))
+                          14, "#6bff6b" if res in ("win", "blackjack") else ("#f85149" if res in ("lose", "bust") else "#ffe94a"))
         if not g.hands:
-            self.text(bw / 2, self.PLAYER_Y + 40, "Place your bet and press Deal", 12, "#ffffff")
+            self.text(bw / 2, self.PLAYER_Y + 40, "Press Deal to play", 12, "#ffffff")
         if self.say:
-            self.text(bw / 2, self.BASE[1] - 32, self.say, 12, "#ffe94a")
-        self.text(bw / 2, self.BASE[1] - 12, "Bank %d    Bet %d" % (g.bank, g.bet), 10, "#9fd4b4")
+            self.text(bw / 2, self.BASE[1] - 22, self.say, 12, "#ffe94a")
 
 
 # ============================================================================================ Higher / Lower
 class HigherLowerApp(CardGameApp):
     """Higher or Lower: is the next card higher or lower than this one (ace low, king high)? A wrong guess ends the run; the same rank is not counted."""
+    CHEAT = ("Peek at the next card", "The next card is shown face up.")
     BASE = (600, 440)
     TITLE = "Higher or Lower"
     ID = "highlow"
@@ -1653,8 +1663,11 @@ class HigherLowerApp(CardGameApp):
             self.rect(cx - 6, cy - 6, CW + 12, CH + 12, self.flash[0])
         self.card(cx, cy, g.cur)
         if not g.over:
-            self.back(bw - CW - 60, cy)
-            self.text(bw - CW / 2 - 60, cy + CH / 2, "?", 40, "#9fc3ff")
+            if self.cheating and g.deck:
+                self.card(bw - CW - 60, cy, g.deck[-1])                      # the cheat: the next card is face up
+            else:
+                self.back(bw - CW - 60, cy)
+                self.text(bw - CW / 2 - 60, cy + CH / 2, "?", 40, "#9fc3ff")
         self.text(bw / 2, 40, "Streak %d" % g.streak, 26, "#ffe94a")
         if self.note:
             self.text(bw / 2, bh - 78, self.note, 14, "#f85149" if g.over else "#ffffff")
@@ -1667,68 +1680,5 @@ class HigherLowerApp(CardGameApp):
 
 
 # ============================================================================================ the screen to pick a game
-HUB_GAMES = (
-    ("solitaire", "klondike", "Klondike", "The classic. Draw one card or three, undo and hints, a game you leave is kept."),
-    ("freecell", "freecell", "FreeCell", "All the cards face up, free cells to park cards in. Every deal can be won."),
-    ("spider", "spider", "Spider", "Build kings down to aces. One, two or four suits."),
-    ("pyramid", "pyramid", "Pyramid", "Pair up cards that add up to 13 and clear the pyramid."),
-    ("tripeaks", "tripeaks", "TriPeaks", "Climb three peaks, one card up or down at a time."),
-    ("blackjack", None, "Blackjack", "Beat the dealer to 21. Double down, split pairs, play with chips."),
-    ("highlow", None, "Higher or Lower", "Is the next card higher or lower? Build the longest streak."),
-)
-
-
-class CardsHubApp(App):
-    """The Card games screen: pick a game, and the level for the games that have levels."""
-    TITLE = "Card games"
-    ID = "cards"
-    BG = "#0b1020"
-
-    def __init__(self, tool, parent):
-        super().__init__(tool, parent)
-        self.vars = {}
-        self.texts = {}
-        f = self.frame
-        tk.Label(f, text="Card games", font=("Segoe UI", 18, "bold")).pack(pady=(10, 0))
-        tk.Label(f, text="Every deal in Klondike, FreeCell, Spider, Pyramid and TriPeaks can be won: they are all checked by a solver.",
-                 fg="#888888").pack(pady=(2, 10))
-        grid = tk.Frame(f)
-        grid.pack()
-        for n, (gid, lkey, title, desc) in enumerate(HUB_GAMES):
-            tile = tk.Frame(grid, bd=1, relief="solid", padx=10, pady=8)
-            tile.grid(row=n // 4, column=n % 4, padx=6, pady=6, sticky="nsew")
-            tk.Label(tile, text=title, font=("Segoe UI", 12, "bold")).pack(anchor="w")
-            tk.Label(tile, text=desc, wraplength=170, justify="left", fg="#888888").pack(anchor="w", pady=(2, 6))
-            if lkey:
-                var = tk.StringVar(value=cardart.get_level(tool.cfg, lkey))
-                self.vars[lkey] = var
-                row = tk.Frame(tile)
-                row.pack(anchor="w")
-                for lv in ce.levels(lkey):
-                    tk.Radiobutton(row, text=lv.capitalize(), value=lv, variable=var, indicatoron=False, padx=6,
-                                   command=lambda k=lkey: self.chose(k)).pack(side="left", padx=1)
-                txt = tk.Label(tile, text=ce.LEVEL_TEXT[lkey][var.get()], wraplength=170, justify="left", fg="#888888", font=("Segoe UI", 8))
-                txt.pack(anchor="w", pady=(4, 0))
-                self.texts[lkey] = txt
-            else:
-                tk.Label(tile, text="No levels: it is a game of chance.", wraplength=170, justify="left", fg="#888888", font=("Segoe UI", 8)).pack(anchor="w", pady=(2, 0))
-            tk.Button(tile, text="Play", width=10, command=lambda g=gid: tool.open_game(g)).pack(anchor="w", pady=(8, 0))
-        self.frame.after(1, lambda: None)
-
-    def chose(self, lkey):
-        lv = self.vars[lkey].get()
-        cardart.set_level(self.tool.cfg, lkey, lv)
-        sv = cardart.cards_cfg(self.tool.cfg).get("save")
-        if isinstance(sv, dict) and isinstance(sv.get(lkey), dict) and sv[lkey].get("level") != lv:
-            sv[lkey] = None                                   # a level was picked: the next game is a new one of that level
-        if lkey == "klondike" and isinstance(self.tool.cfg.get("solitaire"), dict) and self.tool.cfg["solitaire"].get("level") not in (None, lv):
-            self.tool.cfg["solitaire"] = None
-        self.texts[lkey].config(text=ce.LEVEL_TEXT[lkey][lv])
-        self.tool.save()
-
-    def close(self):
-        super().close()
-
-
-CARD_GAMES = {"cards": CardsHubApp, "freecell": FreeCellApp, "spider": SpiderApp, "pyramid": PyramidApp, "tripeaks": TriPeaksApp,
+CARD_GAMES = {"cards": CardsHubApp, "daily": DailyApp, "freecell": FreeCellApp, "spider": SpiderApp, "pyramid": PyramidApp, "tripeaks": TriPeaksApp,
               "blackjack": BlackjackApp, "highlow": HigherLowerApp}

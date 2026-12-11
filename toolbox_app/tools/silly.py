@@ -3216,21 +3216,16 @@ class SillyTool(BaseTool):
         self.back_btn.pack_forget()
         self.tiles = {}
         grid = tk.Frame(self.content)
-        grid.pack(fill="both", expand=True)
+        grid.pack(anchor="n", pady=(0, 6))
         shown = [t for t in TILES if (t[0] not in ADULT_TILES or type(self).adult_on())
                  and _tile_ok(t[0])]
+        from toolbox_app.tools import silly_tiles
         for i, (key, name, desc) in enumerate(shown):
-            tile = tk.Frame(grid)
-            tile._card = True
-            tile.grid(row=i // 2, column=i % 2, sticky="nsew", padx=6, pady=6)
-            inner = tk.Frame(tile)
-            inner.pack(fill="both", expand=True, padx=10, pady=8)
-            btn = tk.Button(inner, text=name, font=("Segoe UI", 11, "bold"), command=lambda k=key: self.open_app(k))
-            btn.pack(fill="x")
-            tk.Label(inner, text=desc, wraplength=250, justify="left", fg="#888888").pack(fill="x", pady=(4, 0))
-            self.tiles[key] = btn
-        for c in (0, 1):
-            grid.columnconfigure(c, weight=1, uniform="tile")
+            tile = silly_tiles.Tile(grid, key, name, desc, lambda k=key: self.open_app(k))
+            tile.grid(row=i // 4, column=i % 4, sticky="n", padx=6, pady=6)
+            self.tiles[key] = tile
+        for c in range(4):
+            grid.columnconfigure(c, weight=0)
         self.snow_note = tk.Label(self.content, text="", fg="#888888", wraplength=520, justify="left")
         self.snow_note.pack(fill="x", padx=8)
         self._mark_snow()

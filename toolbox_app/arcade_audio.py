@@ -3,6 +3,7 @@ program; they are played with winsound on Windows and not at all anywhere else (
 
 A short sound never cuts off a more important one that is still playing (the game-over jingle, a win)."""
 import base64
+import random
 import time
 import zlib
 
@@ -20,9 +21,15 @@ _LAST = {}                                       # when each sound was last play
 MIN_GAP = 0.05                                # when the sound that is playing ends, and how important it is
 
 
-def names():
+def _tables():
     from toolbox_app.arcade_sound_data import DATA
-    return sorted(DATA)
+    from toolbox_app.card_sound_data import DATA as CARDS
+    return DATA, CARDS
+
+
+def names():
+    d, c = _tables()
+    return sorted(set(d) | set(c))
 
 
 def canonical(wav):
@@ -56,8 +63,8 @@ def get(name):
     if name in _CACHE:
         return _CACHE[name]
     try:
-        from toolbox_app.arcade_sound_data import DATA
-        raw = DATA.get(name)
+        d, c = _tables()
+        raw = d.get(name) or c.get(name)
         wav = canonical(zlib.decompress(base64.b64decode("".join(raw)))) if raw else None
     except Exception:                                    # noqa: BLE001 - a missing sound is not worth a crash
         wav = None
@@ -164,3 +171,36 @@ def repair():
             sfx34._GOOD[0] = how
             return True, f"Sound fixed ({count} sounds written to {folder}; playing by '{how}'). Did you hear a blip?"
     return False, "Windows would not play the sound (" + (sfx34.LAST["error"] or "no sound device?") + ")."
+
+
+# ---------------------------------------------------------------- the card games: real card sounds instead of beeps
+CARD_VARIANTS = {"card_slide": 6, "card_place": 4, "card_shove": 3, "card_fan": 2, "card_shuffle": 1, "card_pack": 1}
+CARD_MAP = {                                    # the name a game asks for -> the kind of card sound that fits it
+    "place": "card_place", "tile": "card_place", "good": "card_place", "good2": "card_place", "hit": "card_place", "coin": "card_place",
+    "slide": "card_slide", "tick": "card_slide", "menu_move": "card_slide", "flip": "card_slide", "draw": "card_slide",
+    "back": "card_shove", "error": "card_shove", "gameover": "card_shove", "die": "card_shove",
+    "start": "card_shuffle", "win": "card_fan", "jackpot": "card_fan", "levelup": "card_fan", "menu_pick": "card_pack",
+}
+_LAST_VARIANT = {}
+
+
+def card_sound(kind):
+    """The name of one recording of this kind of card sound (a different one from last time, so a long run does not sound like a loop)."""
+    if kind in CARD_MAP:
+        kind = CARD_MAP[kind]
+    n = CARD_VARIANTS.get(kind)
+    if not n:
+        return kind
+    if n == 1:
+        return kind
+    pick = random.randint(1, n)
+    if pick == _LAST_VARIANT.get(kind):
+        pick = pick % n + 1
+    _LAST_VARIANT[kind] = pick
+    return f"{kind}_{pick}"
+
+
+def play_card(kind):
+    """Play a card sound: kind is a card sound family ("card_slide", "card_place", "card_shove", "card_fan", "card_shuffle", "card_pack") or any
+    name the games used for their beeps ("good", "place", "error", ...), which is turned into the matching card sound."""
+    return play(card_sound(kind))

@@ -1,4 +1,4 @@
-"""Mini arcade: a hidden tool (found with a secret). A game-select screen in the style of an old console's cartridge menu, with
+"""Mini arcade: a game-select screen in the style of an old console's cartridge menu, with
 retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine, Tic-tac-toe and the Card games."""
 import math
 import random
@@ -6,7 +6,7 @@ import threading
 import time
 import tkinter as tk
 
-from toolbox_app import arcade_audio, dpi, theme
+from toolbox_app import arcade_audio, daily_store, dpi, theme
 from toolbox_app.core import BaseTool, load_config, save_config
 from toolbox_app.tools import arcade_games as ag
 from toolbox_app.tools import cardgames as cg
@@ -31,6 +31,7 @@ INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
 MENU_W, MENU_H = 780, 440
 CARD_W, CARD_H = 136, 122
 CARDS_Y, ROW_GAP = 106, 14
+GOLD_COLORS = ("#ffd23a", "#fff1a8", "#ffb000", "#ffe066", "#ffcc33")      # the title of the "Golden arcade" Daily challenge reward
 TITLE_COLORS = ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0", "#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b")
 STARS = tuple((random.Random(i * 31 + 7).randrange(MENU_W), random.Random(i * 17 + 3).randrange(MENU_H), i % 3) for i in range(60))
 
@@ -273,6 +274,7 @@ COVERS = {"2048": cover_2048, "snake": cover_snake, "mines": cover_mines, "pong"
 
 class ArcadeTool(BaseTool):
     TITLE = "Mini arcade"
+    KONAMI = True                                             # the cheat code only works while this tool is open (secrets_hub)
 
     pal = None
     fast = False                                              # tests: no waiting
@@ -296,6 +298,7 @@ class ArcadeTool(BaseTool):
         self.t0 = time.perf_counter()
         self.menu_job = None
         self.menu = None
+        self.gold = False                                    # the "Golden arcade" reward (looked up whenever the game list is shown)
         self.stage = tk.Frame(self.body)
         self.stage.pack(fill="both", expand=True)
         self.header = tk.Frame(self.stage)
@@ -357,6 +360,7 @@ class ArcadeTool(BaseTool):
                 pass
 
     def show_menu(self):
+        self.gold = daily_store.arcade_gold_on()
         self.clear_content()
         self.back_btn.pack_forget()
         self.save()
@@ -450,7 +454,7 @@ class ArcadeTool(BaseTool):
                 x = MENU_W / 2 - len(title) * step / 2 + i * step + step / 2
                 y = 36 + math.sin(t * 3 + i * 0.5) * 3
                 p.text(x + 2, y + 2, ch, 22, "#000000")
-                p.text(x, y, ch, 22, TITLE_COLORS[i % len(TITLE_COLORS)])
+                p.text(x, y, ch, 22, GOLD_COLORS[(i + int(t * 4)) % len(GOLD_COLORS)] if self.gold else TITLE_COLORS[i % len(TITLE_COLORS)])
             if int(t * 2) % 2 == 0:
                 p.text(MENU_W / 2, 78, "SELECT A GAME", 10, "#ffffff")
             # the cards
@@ -506,17 +510,53 @@ class ArcadeTool(BaseTool):
                 arcade_audio.play("menu_move")
             self.sel = now
         elif e.keysym in ("Return", "space", "KP_Enter"):
+            if self.code_in_progress(e.keysym):
+                return
             self.open_game(ORDER[self.sel])
 
+    # ------------------------------------------------------------ the cheat buttons (the cheat code, typed in here)
+    def launcher(self):
+        return getattr(self.winfo_toplevel(), "toolbox_launcher", None)
+
+    def hub(self):
+        return getattr(self.launcher(), "secrets", None)
+
+    def code_in_progress(self, keysym):
+        """The Enter that ends the cheat code must not start a game."""
+        try:
+            return bool(self.hub().konami.is_next(keysym))
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def cheats_on(self):
+        from toolbox_app import system
+        return bool(system.get_setting("secret_arcade_cheats", False))
+
+    def cheats_changed(self):
+        """The cheat code was typed: the game that is open gets its cheat button now."""
+        if self.app is not None:
+            self.install_cheat(self.app)
+
+    def install_cheat(self, app):
+        if not self.cheats_on() or getattr(self, "daily_ctx", None):             # (a daily challenge is played without cheats)
+            return
+        try:
+            app.install_cheat()
+        except Exception:                                    # noqa: BLE001
+            pass
+
     # ------------------------------------------------------------ playing
-    def open_game(self, gid):
+    def open_game(self, gid, daily=None):
         arcade_audio.play("menu_pick")
         cls = ag.GAMES.get(gid) or cg.CARD_GAMES.get(gid) or {"mines": sg.MinesApp, "pong": sg.PongApp, "slots": sa.SlotsApp, "tictactoe": sa.TicTacToeApp}.get(gid)
         if cls is None:
             return False
         self.clear_content()
+        self.daily_ctx = daily                                  # a daily challenge: which deal to play (card_games reads it when the game is built)
         parent = getattr(cls, "PARENT", None)                  # a card game goes back to the Card games screen, the rest to the game list
-        if parent:
+        if daily:
+            self.back_btn.config(text="\u2190 Daily challenge", command=lambda: self.open_game("daily"))
+        elif parent:
             self.back_btn.config(text="\u2190 All card games", command=lambda: self.open_game(parent))
         else:
             self.back_btn.config(text="\u2190 All the games", command=self.show_menu)
@@ -526,8 +566,7 @@ class ArcadeTool(BaseTool):
         self.app.frame.pack(fill="both", expand=True)
         self.theme_it()
         self.app.retheme()
-        for w in self.app.frame.winfo_children():
-            pass
+        self.install_cheat(self.app)
         return True
 
     def _shutdown(self):
