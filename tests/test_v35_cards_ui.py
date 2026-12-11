@@ -64,6 +64,7 @@ for lv, red in (("hard", 0), ):
             for p in (m[1], m[2]):
                 if p is not None:
                     r = a.place_rect(p); click(a, r[0] + 10, r[1] + 10)
+    pump(.8)                                         # the last move slides in, then the winning cards fly
     check("pyramid won with clicks (" + lv + ")", a.game.won() and a.fly is not None, str(a.game.score))
     a.fly = None
 
@@ -79,6 +80,7 @@ for lv, wrap in (("easy", True), ("hard", False)):
             r = a.stock_rect(); click(a, r[0] + 10, r[1] + 10)
         else:
             click(a, a.pos(m[1])[0] + 8, a.pos(m[1])[1] + a.CH - 8)
+    pump(.8)
     check("tripeaks won with clicks (" + lv + ")", a.game.won() and a.fly is not None)
     a.fly = None
 

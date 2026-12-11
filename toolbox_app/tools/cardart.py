@@ -1,4 +1,4 @@
-"""How playing cards look in the Mini arcade: smooth suit symbols, number cards with the usual pip layouts, face cards with a frame and a big letter.
+"""How playing cards look in the Mini arcade: smooth suit symbols, number cards with the usual pip layouts, face cards with a crown (king, queen) or a cap (jack) over a big suit symbol.
 A mixin for the arcade game windows (it uses the drawing helpers of ArcadeGame: rect, oval, poly, text) - the card size is CW x CH
 and everything scales with CW, so the same code draws the big cards of Solitaire and the small ones of Spider."""
 import math
@@ -91,7 +91,29 @@ class CardArt:
     def suit(self, cx, cy, r, s, color):
         """One suit symbol (0 spade, 1 heart, 2 club, 3 diamond) of size r around (cx, cy)."""
         for shape in GLYPHS[s]:
-            self.poly([(cx + x * r, cy + y * r) for x, y in shape], color)
+            self.poly([(cx + x * r, cy + y * r) for x, y in shape], color, color)      # outlined in the same colour: Tk leaves the right and bottom pixels of a plain polygon out, which made the symbols look lopsided
+
+    def emblem(self, cx, cy, hw, hh, rank):
+        """The crown of a king, the tiara of a queen or the cap of a jack, centred on (cx, cy), half as wide as hw and as high as hh."""
+        gold, dark = "#e0ad1f", "#7a5200"
+        if rank == 12:                                              # king: three points, a cross on the middle one
+            pts = [(-1, 1), (-1, -0.45), (-0.5, 0.1), (0, -0.7), (0.5, 0.1), (1, -0.45), (1, 1)]
+            self.poly([(cx + x * hw, cy + y * hh) for x, y in pts], gold, dark)
+            self.rect(cx - 0.07 * hw, cy - 1.0 * hh, 0.14 * hw, 0.5 * hh, dark)
+            self.rect(cx - 0.22 * hw, cy - 0.88 * hh, 0.44 * hw, 0.13 * hh, dark)
+            self.rect(cx - hw, cy + 0.55 * hh, 2 * hw, 0.45 * hh, "#c98f10", dark)
+        elif rank == 11:                                            # queen: a band with five pearls
+            pts = [(-1, 1), (-1, -0.2), (-0.5, 0.25), (0, -0.4), (0.5, 0.25), (1, -0.2), (1, 1)]
+            self.poly([(cx + x * hw, cy + y * hh) for x, y in pts], gold, dark)
+            for x, y in ((-1, -0.3), (-0.5, 0.15), (0, -0.55), (0.5, 0.15), (1, -0.3)):
+                self.oval(cx + x * hw, cy + y * hh, 0.17 * hw, "#f4f1e6", dark)
+            self.rect(cx - hw, cy + 0.55 * hh, 2 * hw, 0.45 * hh, "#c98f10", dark)
+        else:                                                       # jack: a cap with a feather
+            cap = [(-1, 1), (-1, 0.1), (-0.5, -0.5), (0.2, -0.75), (0.9, -0.3), (1, 1)]
+            self.poly([(cx + x * hw, cy + y * hh) for x, y in cap], "#3f6fd0", dark)
+            feather = [(0.2, -0.75), (0.7, -1.0), (1.0, -0.7), (0.55, -0.5)]
+            self.poly([(cx + x * hw, cy + y * hh) for x, y in feather], "#d63a3a", dark)
+            self.rect(cx - hw, cy + 0.55 * hh, 2 * hw, 0.45 * hh, gold, dark)
 
     def card(self, x, y, n, h=None):
         """A face-up card (h: only the top h units of it show, the rest is under the next card)."""
@@ -111,10 +133,8 @@ class CardArt:
             for px, py in PIPS[r + 1]:
                 self.suit(cx + px * 17 * u, cy + py * 31 * u, 8 * u, s, col)
         else:
-            self.rect(x + 11 * u, y + 24 * u, CW - 22 * u, CH - 40 * u, "#fbf9f1", col)
-            self.text(cx, cy, ae.RANKS[r], 30 * u, col)
-            self.suit(x + 20 * u, y + 36 * u, 5.5 * u, s, col)
-            self.suit(x + CW - 20 * u, y + CH - 30 * u, 5.5 * u, s, col)
+            self.emblem(cx, y + 36 * u, 22 * u, 13 * u, r)
+            self.suit(cx, y + 76 * u, 17 * u, s, col)
 
     def back(self, x, y):
         CW, CH = self.CW, self.CH

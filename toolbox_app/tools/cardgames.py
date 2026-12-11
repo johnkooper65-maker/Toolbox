@@ -14,6 +14,7 @@ from toolbox_app import cards_engine as ce
 from toolbox_app.silly_base import App
 from toolbox_app.tools import cardart
 from toolbox_app.tools.arcade_games import ArcadeGame
+from toolbox_app.tools.cardanim import CardAnim
 from toolbox_app.tools.cardart import CardArt
 
 FELT = "#0d4a2b"
@@ -27,7 +28,7 @@ def tup(x):
 
 
 # ============================================================================================ the base of the card games
-class CardGameApp(CardArt, ArcadeGame):
+class CardGameApp(CardAnim, CardArt, ArcadeGame):
     """One card game on one canvas. Subclasses set GAME (the key in cards_engine.LEVELS, None when the game has no levels), BASE, and fill in
     make_game(), apply(), draw() and the mouse. Moves go through act(), which logs them (for saving), plays the sound and redraws."""
     PARENT = "cards"                                  # opened from the Card games screen
@@ -182,32 +183,39 @@ class CardGameApp(CardArt, ArcadeGame):
         return (ex - self.ox) / self.k, (ey - self.oy) / self.k
 
     # ---- doing things
-    def act(self, item, sound=None):
+    def act(self, item, sound=None, old=None):
         if self.fly is not None:
             return False
+        self.end_anim()
+        old = old or self.snap()
         r = self.apply(item)
         if not r:
             return False
         self.log.append(item)
         self.sfx(sound or self.SOUNDS.get(r, "place"))
-        self.after_change()
+        self.after_change(old)
         return True
 
     SOUNDS = {"found": "good", "tab": "place", "cell": "tile", "flip": "tile", "run": "good", "deal": "slide", "draw": "slide",
               "recycle": "back"}
 
-    def after_change(self):
+    def after_change(self, old=None, undo=False):
         g = self.game
         self.clear_marks()
         self.stuck = self.is_stuck()
         self.refresh_labels()
         self.schedule_save()
-        if g.won():
-            self.win()
-        elif self.can_auto():
-            self.start_auto()
-        else:
+        dur = self.animate(old, undo=undo) if old else 0.0
+        if not old:
             self.draw_now()
+        if g.won():
+            self.later(int(dur * 1000) + 60, self.win_after)
+        elif self.can_auto():
+            self.start_auto(dur)
+
+    def win_after(self):
+        if self.game is not None and self.game.won() and self.fly is None:
+            self.win()
 
     def can_auto(self):
         return False
@@ -216,22 +224,26 @@ class CardGameApp(CardArt, ArcadeGame):
         if self.fly is not None:
             return
         self.auto = False
+        self.end_anim()
+        old = self.snap()
         if self.game.undo():
             if self.log:
                 self.log.pop()
             self.sfx("back")
-            self.after_change()
+            self.after_change(old, undo=True)
         self.canvas.focus_set()
 
     def new_game(self):
         self.auto = False
         self.fly = None
         self.clear_marks()
+        self.end_anim()
+        old = self.snap()
         self.deal_new()
         self.stuck = False
         self.refresh_labels()
         self.save_state()
-        self.draw_now()
+        self.animate(old, origin=self.deal_origin(), fresh=True, stagger=0.011)
         self.canvas.focus_set()
 
     def key_down(self, key):
@@ -252,6 +264,7 @@ class CardGameApp(CardArt, ArcadeGame):
     # ---- the mouse (subclasses)
     def press(self, e):
         self.canvas.focus_set()
+        self.end_anim()
 
     def motion(self, e):
         pass
@@ -335,17 +348,18 @@ class CardGameApp(CardArt, ArcadeGame):
         return self.BASE[0] / 2 - self.CW / 2, 60
 
     def animating(self):
-        return self.fly is not None
+        return self.fly is not None or self.tw is not None
 
     def _loop(self):
         if not self.ok():
             return
-        if self.fly is None:
+        if not self.animating():
             self.looping = False
             return
         super()._loop()
 
     def update(self, dt):
+        self.anim_tick()
         f = self.fly
         if f is None:
             return
@@ -372,16 +386,16 @@ class CardGameApp(CardArt, ArcadeGame):
             self.hint.config(text="Well played! A new game is ready.")
 
     # ---- automatic finish (FreeCell)
-    def start_auto(self):
+    def start_auto(self, wait=0.0):
         if self.auto:
             return
         self.auto = True
-        self.draw_now()
-        self.later(120, self.auto_step)
+        self.later(int(wait * 1000) + 120, self.auto_step)
 
     def auto_step(self):
         if not self.auto or not self.ok():
             return
+        old = self.snap()
         if not self.game.finish_step():
             self.auto = False
             return
@@ -390,10 +404,10 @@ class CardGameApp(CardArt, ArcadeGame):
         self.refresh_labels()
         if self.game.won():
             self.auto = False
-            self.after_change()
+            self.after_change(old)
             return
-        self.draw_now()
-        self.later(70, self.auto_step)
+        dur = self.animate(old, speed=1.5)
+        self.later(int(dur * 1000) + 30, self.auto_step)
 
 
 def _plain(x):
@@ -406,6 +420,7 @@ class TableauApp(CardGameApp):
     UP_STEP, UP_MIN, HID_STEP = 28, 14, 8
     TAB_Y = 150
     DOUBLE_S = 0.4
+    _drag_step = 28
 
     def dragging(self):
         return self.drag if self.drag and self.drag.get("moved") else None
@@ -441,6 +456,7 @@ class TableauApp(CardGameApp):
         self.canvas.focus_set()
         if self.fly is not None:
             return
+        self.end_anim()
         self.clear_marks()
         self.drag = None
         gx, gy = self.to_units(e.x, e.y)
@@ -487,13 +503,14 @@ class TableauApp(CardGameApp):
         if not d or not d["moved"]:
             return
         dst = self.drop_target(d)
-        if dst is not None and self.go(d["src"], dst):
+        old = self.drag_snap(d, self._drag_step)
+        if dst is not None and self.go(d["src"], dst, old):
             return
         self.sfx("back")
-        self.draw_now()
+        self.animate(old)                                    # back where they came from
 
-    def go(self, src, dst):
-        return self.act(["m", src, dst])
+    def go(self, src, dst, old=None):
+        return self.act(["m", src, dst], old=old)
 
     def drop_target(self, d):
         x, y = d["x"], d["y"]
@@ -518,8 +535,9 @@ class TableauApp(CardGameApp):
             return
         c = self.canvas
         last = max(c.find_all(), default=0)
+        self._drag_step = step or min(self.UP_STEP, 28)
         for j, n in enumerate(d["cards"]):
-            self.card(d["x"], d["y"] + j * (step or min(self.UP_STEP, 28)), n)
+            self.card(d["x"], d["y"] + j * self._drag_step, n)
         for item in c.find_all():
             if item > last:
                 c.addtag_withtag("drag", item)
@@ -590,6 +608,12 @@ class FreeCellApp(TableauApp):
         pile = self.game.tab[c]
         step = self.col_step(len(pile))
         return [self.TAB_Y + i * step for i in range(len(pile))]
+
+    def stock_pos(self):
+        return None
+
+    def deal_origin(self):
+        return self.BASE[0] / 2 - self.CW / 2, -self.CH
 
     def cell_rect(self, i):
         return self.colx(i), self.TOP_Y, self.CW, self.CH
@@ -785,6 +809,13 @@ class SpiderApp(TableauApp):
     def stock_rect(self):
         return self.colx(0), self.TOP_Y, self.CW, self.CH
 
+    def stock_pos(self):
+        return self.colx(0), self.TOP_Y
+
+    def vanish_pos(self, undo=False):                         # a finished run goes to its place at the top
+        i = len(self.game.done) - (0 if undo else 1)
+        return self.colx(2) + max(0, i) * 30, self.TOP_Y + 20, 26.0 / self.CW
+
     def src_rect(self, src):
         ys = self.col_ys(src[1])
         top = ys[src[2]]
@@ -972,6 +1003,12 @@ class PyramidApp(CardGameApp):
     def stock_rect(self):
         return self.STOCK[0], self.STOCK[1], self.CW, self.CH
 
+    def stock_pos(self):
+        return self.STOCK[0], self.STOCK[1]
+
+    def vanish_pos(self, undo=False):                         # the pair goes off to the right
+        return self.BASE[0] + 20, 150
+
     def waste_rect(self):
         return self.STOCK[0] + 96, self.STOCK[1], self.CW, self.CH
 
@@ -1001,6 +1038,7 @@ class PyramidApp(CardGameApp):
         self.canvas.focus_set()
         if self.fly is not None:
             return
+        self.end_anim()
         self.clear_marks()
         h = self.hit(*self.to_units(e.x, e.y))
         g = self.game
@@ -1040,9 +1078,9 @@ class PyramidApp(CardGameApp):
         self.sel = None
         self.draw_now()
 
-    def after_change(self):
+    def after_change(self, old=None, undo=False):
         self.sel = None
-        super().after_change()
+        super().after_change(old, undo)
 
     def undo(self):
         self.sel = None
@@ -1150,6 +1188,9 @@ class TriPeaksApp(CardGameApp):
     def stock_rect(self):
         return 250, 330, self.CW, self.CH
 
+    def stock_pos(self):
+        return 250, 330
+
     def waste_rect(self):
         return 340, 330, self.CW, self.CH
 
@@ -1170,6 +1211,7 @@ class TriPeaksApp(CardGameApp):
         self.canvas.focus_set()
         if self.fly is not None:
             return
+        self.end_anim()
         self.clear_marks()
         h = self.hit(*self.to_units(e.x, e.y))
         g = self.game
@@ -1313,10 +1355,18 @@ class BlackjackApp(CardGameApp):
         self.canvas.focus_set()
 
     # ---- the round
+    def stock_pos(self):                                      # the shoe
+        return self.BASE[0] - self.CW - 24, 14
+
+    def vanish_pos(self, undo=False):                         # the old cards are swept up and away
+        return self.BASE[0] - self.CW - 24, -self.CH - 10
+
     def do_deal(self):
         g = self.game
         if self.shown < 99:                           # the dealer is still turning cards over
             return
+        self.end_anim()
+        old = self.snap()
         if g.broke():
             g.reset_bank()
             self.say = "A fresh bankroll."
@@ -1328,34 +1378,45 @@ class BlackjackApp(CardGameApp):
             self.sfx("slide")
             if g.phase == "over":
                 self.finish_round(natural=True)
-        self.after_action()
+        self.after_action(old, fresh=True)
 
     def do_hit(self):
+        self.end_anim()
+        old = self.snap()
         if self.game.hit():
             self.sfx("slide")
-            self.after_action()
+            self.after_action(old)
 
     def do_stand(self):
+        self.end_anim()
+        old = self.snap()
         if self.game.stand():
             self.sfx("tile")
-            self.after_action()
+            self.after_action(old)
 
     def do_double(self):
+        self.end_anim()
+        old = self.snap()
         if self.game.double():
             self.sfx("place")
-            self.after_action()
+            self.after_action(old)
 
     def do_split(self):
+        self.end_anim()
+        old = self.snap()
         if self.game.split():
             self.sfx("place")
-            self.after_action()
+            self.after_action(old)
 
-    def after_action(self):
+    def after_action(self, old=None, fresh=False):
         g = self.game
         if g.phase == "over" and not self.say:
             self.finish_round()
         self.refresh_labels()
-        self.draw_now()
+        if old:
+            self.animate(old, origin=self.stock_pos(), ghost_to=self.vanish_pos() if fresh else None, fresh=fresh, stagger=0.14 if fresh else 0.1)
+        else:
+            self.draw_now()
         self.save_state()
         self.canvas.focus_set()
 
@@ -1370,6 +1431,7 @@ class BlackjackApp(CardGameApp):
         g = self.game
         if not self.ok():
             return
+        old = self.snap()
         self.shown += 1
         self.sfx("tile")
         if self.shown >= len(g.dealer):
@@ -1380,7 +1442,7 @@ class BlackjackApp(CardGameApp):
         else:
             self.later(self.STEP_MS, self._reveal)
         self.refresh_labels()
-        self.draw_now()
+        self.animate(old)
 
     def result_text(self):
         names = {"win": "WIN", "blackjack": "BLACKJACK", "push": "PUSH", "lose": "LOSE", "bust": "BUST"}
@@ -1433,6 +1495,9 @@ class BlackjackApp(CardGameApp):
         g = self.game
         bw = self.BASE[0]
         self.text(bw / 2, 16, "BLACKJACK PAYS 3 TO 2     DEALER STANDS ON 17", 9, "#9fd4b4")
+        sx, sy = self.stock_pos()                                      # the shoe
+        self.back(sx + 5, sy + 5)
+        self.back(sx, sy)
         if g.dealer:
             hide = 1 if g.phase == "play" else (self.shown if self.shown < len(g.dealer) else None)
             self.draw_hand(g.dealer, bw / 2, self.DEALER_Y, hidden_from=hide)
@@ -1504,12 +1569,17 @@ class HigherLowerApp(CardGameApp):
     def leaving(self):
         pass
 
+    def stock_pos(self):                                      # the face-down card the next one comes from
+        return self.BASE[0] - self.CW - 60, 96
+
     def new_game(self):
+        self.end_anim()
+        old = self.snap()
         self.game.new_game()
         self.flash = None
         self.note = ""
         self.refresh_labels()
-        self.draw_now()
+        self.animate(old, origin=self.stock_pos(), fresh=True)
         self.canvas.focus_set()
 
     def info_text(self):
@@ -1528,6 +1598,8 @@ class HigherLowerApp(CardGameApp):
         g = self.game
         if g.over:
             return
+        self.end_anim()
+        old = self.snap()
         r = g.guess(higher)
         self.set_best(g.best)
         if r == "right":
@@ -1543,7 +1615,7 @@ class HigherLowerApp(CardGameApp):
             self.note = "Wrong!  Streak %d.   N: new game" % g.streak
             self.sfx("gameover")
         self.refresh_labels()
-        self.draw_now()
+        self.animate(old, origin=self.stock_pos())
         self.later(700, self._unflash)
         self.canvas.focus_set()
 

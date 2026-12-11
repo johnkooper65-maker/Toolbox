@@ -12,6 +12,7 @@ from toolbox_app import cards_engine as ce
 from toolbox_app import dpi
 from toolbox_app.silly_base import App
 from toolbox_app.tools import cardart
+from toolbox_app.tools.cardanim import CardAnim
 from toolbox_app.tools.cardart import CardArt
 from toolbox_app.tools.silly_games import Held
 
@@ -943,7 +944,7 @@ class PinballApp(ArcadeGame):
 
 
 # ============================================================================================ Solitaire
-class SolitaireApp(CardArt, ArcadeGame):
+class SolitaireApp(CardAnim, CardArt, ArcadeGame):
     """Klondike. Drag cards (or double-click / right-click to send one up), click the stock to turn cards over. The picture is only drawn
     when something changes, and a drag just moves the picked-up cards, so the game uses no time while you think."""
     BASE = (700, 520)
@@ -1048,6 +1049,9 @@ class SolitaireApp(CardArt, ArcadeGame):
 
     def to_units(self, ex, ey):
         return (ex - self.ox) / self.k, (ey - self.oy) / self.k
+
+    def stock_pos(self):
+        return self.colx(0), self.TOP_Y
 
     def hit(self, gx, gy):
         """What is under this point: ("s",), ("w",), ("f", suit), ("t", col, idx), ("tcol", col) for an empty column, or None."""
@@ -1169,6 +1173,7 @@ class SolitaireApp(CardArt, ArcadeGame):
         self.canvas.focus_set()
         if self.fly is not None:
             return
+        self.end_anim()
         self.clear_marks()
         self.drag = None
         gx, gy = self.to_units(e.x, e.y)
@@ -1216,10 +1221,11 @@ class SolitaireApp(CardArt, ArcadeGame):
         if not d or not d["moved"]:
             return
         dst = self.drop_target(d)
-        if dst is not None and self.go(d["src"], dst):
+        old = self.drag_snap(d, min(self.UP_STEP, 28))
+        if dst is not None and self.go(d["src"], dst, old):
             return
         self.sfx("back")
-        self.draw_now()                                       # back where they came from
+        self.animate(old)                                     # back where they came from
 
     def drop_target(self, d):
         """The place the picked-up cards were dropped on (the one they cover most of, among the places they may go)."""
@@ -1247,32 +1253,41 @@ class SolitaireApp(CardArt, ArcadeGame):
             self.send_up(h)
 
     # ------------------------------------------------------------ doing things
-    def after_change(self):
+    def after_change(self, old=None, undo=False):
         g = self.game
         self.stuck = g.stuck()
         self.refresh_labels()
         self.schedule_save()
-        if g.won():
-            self.win()
-        elif g.can_finish():
-            self.start_auto()
-        else:
+        dur = self.animate(old, undo=undo) if old else 0.0
+        if not old:
             self.draw_now()
+        if g.won():
+            self.later(int(dur * 1000) + 60, self.win_after)
+        elif g.can_finish():
+            self.start_auto(dur)
 
-    def go(self, src, dst):
+    def win_after(self):
+        if self.game.won() and self.fly is None:
+            self.win()
+
+    def go(self, src, dst, old=None):
+        self.end_anim()
+        old = old or self.snap()
         r = self.game.move(src, dst)
         if not r:
             return False
         self.sfx({"found": "good", "tab": "place", "flip": "tile"}[r])
-        self.after_change()
+        self.after_change(old)
         return True
 
     def send_up(self, src):
         """Double-click: to its foundation if it fits, else onto the first column that takes it."""
         g = self.game
+        self.end_anim()
+        old = self.snap()
         if g.to_found(src):
             self.sfx("good")
-            self.after_change()
+            self.after_change(old)
             return True
         cards = g.lift(src)
         if cards:
@@ -1283,10 +1298,12 @@ class SolitaireApp(CardArt, ArcadeGame):
         return False
 
     def do_draw(self):
+        self.end_anim()
+        old = self.snap()
         r = self.game.draw()
         if r:
             self.sfx("slide" if r == "draw" else "back")
-            self.after_change()
+            self.after_change(old)
         else:
             self.sfx("error")
 
@@ -1294,21 +1311,25 @@ class SolitaireApp(CardArt, ArcadeGame):
         if self.fly is not None:
             return
         self.auto = False
+        self.end_anim()
+        old = self.snap()
         if self.game.undo():
             self.sfx("back")
-            self.after_change()
+            self.after_change(old, undo=True)
         self.canvas.focus_set()
 
     def new_game(self):
         self.auto = False
         self.fly = None
         self.clear_marks()
+        self.end_anim()
+        old = self.snap()
         seed = ce.pick_seed("klondike", self.level, avoid=(self.game.deal_seed,))     # always a deal that a solver has won
         self.game.new_game(ce.level_info("klondike", self.level)["draw_n"], deal_seed=seed)
         self.stuck = False
         self.refresh_labels()
         self.save_state()
-        self.draw_now()
+        self.animate(old, origin=self.stock_pos(), fresh=True, stagger=0.011)
         self.canvas.focus_set()
 
     def key_down(self, key):
@@ -1361,17 +1382,17 @@ class SolitaireApp(CardArt, ArcadeGame):
         self.draw_now()
 
     # ------------------------------------------------------------ the finish
-    def start_auto(self):
+    def start_auto(self, wait=0.0):
         if self.auto:
             return
         self.auto = True
-        self.draw_now()
-        self.later(120, self.auto_step)
+        self.later(int(wait * 1000) + 120, self.auto_step)
 
     def auto_step(self):
         if not self.auto or not self.ok():
             return
         g = self.game
+        old = self.snap()
         src = g.finish_step()
         if src is None:
             self.auto = False
@@ -1381,10 +1402,10 @@ class SolitaireApp(CardArt, ArcadeGame):
         self.refresh_labels()
         if g.won():
             self.auto = False
-            self.after_change()
+            self.after_change(old)
             return
-        self.draw_now()
-        self.later(70, self.auto_step)
+        dur = self.animate(old, speed=1.5)
+        self.later(int(dur * 1000) + 30, self.auto_step)
 
     def win(self):
         self.auto = False
@@ -1398,15 +1419,19 @@ class SolitaireApp(CardArt, ArcadeGame):
         self.start_loop()
         self.draw_now()
 
+    def animating(self):
+        return self.fly is not None or self.tw is not None
+
     def _loop(self):
         if not self.ok():
             return
-        if self.fly is None:
+        if not self.animating():
             self.looping = False
             return
         super()._loop()
 
     def update(self, dt):
+        self.anim_tick()
         f = self.fly
         if f is None:
             return
