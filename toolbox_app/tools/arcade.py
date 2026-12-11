@@ -5,6 +5,7 @@ import random
 import threading
 import time
 import tkinter as tk
+from tkinter import messagebox
 
 from toolbox_app import arcade_audio, daily_store, dpi, theme
 from toolbox_app.core import BaseTool, load_config, save_config
@@ -545,6 +546,34 @@ class ArcadeTool(BaseTool):
         except Exception:                                    # noqa: BLE001
             pass
 
+    # ------------------------------------------------------------ leaving a board that is not kept
+    def ask_unsaved(self, what="leave"):
+        """A daily challenge board is never saved. True when the person is fine with losing it."""
+        if what == "restart":
+            title, text = "Restart this board?", ("Restart this daily challenge board?\n\nYour moves so far are not saved: "
+                                                   "you start again from the beginning.")
+        else:
+            title, text = "Leave this board?", ("Leave this daily challenge board?\n\nIt is not saved. If you leave now you will "
+                                                 "have to start it again from the beginning.")
+        try:
+            return bool(self.confirm_unsaved(title, text, self))
+        except tk.TclError:
+            return True
+
+    confirm_unsaved = staticmethod(lambda title, text, parent: messagebox.askyesno(
+        title, text, parent=parent, icon="warning", default="no"))
+
+    def unsaved_board(self):
+        app = self.app
+        return bool(app is not None and getattr(app, "daily_has_progress", None) and app.daily_has_progress())
+
+    def leave_board(self, go):
+        """A back button was pressed: warn first when a daily board in progress would be lost."""
+        if self.unsaved_board() and not self.ask_unsaved("leave"):
+            return False
+        go()
+        return True
+
     # ------------------------------------------------------------ playing
     def open_game(self, gid, daily=None):
         arcade_audio.play("menu_pick")
@@ -555,11 +584,11 @@ class ArcadeTool(BaseTool):
         self.daily_ctx = daily                                  # a daily challenge: which deal to play (card_games reads it when the game is built)
         parent = getattr(cls, "PARENT", None)                  # a card game goes back to the Card games screen, the rest to the game list
         if daily:
-            self.back_btn.config(text="\u2190 Daily challenge", command=lambda: self.open_game("daily"))
+            self.back_btn.config(text="\u2190 Daily challenge", command=lambda: self.leave_board(lambda: self.open_game("daily")))
         elif parent:
-            self.back_btn.config(text="\u2190 All card games", command=lambda: self.open_game(parent))
+            self.back_btn.config(text="\u2190 All card games", command=lambda: self.leave_board(lambda: self.open_game(parent)))
         else:
-            self.back_btn.config(text="\u2190 All the games", command=self.show_menu)
+            self.back_btn.config(text="\u2190 All the games", command=lambda: self.leave_board(self.show_menu))
         self.back_btn.pack(side="left")
         self.app = cls(self, self.content)
         self.app_key = gid
@@ -585,6 +614,8 @@ class ArcadeTool(BaseTool):
         self.save()
 
     def go_back(self):
+        if self.unsaved_board() and not self.ask_unsaved("leave"):
+            return                                           # stay on the board
         self._shutdown()
         super().go_back()
 

@@ -1339,6 +1339,8 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.canvas.focus_set()
 
     def new_game(self):
+        if not self.daily_ok_to_drop("restart"):
+            return
         self.auto = False
         self.fly = None
         self.clear_marks()

@@ -13,6 +13,26 @@ class DailyMode:
         self.daily_result = None
         return self.daily
 
+    def daily_has_progress(self):
+        """True while a daily board has been played a bit and is not won: leaving (or restarting) throws it away."""
+        if not self.daily or self.daily_result:
+            return False
+        g = getattr(self, "game", None)
+        if g is None:
+            return False
+        try:
+            if g.won():
+                return False
+        except Exception:                                    # noqa: BLE001
+            return False
+        return bool(len(getattr(self, "log", None) or ()) or getattr(g, "moves", 0))
+
+    def daily_ok_to_drop(self, what="leave"):
+        """Ask before throwing the board away. True = go ahead (nothing to lose, or the person said yes)."""
+        if not self.daily_has_progress():
+            return True
+        return bool(self.tool.ask_unsaved(what))
+
     def daily_complete(self):
         """The challenge was won: keep the streak, work out what was unlocked, tell the arcade (the Daily screen shows it)."""
         if not self.daily:
