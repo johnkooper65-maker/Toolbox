@@ -170,13 +170,22 @@ class FirstRunWindow:
         dlg = self.dlg = tk.Toplevel(root)
         dlg.title("Choose your options")
         dlg.transient(root)
-        dlg.resizable(False, False)
-        body = tk.Frame(dlg)
-        body.pack(padx=24, pady=(18, 6))
-        tk.Label(body, text="Switch on what you want", font=(UI, 15, "bold"), anchor="w").pack(fill="x")
-        tk.Label(body, text="These are off until you ask for them. Every switch works right away, nothing is "
+        dlg.resizable(False, True)
+        head = tk.Frame(dlg)
+        head.pack(side="top", fill="x", padx=24, pady=(18, 0))
+        tk.Label(head, text="Switch on what you want", font=(UI, 15, "bold"), anchor="w").pack(fill="x")
+        tk.Label(head, text="These are off until you ask for them. Every switch works right away, nothing is "
                             "sent anywhere, and you can change all of it later in Settings.",
                  font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=480).pack(fill="x", pady=(4, 10))
+        foot = tk.Frame(dlg)                                     # the message line and Done are packed first: they never scroll away
+        foot.pack(side="bottom", fill="x", padx=24, pady=(6, 18))
+        self.msg = tk.Label(dlg, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=480)
+        self.msg.pack(side="bottom", fill="x", padx=24)
+        from toolbox_app.scroll import ScrollFrame
+        self.scroller = ScrollFrame(dlg)                         # the list is long: wheel / scrollbar when it does not fit the screen
+        self.scroller.pack(side="top", fill="both", expand=True, padx=(24, 12))
+        body = tk.Frame(self.scroller.inner)
+        body.pack(fill="x", padx=(0, 12))
         for n, feat in enumerate(self.items.values()):
             if n:
                 tk.Frame(body, height=1, bg="#cccccc").pack(fill="x", pady=4)
@@ -185,21 +194,18 @@ class FirstRunWindow:
             on = bool(feat.available and feat.get())
             self.switches[feat.id] = settings._switch_row(
                 body, feat.title, hint, on, (lambda v, f=feat: self.flip(f, v)), enabled=feat.available, extra=extra)
-        self.msg = tk.Label(dlg, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=480)
-        self.msg.pack(fill="x", padx=24)
-        foot = tk.Frame(dlg)
-        foot.pack(fill="x", padx=24, pady=(6, 18))
         self.done_btn = tk.Button(foot, text="Done", width=12, font=(UI, 10, "bold"), command=self.finish)
         self.done_btn.pack(side="right")
         dlg.protocol("WM_DELETE_WINDOW", self.finish)
         dlg.bind("<Escape>", lambda e: self.finish())
         launcher.apply_theme(dlg)
-        dlg.update_idletasks()
+        self.scroller.fit_dialog(dlg)
         w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
         sw, sh = dlg.winfo_screenwidth(), dlg.winfo_screenheight()
         x = root.winfo_rootx() + max(0, (root.winfo_width() - w) // 2)
         y = root.winfo_rooty() + max(0, (root.winfo_height() - h) // 3)
         dlg.geometry(f"+{min(max(x, 0), max(0, sw - w - 10))}+{min(max(y, 0), max(0, sh - h - 60))}")
+        dlg.minsize(w, min(h, 320))
         try:
             dlg.lift()
             dlg.focus_force()

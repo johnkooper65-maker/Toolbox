@@ -284,7 +284,7 @@ class KeysWindow:
         dlg = self.dlg = tk.Toplevel(root)
         dlg.title("Set up your keys")
         dlg.transient(root)
-        dlg.resizable(False, False)
+        dlg.resizable(False, True)
         body = tk.Frame(dlg)
         body.pack(padx=24, pady=(18, 8))
         tk.Label(body, text=title or "A few tools need your own free keys", font=("Segoe UI", 15, "bold"),
@@ -294,10 +294,13 @@ class KeysWindow:
                             "paste it in. Your keys are saved on this computer only. You can fill them in later at any "
                             "time in Settings > Your data.", font=("Segoe UI", 9), fg="#666666", anchor="w",
                  justify="left", wraplength=520).pack(fill="x", pady=(4, 12))
-        self.rows_frame, self.rows = build_rows(body, wrap=500, keys=keys, attention=True)
-        self.rows_frame.pack(fill="x")
-        foot = tk.Frame(dlg)
-        foot.pack(fill="x", padx=24, pady=(4, 18))
+        foot = tk.Frame(dlg)                                     # (packed first so the buttons always stay in view)
+        foot.pack(side="bottom", fill="x", padx=24, pady=(4, 18))
+        from toolbox_app.scroll import ScrollFrame
+        self.scroller = ScrollFrame(dlg)                         # a long list of keys scrolls (wheel, scrollbar) instead of running off the screen
+        self.scroller.pack(side="top", fill="both", expand=True, padx=(24, 12))
+        self.rows_frame, self.rows = build_rows(self.scroller.inner, wrap=480, keys=keys, attention=True)
+        self.rows_frame.pack(fill="x", padx=(0, 12))
         self.done_btn = tk.Button(foot, text="Done", width=12, font=("Segoe UI", 10, "bold"), command=self.finish)
         self.done_btn.pack(side="right")
         self.skip_btn = tk.Button(foot, text="Skip for now", width=12, command=self.skip)
@@ -305,11 +308,13 @@ class KeysWindow:
         dlg.protocol("WM_DELETE_WINDOW", self.skip)
         dlg.bind("<Escape>", lambda e: self.skip())
         launcher.apply_theme(dlg)
-        dlg.update_idletasks()
+        self.scroller.fit_dialog(dlg)
         w, h = dlg.winfo_reqwidth(), dlg.winfo_reqheight()
+        sw, sh = dlg.winfo_screenwidth(), dlg.winfo_screenheight()
         x = root.winfo_rootx() + max(0, (root.winfo_width() - w) // 2)
         y = root.winfo_rooty() + max(0, (root.winfo_height() - h) // 3)
-        dlg.geometry(f"+{x}+{y}")
+        dlg.geometry(f"+{min(max(x, 0), max(0, sw - w - 10))}+{min(max(y, 0), max(0, sh - h - 60))}")
+        dlg.minsize(w, min(h, 320))
         try:
             dlg.lift()
             dlg.focus_force()

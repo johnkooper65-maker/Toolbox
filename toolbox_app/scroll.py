@@ -176,6 +176,21 @@ class ScrollFrame(tk.Frame):
         self.update_idletasks()
         self.canvas.configure(width=self.inner.winfo_reqwidth() + extra_width, height=self.inner.winfo_reqheight())
 
+    def fit_dialog(self, dlg, margin=150, min_room=220):
+        """Size a pop-up window that holds this ScrollFrame next to other things (a title, a row of buttons): the list is
+        as tall as its content, but never so tall that the window no longer fits on the screen - then it scrolls.
+        Call it once everything is built (before the window is placed)."""
+        dlg.update_idletasks()
+        need = self.inner.winfo_reqheight()
+        self.canvas.configure(width=self.inner.winfo_reqwidth(), height=need)
+        dlg.update_idletasks()
+        extra = max(0, dlg.winfo_reqheight() - need)                 # everything in the window that is not the list
+        room = max(min_room, dlg.winfo_screenheight() - margin - extra)
+        if need > room:
+            self.canvas.configure(width=self.inner.winfo_reqwidth() + self.vsb.winfo_reqwidth(), height=room)
+        dlg.update_idletasks()
+        return need > room
+
     def scroll_by(self, units):
         if not self.vsb.winfo_ismapped():
             return False
