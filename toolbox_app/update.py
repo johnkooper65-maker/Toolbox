@@ -19,7 +19,8 @@ import webbrowser
 from pathlib import Path
 from tkinter import messagebox, ttk
 
-import requests
+from toolbox_app.core import lazy_import
+requests = lazy_import("requests", required=True)      # loaded the first time it is used, not while Toolbox starts
 
 from toolbox_app.about import UPDATE_REPO, VERSION
 from toolbox_app.core import load_config, save_config

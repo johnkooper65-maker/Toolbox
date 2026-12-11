@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from toolbox_app import core
 from toolbox_app.core import CONFIG_PATH, DATA_DIR, load_config, save_config
 
 IS_WIN = sys.platform.startswith("win")
@@ -24,7 +25,8 @@ requests = queue.Queue()           # "show" / "quit" requests from the tray and 
 
 # ------------------------------------------------------------------ settings (saved in the config file)
 def get_settings():
-    cfg = load_config().get("settings")
+    """The settings dict, shared with the memory copy: read it, never change it (set_setting() does the changing)."""
+    cfg = core.peek_config().get("settings")
     return cfg if isinstance(cfg, dict) else {}
 
 

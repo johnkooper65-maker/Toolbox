@@ -84,10 +84,7 @@ def warm_up(names=_WARM):
 
 # Optional libraries (installed by build.bat); tools check for None before using them
 yt_dlp = lazy_import("yt_dlp")
-try:
-    import imageio_ffmpeg
-except ImportError:
-    imageio_ffmpeg = None
+imageio_ffmpeg = lazy_import("imageio_ffmpeg")        # imported the first time ffmpeg is looked for (it is slow to load, and most sessions never need it)
 
 
 # Folder where the menu customizations (your icon pictures, background image) are stored
@@ -112,12 +109,63 @@ def _read_json_dict(path):
     return data if isinstance(data, dict) else None
 
 
+# The settings file is asked for hundreds of times while the menu is drawn, so what was read last stays in memory for as long as the file
+# is the same (its size, modification time and file id are looked at every time: a program that changes the file by hand is noticed).
+_CFG = {"stamp": None, "path": None, "text": None, "parsed": None}
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, getattr(st, "st_ino", 0))
+
+
+def _config_cache():
+    """(text of the settings file, shared parsed dict) from the memory copy, or None when the file changed / cannot be read."""
+    stamp = _stamp(CONFIG_PATH)
+    if stamp is not None and _CFG["stamp"] == stamp and _CFG["path"] == str(CONFIG_PATH) and _CFG["parsed"] is not None:
+        return _CFG["text"], _CFG["parsed"]
+    return None
+
+
+def _remember_config(text, parsed):
+    _CFG["stamp"], _CFG["path"], _CFG["text"], _CFG["parsed"] = _stamp(CONFIG_PATH), str(CONFIG_PATH), text, parsed
+
+
+def peek_config():
+    """The saved settings WITHOUT copying them: for reading only (do not change what comes back; load_config() gives a copy you may change).
+    Cheap enough to ask for in a loop."""
+    hit = _config_cache()
+    if hit is not None:
+        return hit[1]
+    try:
+        text = CONFIG_PATH.read_text(encoding="utf-8")
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            _remember_config(text, parsed)
+            return parsed
+    except (OSError, ValueError):
+        pass
+    data = _read_json_dict(_backup_path())
+    return data if data is not None else {}
+
+
 def load_config():
     """The saved settings. If the file is damaged (a crash or a full disk while it was written), the copy kept from
-    the save before it is used instead of starting from nothing."""
-    data = _read_json_dict(CONFIG_PATH)
-    if data is None:
-        data = _read_json_dict(_backup_path())
+    the save before it is used instead of starting from nothing. The dict is yours to change."""
+    hit = _config_cache()
+    if hit is not None:
+        try:
+            return json.loads(hit[0])                    # a fresh copy, parsed from the text already in memory (much cheaper than reading the file)
+        except ValueError:
+            pass
+    peek_config()
+    hit = _config_cache()
+    if hit is not None:
+        return json.loads(hit[0])
+    data = _read_json_dict(_backup_path())
     return data if data is not None else {}
 
 
@@ -127,21 +175,23 @@ def save_config(cfg):
     data = load_config()
     data.update(cfg)
     tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
+    text = json.dumps(data)
     try:
-        tmp.write_text(json.dumps(data), encoding="utf-8")
-        if _read_json_dict(CONFIG_PATH) is not None:
+        tmp.write_text(text, encoding="utf-8")
+        if _config_cache() is not None or _read_json_dict(CONFIG_PATH) is not None:      # the file now is a good one: keep it as the backup
             try:
                 shutil.copyfile(CONFIG_PATH, _backup_path())
             except OSError:
                 pass
         os.replace(tmp, CONFIG_PATH)
+        _remember_config(text, json.loads(text))
     except OSError:
         try:
             tmp.unlink()
         except OSError:
             pass
         try:                                                   # the swap failed: write it the plain way
-            CONFIG_PATH.write_text(json.dumps(data), encoding="utf-8")
+            CONFIG_PATH.write_text(text, encoding="utf-8")
         except OSError:
             pass
 

@@ -575,7 +575,17 @@ def _glyph_spicychat(d, S, c):
     d.bitmap(((S - mask.width) // 2, (S - mask.height) // 2), mask, fill=WHITE)
 
 
-ICON_GLYPHS = {"book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calendar, "ascii": _glyph_ascii, "gauge": _glyph_gauge, "link": _glyph_link, "tree": _glyph_tree, "nodes": _glyph_nodes, "workflow": _glyph_workflow, "lock": _glyph_lock, "bolt": _glyph_bolt,
+def _glyph_cards(d, S, c):
+    # two flash cards: one tilted behind, one in front with a question mark's worth of lines and a tick
+    d.polygon([(.22 * S, .30 * S), (.70 * S, .17 * S), (.80 * S, .54 * S), (.32 * S, .67 * S)], fill=(255, 255, 255, 150))
+    d.polygon([(.16 * S, .36 * S), (.78 * S, .36 * S), (.78 * S, .82 * S), (.16 * S, .82 * S)], fill=WHITE)
+    for k, wd in enumerate((.46, .36)):
+        y = (.47 + k * .09) * S
+        d.line([(.24 * S, y), ((.24 + wd) * S, y)], fill=c, width=max(1, int(S * .035)))
+    d.line([(.28 * S, .70 * S), (.36 * S, .76 * S), (.52 * S, .62 * S)], fill=c, width=max(2, int(S * .05)), joint="curve")
+
+
+ICON_GLYPHS = {"cards": _glyph_cards, "book": _glyph_book, "bug": _glyph_bug, "calendar": _glyph_calendar, "ascii": _glyph_ascii, "gauge": _glyph_gauge, "link": _glyph_link, "tree": _glyph_tree, "nodes": _glyph_nodes, "workflow": _glyph_workflow, "lock": _glyph_lock, "bolt": _glyph_bolt,
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
@@ -630,6 +640,62 @@ def render_icon_image(entry, custom_path=None, size=ICON_PX):
     return im if size == ICON_PX else im.resize((size, size), _resample())
 
 
+ICON_CACHE_REV = 1                     # raise it when a tool symbol is redrawn: the saved pictures of the old drawing are then made again
+_ICON_CACHE = {"dir": None, "pruned": False}
+
+
+def _icon_cache_dir():
+    """The folder the finished tool pictures are kept in (so starting Toolbox does not draw them all again), or None."""
+    if _ICON_CACHE["dir"] is None:
+        try:
+            folder = DATA_DIR / "iconcache"
+            folder.mkdir(parents=True, exist_ok=True)
+            _ICON_CACHE["dir"] = folder
+        except OSError:
+            _ICON_CACHE["dir"] = False
+    return _ICON_CACHE["dir"] or None
+
+
+def _icon_cache_path(entry, spec, colors):
+    import hashlib
+    try:
+        from toolbox_app import about
+        ver = str(about.VERSION)
+    except Exception:                                    # noqa: BLE001
+        ver = "0"
+    folder = _icon_cache_dir()
+    if folder is None:
+        return None
+    raw = f"{ICON_CACHE_REV}|{ver}|{ICON_PX}|{entry['name'][:1].upper() if not ICON_GLYPHS.get(spec) else ''}|{spec}|{colors}"
+    tag = re.sub(r"[^0-9A-Za-z.]", "_", ver)
+    if not _ICON_CACHE["pruned"]:                        # pictures of an older version are not needed any more
+        _ICON_CACHE["pruned"] = True
+        try:
+            for f in os.listdir(folder):
+                if f.endswith(".png") and not f.startswith(f"v{tag}_"):
+                    try:
+                        os.remove(folder / f)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return folder / f"v{tag}_{hashlib.sha1(raw.encode('utf-8')).hexdigest()[:16]}.png"
+
+
+def _gradient_tile(S, top, bot, radius_frac=.24):
+    """A rounded square tile S x S: a vertical gradient from top to bot, transparent outside the corners."""
+    from PIL import Image, ImageDraw
+    col = bytearray()
+    for y in range(S):
+        t = y / (S - 1)
+        col += bytes(int(top[i] + (bot[i] - top[i]) * t) for i in range(3))
+    tile = Image.frombytes("RGB", (1, S), bytes(col)).resize((S, S))
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=int(S * radius_frac), fill=255)
+    tile.putalpha(mask)
+    return tile
+
+
 def _render_icon_image(entry, custom_path=None):
     from PIL import Image, ImageColor, ImageDraw
     if custom_path and os.path.isfile(custom_path):
@@ -637,18 +703,19 @@ def _render_icon_image(entry, custom_path=None):
     spec = entry.get("icon")
     if spec and os.path.isfile(str(spec)):           # an image file named in the TOOLS list
         return render_custom_icon(str(spec))
-    S = ICON_PX * 4
     c1, c2 = entry.get("colors") or DEFAULT_COLORS[sum(map(ord, entry["name"])) % len(DEFAULT_COLORS)]
+    cache = _icon_cache_path(entry, spec, (c1, c2))
+    if cache is not None and cache.is_file():
+        try:
+            with Image.open(cache) as im:
+                im.load()
+                if im.size == (ICON_PX, ICON_PX):
+                    return im.convert("RGBA")
+        except Exception:                            # noqa: BLE001 - a damaged picture is just drawn again
+            pass
+    S = ICON_PX * 4
     top, bot = ImageColor.getrgb(c1), ImageColor.getrgb(c2)
-    grad = Image.new("RGB", (S, S))
-    gd = ImageDraw.Draw(grad)
-    for y in range(S):
-        t = y / (S - 1)
-        gd.line([(0, y), (S, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=int(S * .24), fill=255)
-    tile = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    tile.paste(grad, (0, 0), mask)
+    tile = _gradient_tile(S, top, bot)
     overlay = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
     drawer = ICON_GLYPHS.get(spec)
@@ -657,7 +724,15 @@ def _render_icon_image(entry, custom_path=None):
     else:                                            # no symbol given: use the first letter
         od.text((S / 2, S / 2), entry["name"][:1].upper(), font=_load_font(int(S * .5)),
                 fill=WHITE, anchor="mm")
-    return Image.alpha_composite(tile, overlay).resize((ICON_PX, ICON_PX), _resample())
+    result = Image.alpha_composite(tile, overlay).resize((ICON_PX, ICON_PX), _resample())
+    if cache is not None:
+        try:
+            tmp = cache.with_name(cache.name + ".tmp")
+            result.save(tmp, format="PNG")
+            os.replace(tmp, cache)
+        except Exception:                            # noqa: BLE001 - not being able to keep it only costs the drawing next time
+            pass
+    return result
 
 
 def render_folder_icon(kids, size=ICON_PX, colors=("#64748b", "#334155")):
@@ -666,15 +741,7 @@ def render_folder_icon(kids, size=ICON_PX, colors=("#64748b", "#334155")):
     from PIL import Image, ImageColor, ImageDraw
     S = ICON_PX * 2
     top, bot = ImageColor.getrgb(colors[0]), ImageColor.getrgb(colors[1])
-    grad = Image.new("RGB", (S, S))
-    gd = ImageDraw.Draw(grad)
-    for y in range(S):
-        t = y / (S - 1)
-        gd.line([(0, y), (S, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, S - 1, S - 1], radius=int(S * .24), fill=255)
-    tile = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    tile.paste(grad, (0, 0), mask)
+    tile = _gradient_tile(S, top, bot)
     shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     ImageDraw.Draw(shade).rounded_rectangle([S * .08, S * .08, S * .92, S * .92], radius=int(S * .18), fill=(255, 255, 255, 38))
     tile = Image.alpha_composite(tile, shade)
@@ -1997,7 +2064,7 @@ class ToolGrid(tk.Frame):
         room = (box[3] - box[1]) + 26
         if self._plus_anchor() in ("l", "r"):
             return 0, 0                                      # at a side the button just floats over the edge
-        return (room, 0) if box[1] < self.canvas.winfo_height() / 2 else (0, room)
+        return (room, 0) if box[1] < self.canvas.winfo_height() / 2 else (0, room + self._taskbar_lift())
 
     def _place_plus(self, pal=None):
         c = self.canvas
@@ -2615,10 +2682,23 @@ class ToolGrid(tk.Frame):
     def _sb_is_side(self, anchor=None):
         return (anchor or self._sb_anchor()) in SEARCH_SIDES
 
+    def _taskbar_lift(self, height=None):
+        """Pixels of the menu's bottom the taskbar covers right now (the host knows; 0 when it does not say)."""
+        ask = getattr(self.host, "bottom_inset", None)
+        if ask is None:
+            return 0
+        try:
+            lift = int(ask())
+        except Exception:                                    # noqa: BLE001
+            return 0
+        height = self.canvas.winfo_height() if height is None else height
+        return max(0, min(lift, int(height * 0.5)))
+
     def _sb_dims(self):
         """(view width, view height, bar height, normal bar width, width of the bar when opened at a side)."""
         c = self.canvas
         width, height = c.winfo_width(), c.winfo_height()
+        height -= self._taskbar_lift(height)                 # the taskbar covers the bottom: the search bar and + stay above it
         ts = max(1.0, getattr(self.host, "text_scale", 1.0))
         H = round(40 * min(ts, 1.5))
         W = round(max(220, min(460 * min(ts, 1.3), width - 36)))
@@ -2656,7 +2736,7 @@ class ToolGrid(tk.Frame):
             room = (WE if self._sb["open"] else H) + SEARCH_MARGIN + 14
             return (room, 0, 0, 0) if anchor == "l" else (0, 0, room, 0)
         room = max(SEARCH_ROOM, H + 26)
-        return (0, room, 0, 0) if anchor.startswith("t") else (0, 0, 0, room)
+        return (0, room, 0, 0) if anchor.startswith("t") else (0, 0, 0, room + self._taskbar_lift())
 
     def _place_search(self, pal=None, animate=False):
         """Put the search bar where it belongs. With animate=True it glides / grows / shrinks there."""

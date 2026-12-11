@@ -7,7 +7,8 @@ import io
 import threading
 import time
 
-import requests
+from toolbox_app.core import lazy_import
+requests = lazy_import("requests", required=True)      # loaded the first time it is used, not while Toolbox starts
 
 from toolbox_app.core import DATA_DIR
 

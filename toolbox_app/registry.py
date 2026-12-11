@@ -10,7 +10,7 @@ Entry fields:
   short  - label under the icon                 (you can rename it from the menu later)
   desc   - the text shown when you hover over the icon
   cls    - the tool's class
-  icon   - a symbol name (download, music, tag, slides, person, cube, mouse, keyboard, convert, mail, monitor, upscale, sftp, pdf, paint, gif, audio, soundboard, bell, gamepad, headphones, dice, coin, shield, ascii, gauge, link, tree, nodes, workflow, lock,
+  icon   - a symbol name (cards, download, music, tag, slides, person, cube, mouse, keyboard, convert, mail, monitor, upscale, sftp, pdf, paint, gif, audio, soundboard, bell, gamepad, headphones, dice, coin, shield, ascii, gauge, link, tree, nodes, workflow, lock,
            magnifier, camera, qr, smiley, calendar), a path to your own image,
            or leave it out for a tile with the first letter  (you can change it from the menu later)
   colors - optional (top, bottom) gradient colors of the icon tile
@@ -188,6 +188,12 @@ TOOLS = [
      "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
              "open the link in your browser. Reminders you haven't read have a red dot",
      "icon": "bell", "colors": ("#fde68a", "#f59e0b")},
+    {"name": "E-learning", "short": "E-learning", "cls": lazy("toolbox_app.tools.elearning_tool", "ElearningTool"),
+     "desc": "Learn anything with flash cards: spaced repetition that asks again just before you'd forget, cram mode, quizzes "
+             "(multiple choice or typed) with the ones you missed to practise again, a card editor with paste and import "
+             "from CSV / tab-separated text / JSON (also what Anki exports as text), and your progress",
+     "icon": "cards", "colors": ("#67e8f9", "#6366f1"),
+     "keywords": "flashcards flash cards study learn learning quiz spaced repetition anki vocabulary language exam school revise memorize"},
     {"name": "Game launcher", "short": "Game launcher", "id": "RPG Maker save editor", "cls": lazy("toolbox_app.tools.rpgm_editor", "RpgmEditorTool"),
      "desc": "Keep your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) in one place and launch them, and edit "
              "the saves of RPG Maker (MV/MZ) and Ren'Py games, or search a Wolf RPG save, like saveeditonline.com but "
@@ -583,6 +589,7 @@ TOOL_SETTINGS = {
     "Video trimmer": ("videotrim",),
     "Soundboard": ("soundboard", "transcriber"),
     "Reminders": ("reminders_ui",),
+    "E-learning": ("elearning",),
     "RPG Maker save editor": ("rpgm_ui", "rpgm_launcher", "renpy_ui", "wolf_ui"),
     "MP3 Player": ("mp3player",),
     "EmuTool": ("emutool",),

@@ -23,7 +23,8 @@ import tkinter as tk
 
 from toolbox_app import dpi
 
-import requests
+from toolbox_app.core import lazy_import
+requests = lazy_import("requests", required=True)          # loaded on first use (a background thread asks GitHub), not while Toolbox starts
 
 from toolbox_app.about import UPDATE_REPO
 from toolbox_app.core import load_config, save_config

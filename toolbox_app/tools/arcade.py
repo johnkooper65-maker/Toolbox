@@ -1,5 +1,5 @@
 """Mini arcade: a hidden tool (found with a secret). A game-select screen in the style of an old console's cartridge menu, with
-retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine and Tic-tac-toe."""
+retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine, Tic-tac-toe and Solitaire."""
 import math
 import random
 import threading
@@ -14,7 +14,7 @@ from toolbox_app.tools import silly_games as sg
 
 SETTINGS_KEY = "arcade"
 FONT = "Courier New"
-ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe")
+ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "solitaire")
 TOP_ROW = 5                                               # cards on the first row (the rest are centred below)
 MOVED_KEYS = ("mines", "pong", "slots", "ttt_mode", "ttt_level", "ttt_side")     # settings these games kept in Silly before
 INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
@@ -25,7 +25,8 @@ INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
         "pacman": ("Pac-Man", "Eat every dot and keep away from the ghosts."),
         "invaders": ("Space Invaders", "Shoot the descending aliens before they land."),
         "slots": ("Slot machine", "Fake credits, five lines, a paytable. Nothing is real."),
-        "tictactoe": ("Tic-tac-toe", "Against a friend or the computer, with four levels.")}
+        "tictactoe": ("Tic-tac-toe", "Against a friend or the computer, with four levels."),
+        "solitaire": ("Solitaire", "Klondike. Draw one or three, undo, hints. A game you leave is kept.")}
 MENU_W, MENU_H = 780, 440
 CARD_W, CARD_H = 136, 122
 CARDS_Y, ROW_GAP = 106, 14
@@ -235,8 +236,36 @@ def cover_tictactoe(p, x, y, w, h, t):
         p.rect(ox + 2, oy + 2, 1, 1, "#12304a")
 
 
+def cover_solitaire(p, x, y, w, h, t):
+    bands(p, x, y, w, h, ("#0d4a2b", "#0f5532", "#0d4a2b", "#0f5532"))
+    def card(cx, cy, rank, red, suit):
+        p.rect(cx, cy, 34, 46, "#f6f4ea", "#2a2a2a")
+        col = "#c62828" if red else "#1b1b1b"
+        p.text(cx + 8, cy + 9, rank, 9, col)
+        if suit == "H":
+            p.oval(cx + 13, cy + 28, 5, col)
+            p.oval(cx + 22, cy + 28, 5, col)
+            for r in range(8):
+                p.rect(cx + 8 + r, cy + 29 + r, 20 - 2 * r, 1.2, col)
+        elif suit == "S":
+            p.oval(cx + 13, cy + 32, 5, col)
+            p.oval(cx + 22, cy + 32, 5, col)
+            for r in range(9):
+                p.rect(cx + 17.5 - r * 1.1, cy + 21 + r, 2.2 * r + 1, 1.2, col)
+            p.rect(cx + 16, cy + 34, 3, 8, col)
+        else:
+            for r in range(9):
+                p.rect(cx + 17.5 - (4 - abs(4 - r)) * 1.4, cy + 22 + r, (4 - abs(4 - r)) * 2.8 + 1, 1.2, col)
+    mid = x + w / 2
+    card(mid - 46, y + 20, "7", False, "S")
+    card(mid - 17, y + 12, "Q", True, "H")
+    card(mid + 12, y + 20, "A", False, "S")
+    p.text(x + 14, y + h - 10, "\u2660", 10, "#2a8a55")
+    p.text(x + w - 14, y + h - 10, "\u2665", 10, "#2a8a55")
+
+
 COVERS = {"2048": cover_2048, "snake": cover_snake, "mines": cover_mines, "pong": cover_pong, "pinball": cover_pinball,
-          "pacman": cover_pacman, "invaders": cover_invaders, "slots": cover_slots, "tictactoe": cover_tictactoe}
+          "pacman": cover_pacman, "invaders": cover_invaders, "slots": cover_slots, "tictactoe": cover_tictactoe, "solitaire": cover_solitaire}
 
 
 class ArcadeTool(BaseTool):

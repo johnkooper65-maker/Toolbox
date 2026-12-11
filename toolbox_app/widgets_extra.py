@@ -10,7 +10,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -488,6 +487,7 @@ def fallback(kind, today=None):
 
 
 def _fetch(url, timeout=8):
+    import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "Toolbox", "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:                  # noqa: S310 - a fixed https address
         return r.read(200_000).decode("utf-8", "replace")

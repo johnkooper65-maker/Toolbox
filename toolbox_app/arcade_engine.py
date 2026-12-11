@@ -977,3 +977,268 @@ class Pinball:
             rvy -= (1 + bounce) * vn * ny
             b["vx"], b["vy"] = rvx + wx, rvy + wy
         return True
+
+
+# ============================================================================================ Solitaire (Klondike)
+SUITS = "SHCD"                                    # spades, hearts, clubs, diamonds: a card is a number 0-51, suit = n // 13, rank = n % 13 (0 = ace)
+RANKS = ("A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K")
+
+
+def card_rank(n):
+    return n % 13
+
+
+def card_suit(n):
+    return n // 13
+
+
+def card_red(n):
+    return (n // 13) in (1, 3)
+
+
+def card_name(n):
+    return RANKS[n % 13] + SUITS[n // 13]
+
+
+class Solitaire:
+    """Klondike: seven columns (the top card of each face up), a stock, a waste and four foundations (one per suit, built up from the ace).
+    Places are written ("w",) the waste, ("t", column, index) a card in a column (everything under it comes along), ("f", suit) a foundation,
+    ("s",) the stock."""
+    COLS = 7
+
+    def __init__(self, seed=None, draw_n=1, rng=None):
+        self.rng = rng or random.Random(seed)
+        self.draw_n = 3 if draw_n == 3 else 1
+        self.history = []
+        self.new_game()
+
+    # ---- dealing
+    def new_game(self, draw_n=None):
+        if draw_n is not None:
+            self.draw_n = 3 if draw_n == 3 else 1
+        deck = list(range(52))
+        self.rng.shuffle(deck)
+        self.tab = []
+        self.hidden = []
+        for c in range(self.COLS):
+            self.tab.append([deck.pop() for _ in range(c + 1)])
+            self.hidden.append(c)
+        self.stock = deck                                  # the top is the last one
+        self.waste = []
+        self.found = [[], [], [], []]
+        self.score = 0
+        self.moves = 0
+        self.recycles = 0
+        self.history = []
+
+    # ---- the rules
+    def can_found(self, n):
+        return len(self.found[card_suit(n)]) == card_rank(n)
+
+    def can_tab(self, n, col):
+        pile = self.tab[col]
+        if not pile:
+            return card_rank(n) == 12
+        top = pile[-1]
+        return card_red(top) != card_red(n) and card_rank(top) == card_rank(n) + 1
+
+    def face_up(self, col, idx):
+        return 0 <= col < self.COLS and self.hidden[col] <= idx < len(self.tab[col])
+
+    def lift(self, src):
+        """The cards that would come along from src (a list, the first one is the one pointed at), or [] when it cannot be picked up."""
+        kind = src[0]
+        if kind == "w":
+            return self.waste[-1:]
+        if kind == "f":
+            pile = self.found[src[1]]
+            return pile[-1:]
+        if kind == "t":
+            col, idx = src[1], src[2]
+            return self.tab[col][idx:] if self.face_up(col, idx) else []
+        return []
+
+    def won(self):
+        return all(len(p) == 13 for p in self.found)
+
+    def can_move(self, src, dst):
+        cards = self.lift(src)
+        if not cards:
+            return False
+        first = cards[0]
+        if dst[0] == "f":
+            return len(cards) == 1 and card_suit(first) == dst[1] and self.can_found(first) and src[0] != "f"
+        if dst[0] == "t":
+            if src[0] == "t" and src[1] == dst[1]:
+                return False
+            return self.can_tab(first, dst[1])
+        return False
+
+    # ---- doing things
+    def _snap(self):
+        return ([p[:] for p in self.tab], self.hidden[:], self.stock[:], self.waste[:], [p[:] for p in self.found], self.score, self.moves, self.recycles)
+
+    def _push(self):
+        self.history.append(self._snap())
+        del self.history[:-300]
+
+    def undo(self):
+        if not self.history:
+            return False
+        self.tab, self.hidden, self.stock, self.waste, self.found, self.score, self.moves, self.recycles = self.history.pop()
+        return True
+
+    def draw(self):
+        """Turn over from the stock (the waste goes back under it when the stock is empty). Returns "draw", "recycle" or None."""
+        if not self.stock and not self.waste:
+            return None
+        self._push()
+        self.moves += 1
+        if self.stock:
+            for _ in range(min(self.draw_n, len(self.stock))):
+                self.waste.append(self.stock.pop())
+            return "draw"
+        self.stock = self.waste[::-1]
+        self.waste = []
+        self.recycles += 1
+        if self.draw_n == 1:
+            self.score = max(0, self.score - 100)
+        elif self.recycles > 3:
+            self.score = max(0, self.score - 20)
+        return "recycle"
+
+    def move(self, src, dst):
+        """Move what is at src onto dst. Returns "found", "tab" or "flip" (a card was turned face up as well), or None when it is not allowed."""
+        if not self.can_move(src, dst):
+            return None
+        self._push()
+        cards = self.lift(src)
+        gain = 0
+        if src[0] == "w":
+            self.waste.pop()
+        elif src[0] == "f":
+            self.found[src[1]].pop()
+            gain -= 15
+        else:
+            col = src[1]
+            del self.tab[col][src[2]:]
+        flipped = False
+        if dst[0] == "f":
+            self.found[dst[1]].extend(cards)
+            gain += 10
+        else:
+            self.tab[dst[1]].extend(cards)
+            if src[0] == "w":
+                gain += 5
+        if src[0] == "t":
+            col = src[1]
+            if self.tab[col] and self.hidden[col] >= len(self.tab[col]):
+                self.hidden[col] = len(self.tab[col]) - 1                # the card that is now on top turns face up
+                gain += 5
+                flipped = True
+        self.score = max(0, self.score + gain)
+        self.moves += 1
+        return "flip" if flipped else ("found" if dst[0] == "f" else "tab")
+
+    def to_found(self, src):
+        """Send a card to its foundation if it fits. Returns what move() returns."""
+        cards = self.lift(src)
+        if len(cards) != 1 or src[0] == "f":
+            return None
+        return self.move(src, ("f", card_suit(cards[0])))
+
+    def bottom_sources(self):
+        """The cards that could go up to a foundation: the waste and the last card of each column."""
+        out = [("w",)] if self.waste else []
+        for c in range(self.COLS):
+            if self.tab[c]:
+                out.append(("t", c, len(self.tab[c]) - 1))
+        return out
+
+    def can_finish(self):
+        """True when nothing is face down and the stock and waste are empty (or just have to be played): the rest is routine."""
+        return not self.won() and not self.stock and not self.waste and all(self.hidden[c] == 0 for c in range(self.COLS))
+
+    def finish_step(self):
+        """One move of the automatic finish. Returns the move's result or None when nothing could go up."""
+        for src in self.bottom_sources():
+            if self.to_found(src):
+                return src
+        return None
+
+    def hint(self):
+        """A sensible move as (src, dst), (("s",), None) for 'turn over the stock', or None when nothing is left."""
+        for src in self.bottom_sources():                                   # up to a foundation first
+            cards = self.lift(src)
+            if cards and self.can_found(cards[0]):
+                return src, ("f", card_suit(cards[0]))
+        for c in range(self.COLS):                                           # a move inside the columns that turns a card over (or empties a column)
+            i = self.hidden[c]
+            if i >= len(self.tab[c]):
+                continue
+            for d in range(self.COLS):
+                if d != c and self.can_tab(self.tab[c][i], d) and (self.tab[d] or self.hidden[c] > 0):
+                    return ("t", c, i), ("t", d)
+        for d in range(self.COLS):                                           # the waste onto a column
+            if self.waste and self.can_tab(self.waste[-1], d):
+                return ("w",), ("t", d)
+        if self.stock or self.waste:
+            return ("s",), None
+        return None
+
+    def stuck(self):
+        """No move left at all (and turning over the stock again would not help): a lost game, as far as this can tell."""
+        if self.won():
+            return False
+        if self.stock:
+            return False
+        for src in self.bottom_sources():
+            cards = self.lift(src)
+            if cards and self.can_found(cards[0]):
+                return False
+        for c in range(self.COLS):
+            for i in range(self.hidden[c], len(self.tab[c])):
+                for d in range(self.COLS):
+                    if d != c and self.can_tab(self.tab[c][i], d) and not (not self.tab[d] and i == 0):
+                        return False
+        # the waste can still be played if any of its cards could go somewhere (cycle through it)
+        for n in self.waste:
+            if self.can_found(n) or any(self.can_tab(n, d) for d in range(self.COLS)):
+                return False
+        return True
+
+    # ---- keeping the game
+    def state(self):
+        return {"tab": [p[:] for p in self.tab], "hidden": self.hidden[:], "stock": self.stock[:], "waste": self.waste[:],
+                "found": [p[:] for p in self.found], "score": self.score, "moves": self.moves, "recycles": self.recycles, "draw_n": self.draw_n}
+
+    def load(self, st):
+        """Pick up a saved game. Returns False (changing nothing) when the data is not a whole deck."""
+        try:
+            tab = [[int(n) for n in p] for p in st["tab"]]
+            hidden = [int(n) for n in st["hidden"]]
+            stock = [int(n) for n in st["stock"]]
+            waste = [int(n) for n in st["waste"]]
+            found = [[int(n) for n in p] for p in st["found"]]
+            if len(tab) != self.COLS or len(hidden) != self.COLS or len(found) != 4:
+                return False
+            every = sorted([n for p in tab for n in p] + stock + waste + [n for p in found for n in p])
+            if every != list(range(52)):
+                return False
+            for c in range(self.COLS):
+                if not 0 <= hidden[c] <= max(0, len(tab[c]) - 1) and tab[c]:
+                    return False
+                if not tab[c]:
+                    hidden[c] = 0
+            for s, p in enumerate(found):
+                if any(card_suit(n) != s or card_rank(n) != i for i, n in enumerate(p)):
+                    return False
+            self.tab, self.hidden, self.stock, self.waste, self.found = tab, hidden, stock, waste, found
+            self.score = max(0, int(st.get("score", 0)))
+            self.moves = max(0, int(st.get("moves", 0)))
+            self.recycles = max(0, int(st.get("recycles", 0)))
+            self.draw_n = 3 if st.get("draw_n") == 3 else 1
+            self.history = []
+            return True
+        except (KeyError, TypeError, ValueError):
+            return False

@@ -7,6 +7,8 @@ from toolbox_app import theme
 
 FLAKES = 55
 FRAME_MS = 45
+MAX_FRAME_MS = 110                                           # the slowest the snow is allowed to get on a PC that finds it hard
+DUTY = 0.2                                                   # the snow takes at most about this share of the time (it waits longer when drawing it is slow)
 
 
 class Snow:
@@ -20,6 +22,9 @@ class Snow:
         self.last = time.perf_counter()
         self.size = (0, 0)
         self.colour = None
+        self.delay = FRAME_MS                                 # what the pause between two frames is right now (it grows when drawing a frame is slow)
+        self.busy = 0.0                                       # smoothed seconds a frame takes (moving the flakes + Tk painting the canvas)
+        self.t_frame = 0.0
 
     def wanted(self):
         host = self.grid.host
@@ -70,7 +75,7 @@ class Snow:
             return
         if self.job is None:
             self.last = time.perf_counter()
-            self.job = c.after(FRAME_MS, self.step)
+            self.job = c.after(self.delay, self.step)
 
     def stop(self):
         c = self.grid.canvas
@@ -92,6 +97,7 @@ class Snow:
             now = time.perf_counter()
             dt = min(0.2, now - self.last)
             self.last = now
+            self.t_frame = now
             if c.winfo_viewable() and not self.grid.secret.busy():
                 w, h = max(100, c.winfo_width()), max(100, c.winfo_height())
                 top = c.canvasy(0)
@@ -108,6 +114,20 @@ class Snow:
                         f[1] = -6
                     r = f[6]
                     c.coords(f[0], f[1] - r, top + f[2] - r, f[1] + r, top + f[2] + r)
-            self.job = c.after(FRAME_MS, self.step)
+            self.job = c.after_idle(self.measured)               # runs once Tk has painted this frame: how long did it all take?
+        except tk.TclError:
+            self.flakes = []
+
+    def measured(self):
+        """Choose the pause before the next frame from what this one cost. A fast PC keeps the smooth FRAME_MS; a slow one (or a big
+        wallpaper to repaint) gets longer pauses so the snow never eats more than DUTY of the time and the menu stays quick to use."""
+        c = self.grid.canvas
+        self.job = None
+        try:
+            cost = time.perf_counter() - self.t_frame
+            self.busy = cost if self.busy == 0.0 else self.busy * 0.8 + cost * 0.2
+            self.delay = int(min(MAX_FRAME_MS, max(FRAME_MS, self.busy * 1000.0 / DUTY - self.busy * 1000.0)))
+            if self.flakes and self.wanted():
+                self.job = c.after(self.delay, self.step)
         except tk.TclError:
             self.flakes = []

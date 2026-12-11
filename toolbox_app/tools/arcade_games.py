@@ -1,4 +1,4 @@
-"""The Mini arcade's own games: 2048, Snake, Space Invaders, Pac-Man and Pinball (Minesweeper and Pong come from silly_games.py).
+"""The Mini arcade's own games: 2048, Snake, Space Invaders, Pac-Man, Pinball and Solitaire (Minesweeper and Pong come from silly_games.py).
 The rules are in toolbox_app/arcade_engine.py; this file is what you see and press. Everything is drawn on one canvas in the
 game's own units and scaled to the window, so the picture grows when the window does."""
 import math
@@ -173,11 +173,17 @@ class ArcadeGame(App):
         dt, self.last = min(0.1, now - self.last), now
         self.dts = (self.dts + [dt])[-4:]                    # Tk wakes up unevenly (16 ms, 31 ms, 16 ms ...): moving by the average
         smooth = sum(self.dts) / len(self.dts)               # of the last frames keeps the motion even
+        moving = self.animating()
         if not self.paused:
             self.update(smooth)
-        self.draw_now()
+        if moving or self.animating():                       # a game that is standing still is not painted 60 times a second for nothing
+            self.draw_now()
         spent = int((time.perf_counter() - now) * 1000)
         self.later(max(1, self.FPS_MS - spent), self._loop)
+
+    def animating(self):
+        """True while the picture changes by itself (subclasses that wait for the player return False when nothing moves)."""
+        return True
 
     def update(self, dt):
         """Advance the game by dt seconds (subclasses)."""
@@ -284,6 +290,9 @@ class Game2048App(ArcadeGame):
     def after_move(self):
         self.set_best(self.game.best)
         self.info.config(text=f"Score {self.game.score}")
+
+    def animating(self):
+        return self.anim is not None
 
     def update(self, dt):
         a = self.anim
@@ -930,4 +939,550 @@ class PinballApp(ArcadeGame):
         self.oval(x + r * 0.35, y + r * 0.4, r * 0.12, "#9ad0ff")                 # light from the table on the underside
 
 
-GAMES = {"2048": Game2048App, "snake": SnakeApp, "invaders": InvadersApp, "pacman": PacmanApp, "pinball": PinballApp}
+# ============================================================================================ Solitaire
+class SolitaireApp(ArcadeGame):
+    """Klondike. Drag cards (or double-click / right-click to send one up), click the stock to turn cards over. The picture is only drawn
+    when something changes, and a drag just moves the picked-up cards, so the game uses no time while you think."""
+    BASE = (700, 520)
+    TITLE = "Solitaire"
+    ID = "solitaire"
+    BG = "#0d4a2b"
+    CW, CH = 80, 108
+    X0, PITCH = 20, 96.67
+    TOP_Y, TAB_Y, FLOOR = 22, 152, 512
+    HID_STEP, UP_STEP, UP_MIN = 10, 26, 15
+    FAN = 18                                        # how far each of the three waste cards sticks out in draw-3
+    DOUBLE_S = 0.4
+    RED, BLACK, FACE, BACK, BACK2 = "#c62828", "#1b1b1b", "#f6f4ea", "#1f3f9a", "#3a63d6"
+
+    def __init__(self, tool, parent):
+        super().__init__(tool, parent)
+        want = 3 if tool.cfg.get("solitaire_draw") == 3 else 1
+        self.game = ae.Solitaire(draw_n=want)
+        saved = tool.cfg.get("solitaire")
+        if isinstance(saved, dict):
+            self.game.load(saved)
+        self.drag = None
+        self.marks = []                             # [(x, y, w, h)] a hint is showing
+        self.mark_job = None
+        self.fly = None                             # the winning cards on their way
+        self.auto = False
+        self.save_job = None
+        self.stuck = self.game.stuck()
+        self.last_click = (0.0, None)
+        tk.Button(self.bar, text="New game", command=self.new_game).pack(side="left", padx=(8, 2))
+        self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
+        self.undo_btn.pack(side="left", padx=2)
+        tk.Button(self.bar, text="Hint", command=self.show_hint).pack(side="left", padx=2)
+        self.draw_btn = tk.Button(self.bar, command=self.toggle_draw)
+        self.draw_btn.pack(side="left", padx=2)
+        c = self.canvas
+        c.bind("<ButtonPress-1>", self.press, add="+")
+        c.bind("<B1-Motion>", self.motion)
+        c.bind("<ButtonRelease-1>", self.release)
+        c.bind("<Button-3>", self.right_click)
+        self.refresh_labels()
+        self.draw_now()
+        if self.game.won():
+            self.game.new_game()
+            self.refresh_labels()
+            self.draw_now()
+        elif self.game.can_finish():
+            self.start_auto()
+
+    # ------------------------------------------------------------ geometry (game units)
+    def colx(self, i):
+        return self.X0 + i * self.PITCH
+
+    def waste_cards(self):
+        n = self.game.draw_n
+        return self.game.waste[-n:] if n == 3 else self.game.waste[-1:]
+
+    def waste_x(self, k):
+        return self.colx(1) + k * self.FAN
+
+    def col_ys(self, c):
+        """The top of every card of column c, and the step used."""
+        g = self.game
+        pile = g.tab[c]
+        hid = min(g.hidden[c], len(pile))
+        ups = len(pile) - hid
+        step = self.UP_STEP
+        if ups > 1:
+            room = self.FLOOR - self.TAB_Y - self.CH - hid * self.HID_STEP
+            step = max(self.UP_MIN, min(self.UP_STEP, room / (ups - 1)))
+        ys, y = [], self.TAB_Y
+        for i in range(len(pile)):
+            ys.append(y)
+            y += self.HID_STEP if i < hid else step
+        return ys
+
+    def src_rect(self, src):
+        """(x, y, w, h) of the card(s) at src on screen."""
+        g = self.game
+        if src[0] == "w":
+            return self.waste_x(max(0, len(self.waste_cards()) - 1)), self.TOP_Y, self.CW, self.CH
+        if src[0] == "f":
+            return self.colx(3 + src[1]), self.TOP_Y, self.CW, self.CH
+        if src[0] == "t":
+            ys = self.col_ys(src[1])
+            top = ys[src[2]]
+            return self.colx(src[1]), top, self.CW, ys[-1] + self.CH - top
+        return self.colx(0), self.TOP_Y, self.CW, self.CH
+
+    def dst_rect(self, dst):
+        if dst[0] == "f":
+            return self.colx(3 + dst[1]), self.TOP_Y, self.CW, self.CH
+        pile = self.game.tab[dst[1]]
+        if not pile:
+            return self.colx(dst[1]), self.TAB_Y, self.CW, self.CH
+        ys = self.col_ys(dst[1])
+        return self.colx(dst[1]), ys[-1], self.CW, self.CH
+
+    def to_units(self, ex, ey):
+        return (ex - self.ox) / self.k, (ey - self.oy) / self.k
+
+    def hit(self, gx, gy):
+        """What is under this point: ("s",), ("w",), ("f", suit), ("t", col, idx), ("tcol", col) for an empty column, or None."""
+        g = self.game
+        CW, CH = self.CW, self.CH
+        if self.colx(0) <= gx <= self.colx(0) + CW and self.TOP_Y <= gy <= self.TOP_Y + CH:
+            return ("s",)
+        if g.waste:
+            x = self.waste_x(max(0, len(self.waste_cards()) - 1))
+            if x <= gx <= x + CW and self.TOP_Y <= gy <= self.TOP_Y + CH:
+                return ("w",)
+        for s in range(4):
+            x = self.colx(3 + s)
+            if x <= gx <= x + CW and self.TOP_Y <= gy <= self.TOP_Y + CH:
+                return ("f", s)
+        for c in range(g.COLS):
+            if not (self.colx(c) <= gx <= self.colx(c) + CW):
+                continue
+            pile = g.tab[c]
+            if not pile:
+                if self.TAB_Y <= gy <= self.TAB_Y + CH:
+                    return ("tcol", c)
+                continue
+            ys = self.col_ys(c)
+            for i in range(len(pile) - 1, -1, -1):
+                bottom = ys[i] + (CH if i == len(pile) - 1 else ys[i + 1] - ys[i])
+                if ys[i] <= gy <= bottom:
+                    return ("t", c, i)
+        return None
+
+    # ------------------------------------------------------------ what is shown
+    def refresh_labels(self):
+        g = self.game
+        self.info.config(text=f"Score {g.score}   Moves {g.moves}")
+        self.draw_btn.config(text="Draw 3" if self.pending_draw() == 3 else "Draw 1")
+        self.undo_btn.config(state="normal" if g.history and not self.fly else "disabled")
+        self.best_label.config(text=f"Best {self.best()}")
+        self.hint.config(text="Drag cards, or double-click one to send it up. Click the stock to turn over. U undo, H hint, N new game.")
+
+    def pending_draw(self):
+        return 3 if self.tool.cfg.get("solitaire_draw") == 3 else 1
+
+    def toggle_draw(self):
+        self.tool.cfg["solitaire_draw"] = 1 if self.pending_draw() == 3 else 3
+        self.tool.save()
+        if self.game.moves == 0:
+            self.new_game()
+        else:
+            self.refresh_labels()
+            self.hint.config(text=f"Draw {self.pending_draw()} starts with the next new game.")
+        self.canvas.focus_set()
+
+    # ------------------------------------------------------------ drawing
+    def suit(self, cx, cy, r, s, color):
+        if s == 3:                                                       # diamond
+            self.poly([(cx, cy - r), (cx + r * 0.75, cy), (cx, cy + r), (cx - r * 0.75, cy)], color)
+        elif s == 1:                                                     # heart
+            self.oval(cx - r * 0.5, cy - r * 0.3, r * 0.52, color)
+            self.oval(cx + r * 0.5, cy - r * 0.3, r * 0.52, color)
+            self.poly([(cx - r * 0.98, cy - r * 0.05), (cx + r * 0.98, cy - r * 0.05), (cx, cy + r)], color)
+        elif s == 0:                                                     # spade
+            self.oval(cx - r * 0.5, cy + r * 0.15, r * 0.52, color)
+            self.oval(cx + r * 0.5, cy + r * 0.15, r * 0.52, color)
+            self.poly([(cx - r * 0.98, cy + r * 0.05), (cx + r * 0.98, cy + r * 0.05), (cx, cy - r)], color)
+            self.poly([(cx, cy + r * 0.1), (cx - r * 0.3, cy + r), (cx + r * 0.3, cy + r)], color)
+        else:                                                            # club
+            self.oval(cx, cy - r * 0.5, r * 0.46, color)
+            self.oval(cx - r * 0.52, cy + r * 0.2, r * 0.46, color)
+            self.oval(cx + r * 0.52, cy + r * 0.2, r * 0.46, color)
+            self.poly([(cx, cy), (cx - r * 0.3, cy + r), (cx + r * 0.3, cy + r)], color)
+
+    def card(self, x, y, n, h=None):
+        """A face-up card (h: only the top h units of it show, the rest is under the next card)."""
+        CW, CH = self.CW, self.CH
+        col = self.RED if ae.card_red(n) else self.BLACK
+        self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
+        rank = ae.RANKS[ae.card_rank(n)]
+        self.text(x + 5, y + 10, rank, 13, col, anchor="w")
+        self.suit(x + CW - 11, y + 11, 6.5, ae.card_suit(n), col)
+        if h is None or h > 40:
+            self.suit(x + CW / 2, y + CH / 2 + 4, 20, ae.card_suit(n), col)
+
+    def back(self, x, y):
+        CW, CH = self.CW, self.CH
+        self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
+        self.rect(x + 4, y + 4, CW - 8, CH - 8, self.BACK)
+        self.rect(x + 9, y + 9, CW - 18, CH - 18, self.BACK2)
+        self.rect(x + 13, y + 13, CW - 26, CH - 26, self.BACK)
+
+    def slot(self, x, y, label=""):
+        self.rect(x, y, self.CW, self.CH, "#0b3d24", "#1d7a47")
+        if label:
+            self.text(x + self.CW / 2, y + self.CH / 2, label, 22, "#1d7a47")
+
+    def draw(self):
+        self.frame_start()
+        g = self.game
+        c = self.canvas
+        k, ox, oy = self.k, self.ox, self.oy
+        CW, CH = self.CW, self.CH
+        # stock and waste
+        if g.stock:
+            self.back(self.colx(0), self.TOP_Y)
+            self.text(self.colx(0) + CW / 2, self.TOP_Y + CH + 11, str(len(g.stock)), 9, "#9fd4b4")
+        else:
+            self.slot(self.colx(0), self.TOP_Y, "↻" if g.waste else "")
+        dragging = self.drag if self.drag and self.drag.get("moved") else None
+        shown = self.waste_cards()
+        if shown:
+            for j, n in enumerate(shown):
+                if dragging and dragging["src"] == ("w",) and j == len(shown) - 1:
+                    continue
+                self.card(self.waste_x(j), self.TOP_Y, n)
+            if dragging and dragging["src"] == ("w",) and len(shown) == 1 and len(g.waste) > 1:
+                self.card(self.waste_x(0), self.TOP_Y, g.waste[-2])
+        # foundations
+        for s in range(4):
+            x = self.colx(3 + s)
+            pile = g.found[s]
+            if dragging and dragging["src"] == ("f", s):
+                pile = pile[:-1]
+            if pile:
+                self.card(x, self.TOP_Y, pile[-1])
+            else:
+                self.slot(x, self.TOP_Y)
+                self.suit(x + CW / 2, self.TOP_Y + CH / 2, 16, s, "#1d7a47")
+        # the columns
+        for col in range(g.COLS):
+            pile = g.tab[col]
+            if not pile:
+                self.slot(self.colx(col), self.TAB_Y)
+                continue
+            ys = self.col_ys(col)
+            stop = len(pile)
+            if dragging and dragging["src"][0] == "t" and dragging["src"][1] == col:
+                stop = dragging["src"][2]
+            for i in range(stop):
+                if i < g.hidden[col]:
+                    self.back(self.colx(col), ys[i])
+                else:
+                    self.card(self.colx(col), ys[i], pile[i], (ys[i + 1] - ys[i]) if i + 1 < len(pile) else None)
+        # hint
+        for (x, y, w, h) in self.marks:
+            c.create_rectangle(ox + x * k - 2, oy + y * k - 2, ox + (x + w) * k + 2, oy + (y + h) * k + 2, outline="#ffe94a", width=max(2, int(3 * k)))
+        # the picked-up cards, last so they are on top
+        if dragging:
+            last = max(c.find_all(), default=0)
+            for j, n in enumerate(dragging["cards"]):
+                self.card(dragging["x"], dragging["y"] + j * min(self.UP_STEP, 28), n)
+            for item in c.find_all():
+                if item > last:
+                    c.addtag_withtag("drag", item)
+        if self.fly is not None:
+            for f in self.fly["cards"]:
+                self.card(f["x"], f["y"], f["n"])
+            self.text(self.BASE[0] / 2, 330, "YOU WON!", 34, "#ffe94a")
+            self.text(self.BASE[0] / 2, 370, f"Score {g.score}    N: new game", 12, "#ffffff")
+        elif self.stuck:
+            self.banner(["NO MOVES LEFT", "U: undo   N: new game"], "#f85149")
+
+    # ------------------------------------------------------------ the mouse
+    def press(self, e):
+        self.canvas.focus_set()
+        if self.fly is not None:
+            return
+        self.clear_marks()
+        self.drag = None
+        gx, gy = self.to_units(e.x, e.y)
+        h = self.hit(gx, gy)
+        if h is None:
+            return
+        now = time.perf_counter()
+        if h[0] == "s":
+            self.last_click = (0.0, None)
+            self.do_draw()
+            return
+        if h[0] == "tcol":
+            return
+        src = h
+        if not self.game.lift(src):
+            return
+        double = self.last_click[1] == src and now - self.last_click[0] < self.DOUBLE_S
+        self.last_click = (0.0, None) if double else (now, src)
+        if double:
+            self.send_up(src)
+            return
+        x, y, _w, _h = self.src_rect(src)
+        self.drag = {"src": src, "cards": self.game.lift(src), "dx": gx - x, "dy": gy - y, "x": x, "y": y, "start": (e.x, e.y), "last": (e.x, e.y), "moved": False}
+
+    def motion(self, e):
+        d = self.drag
+        if not d:
+            return
+        if not d["moved"]:
+            if abs(e.x - d["start"][0]) + abs(e.y - d["start"][1]) < 5:
+                return
+            d["moved"] = True
+            self.last_click = (0.0, None)
+            self.draw_now()                                  # the picked-up cards come out of their pile
+        gx, gy = self.to_units(e.x, e.y)
+        nx, ny = gx - d["dx"], gy - d["dy"]
+        try:
+            self.canvas.move("drag", (nx - d["x"]) * self.k, (ny - d["y"]) * self.k)
+        except tk.TclError:
+            return
+        d["x"], d["y"] = nx, ny
+
+    def release(self, e):
+        d, self.drag = self.drag, None
+        if not d or not d["moved"]:
+            return
+        dst = self.drop_target(d)
+        if dst is not None and self.go(d["src"], dst):
+            return
+        self.sfx("back")
+        self.draw_now()                                       # back where they came from
+
+    def drop_target(self, d):
+        """The place the picked-up cards were dropped on (the one they cover most of, among the places they may go)."""
+        g = self.game
+        x, y = d["x"], d["y"]
+        best, best_area = None, self.CW * self.CH * 0.12
+        cands = [("t", c) for c in range(g.COLS)] + [("f", s) for s in range(4)]
+        for dst in cands:
+            if not g.can_move(d["src"], dst):
+                continue
+            rx, ry, rw, rh = self.dst_rect(dst)
+            if dst[0] == "t" and g.tab[dst[1]]:
+                rh = self.FLOOR - ry                         # anywhere over the pile counts
+            w = min(x + self.CW, rx + rw) - max(x, rx)
+            h = min(y + self.CH, ry + rh) - max(y, ry)
+            if w > 0 and h > 0 and w * h > best_area:
+                best, best_area = dst, w * h
+        return best
+
+    def right_click(self, e):
+        if self.fly is not None:
+            return
+        h = self.hit(*self.to_units(e.x, e.y))
+        if h and h[0] in ("w", "t") and self.game.lift(h):
+            self.send_up(h)
+
+    # ------------------------------------------------------------ doing things
+    def after_change(self):
+        g = self.game
+        self.stuck = g.stuck()
+        self.refresh_labels()
+        self.schedule_save()
+        if g.won():
+            self.win()
+        elif g.can_finish():
+            self.start_auto()
+        else:
+            self.draw_now()
+
+    def go(self, src, dst):
+        r = self.game.move(src, dst)
+        if not r:
+            return False
+        self.sfx({"found": "good", "tab": "place", "flip": "tile"}[r])
+        self.after_change()
+        return True
+
+    def send_up(self, src):
+        """Double-click: to its foundation if it fits, else onto the first column that takes it."""
+        g = self.game
+        if g.to_found(src):
+            self.sfx("good")
+            self.after_change()
+            return True
+        cards = g.lift(src)
+        if cards:
+            for c in range(g.COLS):
+                if g.can_move(src, ("t", c)) and not (not g.tab[c] and src[0] == "t" and src[2] == 0):
+                    return self.go(src, ("t", c))
+        self.sfx("error")
+        return False
+
+    def do_draw(self):
+        r = self.game.draw()
+        if r:
+            self.sfx("slide" if r == "draw" else "back")
+            self.after_change()
+        else:
+            self.sfx("error")
+
+    def undo(self):
+        if self.fly is not None:
+            return
+        self.auto = False
+        if self.game.undo():
+            self.sfx("back")
+            self.after_change()
+        self.canvas.focus_set()
+
+    def new_game(self):
+        self.auto = False
+        self.fly = None
+        self.clear_marks()
+        self.game.new_game(self.pending_draw())
+        self.stuck = False
+        self.refresh_labels()
+        self.save_state()
+        self.draw_now()
+        self.canvas.focus_set()
+
+    def key_down(self, key):
+        if key in ("n", "N"):
+            self.new_game()
+        elif self.fly is not None:
+            return
+        elif key in ("u", "U"):
+            self.undo()
+        elif key in ("h", "H"):
+            self.show_hint()
+        elif key in ("space", "d", "D"):
+            self.do_draw()
+        elif key in ("a", "A") and self.game.can_finish():
+            self.start_auto()
+
+    # ------------------------------------------------------------ the hint
+    def clear_marks(self):
+        if self.mark_job is not None:
+            try:
+                self.tool.after_cancel(self.mark_job)
+            except tk.TclError:
+                pass
+            self.mark_job = None
+        self.marks = []
+
+    def show_hint(self):
+        if self.fly is not None:
+            return
+        self.clear_marks()
+        h = self.game.hint()
+        if h is None:
+            self.sfx("error")
+            self.hint.config(text="No moves left. Undo, or start a new game.")
+        else:
+            src, dst = h
+            if src[0] == "s":
+                x, y = self.colx(0), self.TOP_Y
+                self.marks = [(x, y, self.CW, self.CH)]
+            else:
+                self.marks = [self.src_rect(src), self.dst_rect(dst)]
+            self.sfx("menu_move")
+            self.mark_job = self.later(1800, self._hint_done)
+        self.draw_now()
+        self.canvas.focus_set()
+
+    def _hint_done(self):
+        self.mark_job = None
+        self.marks = []
+        self.draw_now()
+
+    # ------------------------------------------------------------ the finish
+    def start_auto(self):
+        if self.auto:
+            return
+        self.auto = True
+        self.draw_now()
+        self.later(120, self.auto_step)
+
+    def auto_step(self):
+        if not self.auto or not self.ok():
+            return
+        g = self.game
+        src = g.finish_step()
+        if src is None:
+            self.auto = False
+            return
+        self.sfx("good")
+        self.stuck = False
+        self.refresh_labels()
+        if g.won():
+            self.auto = False
+            self.after_change()
+            return
+        self.draw_now()
+        self.later(70, self.auto_step)
+
+    def win(self):
+        self.auto = False
+        g = self.game
+        self.set_best(g.score)
+        self.sfx("win")
+        self.tool.cfg["solitaire"] = None
+        self.tool.save()
+        self.fly = {"cards": [], "queue": [(s, 12 - i) for i in range(13) for s in range(4)], "t": 0.0, "next": 0.0}
+        self.refresh_labels()
+        self.start_loop()
+        self.draw_now()
+
+    def _loop(self):
+        if not self.ok():
+            return
+        if self.fly is None:
+            self.looping = False
+            return
+        super()._loop()
+
+    def update(self, dt):
+        f = self.fly
+        if f is None:
+            return
+        f["t"] += dt
+        bw, _bh = self.BASE
+        if f["queue"] and f["t"] >= f["next"]:
+            s, r = f["queue"].pop(0)
+            rnd = random.Random(len(f["cards"]) * 7 + s)
+            f["cards"].append({"n": s * 13 + r, "x": self.colx(3 + s), "y": self.TOP_Y, "vx": rnd.choice((-1, 1)) * rnd.uniform(90, 260), "vy": -rnd.uniform(40, 220)})
+            f["next"] = f["t"] + 0.12
+        alive = []
+        for c in f["cards"]:
+            c["vy"] += 900 * dt
+            c["x"] += c["vx"] * dt
+            c["y"] += c["vy"] * dt
+            if c["y"] > self.FLOOR - self.CH:
+                c["y"] = self.FLOOR - self.CH
+                c["vy"] = -c["vy"] * 0.78
+            if -self.CW < c["x"] < bw:
+                alive.append(c)
+        f["cards"] = alive
+        if not f["queue"] and not alive:
+            self.fly = None
+            self.new_game()                                   # the show is over: a fresh deal
+            self.hint.config(text="Well played! A new game is ready.")
+
+    # ------------------------------------------------------------ keeping the game
+    def schedule_save(self):
+        if self.save_job is None:
+            self.save_job = self.later(1500, self.save_state)
+
+    def save_state(self):
+        self.save_job = None
+        g = self.game
+        self.tool.cfg["solitaire"] = g.state() if not g.won() else None
+        self.tool.save()
+
+    def leaving(self):
+        self.auto = False
+        self.save_state()
+
+
+GAMES = {"2048": Game2048App, "snake": SnakeApp, "invaders": InvadersApp, "pacman": PacmanApp, "pinball": PinballApp, "solitaire": SolitaireApp}

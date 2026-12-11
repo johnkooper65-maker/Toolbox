@@ -12,7 +12,6 @@ import re
 import threading
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from toolbox_app.core import DATA_DIR
@@ -281,6 +280,7 @@ def art_key(artist, title):
 
 
 def _default_fetch(url, timeout=12):
+    import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "ToolboxApp"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read(6 * 1024 * 1024)

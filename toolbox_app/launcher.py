@@ -15,7 +15,7 @@ from datetime import datetime
 from toolbox_app import core
 from toolbox_app import fx
 from toolbox_app.core import COMBINE_KEY, delete_config_keys, load_config, log_error, save_config
-from toolbox_app import dpi, palette, pictures, portable, rgbmode
+from toolbox_app import dpi, palette, pictures, portable, rgbmode, taskbar
 from toolbox_app import menulayout as ml
 from toolbox_app import menuwidgets, menupanels, widgets_extra
 from toolbox_app.secrets_hub import Secrets
@@ -74,6 +74,10 @@ IDLE_CLOSE_MINUTES = 30      # a tool in the background that has nothing to do f
 RECENT_TICK_MS = 15_000     # how often tools waiting in the background are checked ("Recently used tools" setting)
 RECENT_DEFAULT = {"on": False, "count": 3, "minutes": 10}
 WARM_UP_MS = 4000       # when the heavy libraries start loading in the background (after the opening animation)
+
+
+ARROW_KEYS = ("Up", "Down", "Left", "Right", "KP_Up", "KP_Down", "KP_Left", "KP_Right")
+SEARCH_LOCK_S = 30.0                                                # after an arrow key, typing on the home screen does not start a search this long
 
 
 class Launcher:
@@ -163,8 +167,9 @@ class Launcher:
         self.show_menu()
         self.poll_requests()
         try:
-            from toolbox_app.tools import silly as _silly
-            _silly.recover_quake()                   # an earthquake that was cut short last time: the icons are put back
+            if (core.DATA_DIR / "silly" / "desktop_icons.json").exists():      # only then is there anything to put back (the Silly tool is not loaded for nothing)
+                from toolbox_app.tools import silly as _silly
+                _silly.recover_quake()               # an earthquake that was cut short last time: the icons are put back
         except Exception:                            # noqa: BLE001
             pass
         quiet = safemode.active()                    # Safe Mode: none of the background watchers
@@ -186,6 +191,9 @@ class Launcher:
             root.bind(seq, lambda e, st=step: self.zoom_menu(st))
         root.bind("<Control-Key-0>", lambda e: self.tool is None and self.layout != "workspace" and self.set_sizes(menu=1.0))
         root.bind("<Key>", self._menu_key, add="+")                 # typing on the home screen starts a search
+        if sys.platform.startswith("win"):                          # the taskbar may slide over the bottom: keep the search bar and + above it
+            root.bind("<Configure>", self._inset_soon, add="+")
+            root.after(1500, self._inset_loop)
         root.bind("<Control-f>", self.focus_search)
         self._idle_tray = False                      # the tray icon is only there because Toolbox is in the background
         self._idle_job = None
@@ -3405,10 +3413,49 @@ class Launcher:
         self._intro = IntroOverlay(self.root, self.pal, sound=bool(system.get_setting("intro_sound", True)))
         return self._intro
 
+    # ---------- the taskbar over the bottom of the window ----------
+    def bottom_inset(self):
+        """How many pixels at the bottom of the menu the taskbar covers (or would, sliding up): the search bar and + stay above."""
+        return getattr(self, "_inset", 0)
+
+    def _check_inset(self, _event=None):
+        """Ask where the taskbar is (the window may have moved, the taskbar may have been resized) and move the bar and + when it changed."""
+        self._inset_job = None
+        grid = self.grid_widget
+        try:
+            if grid is None or self.tool is not None or not self.root.winfo_viewable():
+                return
+            c = grid.canvas
+            view = (c.winfo_rootx(), c.winfo_rooty(), c.winfo_rootx() + c.winfo_width(), c.winfo_rooty() + c.winfo_height())
+            new = taskbar.inset_for(view, dpi.system_dpi() / 96.0)
+        except Exception:                                    # noqa: BLE001
+            return
+        if new != getattr(self, "_inset", 0):
+            self._inset = new
+            try:
+                grid.redraw()
+            except Exception:                                # noqa: BLE001
+                pass
+
+    def _inset_soon(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        if getattr(self, "_inset_job", None) is None:
+            self._inset_job = self.root.after(250, self._check_inset)
+
+    def _inset_loop(self):
+        self._check_inset()
+        self.root.after(2000, self._inset_loop)
+
     # ---------- typing starts a search ----------
     def _menu_key(self, event):
         """On the home screen, typing a letter starts searching (Ctrl+F also jumps to the search box)."""
         if self.tool is not None or self.grid_widget is None or not self.root.winfo_viewable():
+            return None
+        if str(getattr(event, "keysym", "")) in ARROW_KEYS:           # an arrow key: typing does not start a search for a while
+            self.search_lock_until = time.time() + SEARCH_LOCK_S
+            return None
+        if time.time() < getattr(self, "search_lock_until", 0.0):
             return None
         try:
             if self.secrets.konami.is_next(event.keysym):
