@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 34.2 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 35.0 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
@@ -112,8 +112,10 @@
 
 | Tool | What it does |
 | --- | --- |
+| **Mini arcade** | A little arcade with a game-select screen: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, a slot machine, Tic-tac-toe and the Card games with a daily challenge |
 | **Mod manager** | Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the Installed list |
 | **Browser extension** | Add Toolbox to Firefox, Floorp, Chrome, Brave, Opera, Edge and more: a popup with your tools, one-click video download (MP4 / MP3) of the page you are on, and a volume slider for any page (up to 600%) |
+| **E-learning** | Learn anything with flash cards: spaced repetition that asks again just before you'd forget, cram mode, quizzes (multiple choice or typed) with the ones you missed to practise again, a card editor with paste and import from CSV / tab-separated text / JSON (also what Anki exports as text), and your progress |
 
 ## Install
 
