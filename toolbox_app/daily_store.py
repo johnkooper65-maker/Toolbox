@@ -1,12 +1,13 @@
 """Where the daily challenge keeps its state and what the player picked from the rewards (the system settings, so every part of the Toolbox can read
 them: the title bar, the cursor trail, the cursor skins and the card games).
 
-daily_challenge: the state (see daily_engine). reward_style: {"back", "felt", "trail" (on/off), "trail_style", "logo_rgb" (on/off)}."""
+daily_challenge: the state (see daily_engine). reward_style: {"back", "felt", "face", "four" (four-colour deck on/off), "win_fx", "trail" (on/off), "trail_style", "logo_rgb" (on/off)}."""
 from toolbox_app import daily_engine as de
 from toolbox_app import system
 
 STYLE_KEY = "reward_style"
-STYLE_DEFAULT = {"back": "classic", "felt": "green", "trail": True, "trail_style": "sparkle", "logo_rgb": True}
+STYLE_DEFAULT = {"back": "classic", "felt": "green", "face": "classic", "four": False, "win_fx": "gold", "trail": True, "trail_style": "sparkle",
+                 "logo_rgb": True}
 
 
 def state():
@@ -44,11 +45,34 @@ def set_style(**kw):
     return out
 
 
+def back_key():
+    return de.pick(de.BACKS, style()["back"], state(), "classic")
+
+
 def card_back():
     """(back colour, pattern colour) of the card backs in use."""
-    st = state()
-    key = de.pick(de.BACKS, style()["back"], st, "classic")
+    key = back_key()
     return de.BACKS[key][2], de.BACKS[key][3]
+
+
+def card_face():
+    """The colour of the card faces in use."""
+    key = de.pick(de.FACES, style()["face"], state(), "classic")
+    return de.FACES[key][2]
+
+
+def suit_colors():
+    """{suit: colour} for the suits that are not the usual red / black (the four-colour deck), else {}."""
+    return dict(de.FOUR_COLOURS) if de.has(state(), "four_colour") and style()["four"] else {}
+
+
+def win_fx():
+    """The win shower in use: "gold", "rainbow" or "off"."""
+    st = state()
+    want = style()["win_fx"]
+    if want in de.WIN_FX and (de.WIN_FX[want][1] is None or de.has(st, de.WIN_FX[want][1])):
+        return want
+    return "gold" if de.has(st, "gold_win") else "off"
 
 
 def felt():
@@ -72,7 +96,7 @@ def trail_style():
 
 
 def gold_win_on():
-    return de.has(state(), "gold_win")
+    return win_fx() != "off"
 
 
 def arcade_gold_on():

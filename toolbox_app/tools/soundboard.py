@@ -13,6 +13,7 @@ from toolbox_app import audio_engine as ae
 from toolbox_app import sfx_engine
 from toolbox_app import core
 from toolbox_app import soundboard_engine as se
+from toolbox_app import soundboard_keys as sk
 from toolbox_app import theme
 from toolbox_app import voice_engine as ve
 from toolbox_app.core import BaseTool, bind_delete, focus_when_idle, load_config, save_config
@@ -47,6 +48,7 @@ class TileGrid(tk.Canvas):
         super().__init__(parent, highlightthickness=0, bd=0, height=300, yscrollincrement=20)
         self.on_play, self.on_fav, self.on_menu = on_play, on_fav, on_menu
         self.items = []
+        self.keys = {}                       # sound id -> label of its key bind ("Ctrl+F5")
         self.playing = set()
         self.tiles = {}                      # id -> {"x", "y", "rect", "star"}
         self.hover = None
@@ -127,6 +129,9 @@ class TileGrid(tk.Canvas):
                          font=theme.fnt(10, "bold"), justify="center")
         star = self.create_text(x + tw - 16, y + 16, text="★" if it["fav"] else "☆",
                                 fill="#ffd54a" if it["fav"] else "#ffffff", font=theme.fnt(14))
+        key = self.keys.get(it["id"])
+        if key:                                                  # the key that plays this sound from anywhere
+            self.create_text(x + 9, y + 9, text="\u2328 " + key, fill="#ffffff", anchor="nw", font=theme.fnt(8, "bold"))
         if it.get("seconds"):
             self.create_text(x + tw - 10, y + th - 10, text=_mmss(it["seconds"]), fill="#ffffff", anchor="se",
                              font=theme.fnt(8))
@@ -245,6 +250,13 @@ class SoundboardTool(BaseTool):
         self._pending_play = None           # a sound clicked while the output was still getting ready
         self._audio_busy = False
         self.voice = ve.VoiceState(self.cfg.get("voice"))
+        self.binds = sk.clean_binds(self.cfg.get("binds"), {it["id"] for it in self.lib.items})   # sound id -> key bind
+        self.tracker = sk.ComboTracker(self._key_pressed)
+        self.global_keys = sk.GlobalKeys(self.tracker)
+        self.keys_mode = "off"              # "global" (works in every program), "window" (only inside Toolbox) or "off"
+        self._capture_sid = None            # the sound that is waiting for its key
+        self._capture_job = None
+        self._bg_asked = False              # the 'keep it running?' question was asked in this run
         self._build_tabs()
         self._build_output_card()
         self._build_search_row()
@@ -252,6 +264,7 @@ class SoundboardTool(BaseTool):
         self._build_add_bar()
         self._build_voice_tab()
         self.refresh_grid()
+        self.sync_keys()
         # Loading the sound library and listing every device takes a moment on Windows: do it behind the scenes,
         # so the page is there straight away
         self.out_summary.config(text="Getting the sound devices ready...")
@@ -677,7 +690,7 @@ class SoundboardTool(BaseTool):
                 "monitor_on": bool(self.mon_on.get()), "volume": int(self.vol.get()),
                 "mic_volume": int(self.mic_vol.get()), "panel_open": self.panel_open,
                 "fav_only": bool(self.fav_only.get()) if hasattr(self, "fav_only") else False,
-                "voice": self.voice.to_cfg()}})
+                "voice": self.voice.to_cfg(), "binds": dict(self.binds)}})
         except Exception:  # noqa: BLE001
             pass
 
@@ -723,6 +736,7 @@ class SoundboardTool(BaseTool):
             empty = f"No sound matches \"{query}\"."
         else:
             empty = "No favorites yet. Click the star in the corner of a sound to add it here."
+        self.grid_canvas.keys = {sid: b["label"] for sid, b in self.binds.items()}
         self.grid_canvas.set_items(items, empty)
         total = len(self.lib.items)
         self.count_lbl.config(text=f"{len(items)} of {total}" if len(items) != total else f"{total} sounds")
@@ -803,6 +817,170 @@ class SoundboardTool(BaseTool):
         self.voice_page.mic_warning(m.mic_silent_seconds() if (m is not None and self.voice.enabled) else 0)
         self._tick_id = self.after(TICK_MS, self._tick)
 
+    # ------------------------------------------------------------------ key binds
+    def _key_pressed(self, sid):
+        """A bound key was pressed (this runs on the keyboard listener's thread): hand it to the window."""
+        self.post("sb_key", sid)
+
+    def _key_play(self, sid):
+        bind = self.binds.get(sid)
+        if bind is None or self.lib.get(sid) is None or not self.alive:
+            return
+        if bind["id"].startswith("|"):                           # a bare key: not while you are typing in the Toolbox
+            try:
+                typing = isinstance(self.focus_get(), (tk.Entry, tk.Text, ttk.Entry))
+            except (KeyError, tk.TclError):
+                typing = False
+            if typing:
+                return
+        self.play_sound(sid)
+
+    def sync_keys(self):
+        """Listen to the keyboard while there is a key bind (or one is being set), and not otherwise."""
+        self.tracker.binds = self.binds
+        want = bool(self.binds) or self._capture_sid is not None
+        if not want or not self.alive:
+            self.stop_keys()
+            return
+        if self.keys_mode != "off":
+            return
+        if self.global_keys.start():
+            self.keys_mode = "global"
+        else:                                                    # no pynput: the keys work while the Toolbox is in front
+            top = self.winfo_toplevel()
+            self._tk_ids = [top.bind("<KeyPress>", lambda e: self._tk_key(e, True), add="+"),
+                            top.bind("<KeyRelease>", lambda e: self._tk_key(e, False), add="+")]
+            self.keys_mode = "window"
+
+    def stop_keys(self):
+        if self.keys_mode == "global":
+            self.global_keys.stop()
+        elif self.keys_mode == "window":
+            try:
+                top = self.winfo_toplevel()
+                for seq, fid in zip(("<KeyPress>", "<KeyRelease>"), getattr(self, "_tk_ids", [])):
+                    top.unbind(seq, fid)                         # only our own bindings
+            except tk.TclError:
+                pass
+            self.tracker.reset()
+        self.keys_mode = "off"
+
+    _TK_MODS = {"control_l": "ctrl", "control_r": "ctrl", "alt_l": "alt", "alt_r": "alt", "shift_l": "shift",
+                "shift_r": "shift", "super_l": "win", "super_r": "win", "win_l": "win", "win_r": "win"}
+
+    def _tk_key(self, event, down):
+        """The same as the global listener, for a Toolbox without pynput (keys only count inside the Toolbox)."""
+        ks = (event.keysym or "").lower()
+        mod = self._TK_MODS.get(ks)
+        if mod:
+            token = ("mod", mod, "")
+        elif len(ks) == 1 and ks.isalnum():
+            token = ("key", "vk:%d" % ord(ks.upper()), ks.upper())
+        elif ks.startswith("f") and ks[1:].isdigit():
+            token = ("key", "key:" + ks, ks.upper())
+        else:
+            token = ("key", "key:" + ks, (event.keysym or "?").replace("_", " ").title())
+        if down:
+            self.tracker.press(*token)
+        else:
+            self.tracker.release(token[0], token[1])
+
+    def start_bind(self, sid):
+        it = self.lib.get(sid)
+        if it is None:
+            return
+        self._cancel_capture(quiet=True)
+        self._capture_sid = sid
+        self.sync_keys()
+        self.tracker.begin_capture(lambda combo, label, s=sid: self.post("sb_captured", s, combo, label))
+        self.status.config(text="Press the key you want for \"%s\" (you can hold Ctrl, Alt or Shift too). Esc cancels."
+                                % it["name"], fg="#666666")
+        self.focus_set()
+        self._capture_job = self.after(20000, self._cancel_capture)
+
+    def _cancel_capture(self, quiet=False):
+        if self._capture_job is not None:
+            try:
+                self.after_cancel(self._capture_job)
+            except tk.TclError:
+                pass
+            self._capture_job = None
+        if self._capture_sid is not None:
+            self.tracker.capture = None
+            self._capture_sid = None
+            if not quiet:
+                self.status.config(text="No key was set.", fg="#666666")
+            self.sync_keys()
+
+    def _bind_captured(self, sid, combo, label):
+        if self._capture_job is not None:
+            try:
+                self.after_cancel(self._capture_job)
+            except tk.TclError:
+                pass
+            self._capture_job = None
+        if self._capture_sid != sid:
+            return
+        self._capture_sid = None
+        it = self.lib.get(sid)
+        if combo is None or it is None:
+            self.status.config(text="No key was set.", fg="#666666")
+            self.sync_keys()
+            return
+        moved = ""
+        for other, b in list(self.binds.items()):
+            if b["id"] == combo and other != sid:
+                del self.binds[other]
+                o = self.lib.get(other)
+                moved = " (it was on \"%s\" before)" % o["name"] if o else ""
+        self.binds[sid] = {"id": combo, "label": label}
+        self.save_settings()
+        self.refresh_grid()
+        self.sync_keys()
+        scope = ("works in every program" if self.keys_mode == "global"
+                 else "works while the Toolbox is in front (the global key helper is missing)")
+        self.status.config(text="%s now plays \"%s\" - it %s%s." % (label, it["name"], scope, moved), fg="#16a34a")
+        self.after(150, self.ask_keep_running)
+
+    def remove_bind(self, sid):
+        if self._drop_bind(sid):
+            self.refresh_grid()
+            it = self.lib.get(sid)
+            self.status.config(text="Key removed from \"%s\"." % (it["name"] if it else "the sound"), fg="#666666")
+
+    def _drop_bind(self, sid):
+        if sid not in self.binds:
+            return False
+        del self.binds[sid]
+        self.save_settings()
+        self.sync_keys()
+        return True
+
+    def ask_keep_running(self):
+        """After a key is set: the key only works while the Soundboard is running, so offer to keep it running behind the
+        menu. Asked once per run, and not when it already stays open."""
+        if self._bg_asked or self.keep_alive or self.keep_open_request is None or not self.alive:
+            return
+        self._bg_asked = True
+        try:
+            keep = messagebox.askyesno(
+                "Keep the Soundboard running?",
+                "Your keys only work while the Soundboard is running.\n\n"
+                "Keep it running in the background, so your keys still play sounds after you go back to the menu "
+                "or use another tool?\n\n"
+                "You can change this any time: right-click the Soundboard in the menu and switch "
+                "\"Keep open when I go back to the menu\" on or off.",
+                icon="question", default="yes", parent=self.winfo_toplevel())
+        except tk.TclError:
+            return
+        if keep:
+            try:
+                self.keep_open_request(True)
+            except Exception:  # noqa: BLE001
+                return
+            self.status.config(text="The Soundboard keeps running in the background, so your keys keep working.",
+                               fg="#16a34a")
+
     # ------------------------------------------------------------------ rename / delete
     def open_menu(self, sid, x, y):
         it = self.lib.get(sid)
@@ -812,6 +990,13 @@ class SoundboardTool(BaseTool):
         menu.add_command(label="Play", command=lambda: self.play_sound(sid))
         menu.add_command(label="Remove from favorites" if it["fav"] else "Add to favorites ★",
                          command=lambda: self.toggle_fav(sid))
+        menu.add_separator()
+        bind = self.binds.get(sid)
+        if bind:
+            menu.add_command(label="Change key (%s)..." % bind["label"], command=lambda: self.start_bind(sid))
+            menu.add_command(label="Remove key", command=lambda: self.remove_bind(sid))
+        else:
+            menu.add_command(label="Set a key...", command=lambda: self.start_bind(sid))
         menu.add_separator()
         menu.add_command(label="Rename...", command=lambda: self.rename_sound(sid))
         menu.add_command(label="Delete...", command=lambda: self.delete_sound(sid))
@@ -842,6 +1027,7 @@ class SoundboardTool(BaseTool):
             self.mixer.stop_sound(sid)
         self.lib.delete(sid)
         self.last_added = [i for i in self.last_added if i != sid]
+        self._drop_bind(sid)
         self._undo_visibility()
         self.refresh_grid()
 
@@ -1008,7 +1194,11 @@ class SoundboardTool(BaseTool):
             self.voice_page.cable_done(msg[1], msg[2])
             return
         kind = msg[0]
-        if kind == "sb_status":
+        if kind == "sb_key":
+            self._key_play(msg[1])
+        elif kind == "sb_captured":
+            self._bind_captured(msg[1], msg[2], msg[3])
+        elif kind == "sb_status":
             self.status.config(text=msg[1], fg="#666666")
         elif kind == "sb_added":
             _, wav, name, source, seconds, cut = msg
@@ -1055,7 +1245,8 @@ class SoundboardTool(BaseTool):
         super().go_back()
 
     def shutdown(self):
-        for attr in ("_apply_id", "_save_id"):
+        self.stop_keys()
+        for attr in ("_apply_id", "_save_id", "_capture_job"):
             job = getattr(self, attr, None)
             if job is not None:
                 try:

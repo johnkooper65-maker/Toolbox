@@ -18,12 +18,14 @@ TRANSPARENT = "#010203"                        # the colour that is see-through
 
 
 def trail_points(history, now, life=LIFE_S, count=COUNT):
-    """Where the sparkles are: [(x, y, age fraction 0..1)] for the pointer positions in `history` ([(time, x, y)]) that are still alive, newest first."""
+    """Where the sparkles are: [(x, y, age fraction 0..1, number)] for the pointer positions in `history` ([(time, x, y, number)]) that are still
+    alive, newest first. The number of a position stays the same while it fades, so its glyph and colour do not flicker."""
     out = []
-    for t, x, y in reversed(history):
+    for k, h in reversed(list(enumerate(history))):
+        t, x, y = h[0], h[1], h[2]
         age = (now - t) / life
         if 0 <= age < 1:
-            out.append((x, y, age))
+            out.append((x, y, age, h[3] if len(h) > 3 else k))
         if len(out) >= count:
             break
     return out
@@ -45,6 +47,7 @@ class CursorTrail:
         self.job = None
         self.wins = []
         self.last_xy = None
+        self.count = 0
         self.style = ("✦", ("#ffe94a",))
         self.on = False
 
@@ -59,7 +62,7 @@ class CursorTrail:
             self.stop()
         if want:
             key, (name, _r, glyphs, colors) = daily_store.trail_style()
-            self.style = (glyphs[0], colors)
+            self.style = (tuple(glyphs), tuple(colors))
 
     def stop(self):
         self.on = False
@@ -119,19 +122,20 @@ class CursorTrail:
             inside = self.root.winfo_rootx() <= x <= self.root.winfo_rootx() + self.root.winfo_width() and \
                 self.root.winfo_rooty() <= y <= self.root.winfo_rooty() + self.root.winfo_height() and self.root.state() != "iconic"
             if inside and (self.last_xy is None or math.hypot(x - self.last_xy[0], y - self.last_xy[1]) >= MIN_MOVE):
-                self.history.append((now, x, y))
+                self.count += 1
+                self.history.append((now, x, y, self.count))
                 self.last_xy = (x, y)
             self.history = self.history[-60:]
             pts = trail_points(self.history, now)
             while len(self.wins) < min(COUNT, len(pts)):
                 self.wins.append(self._make())
-            glyph, colors = self.style
+            glyphs, colors = self.style
             for i, win in enumerate(self.wins):
                 if i < len(pts):
-                    px, py, age = pts[i]
+                    px, py, age, num = pts[i]
                     lb = win._label
-                    lb.config(text=glyph, fg=sparkle_color(colors, i, age))
-                    win.geometry("+%d+%d" % (px + 12 + int(6 * math.sin(i * 1.7)), py + 14 + int(6 * math.cos(i * 2.3)) + int(age * 8)))
+                    lb.config(text=glyphs[num % len(glyphs)], fg=sparkle_color(colors, num, age))
+                    win.geometry("+%d+%d" % (px + 12 + int(6 * math.sin(num * 1.7)), py + 14 + int(6 * math.cos(num * 2.3)) + int(age * 8)))
                     win.deiconify()
                 else:
                     win.withdraw()

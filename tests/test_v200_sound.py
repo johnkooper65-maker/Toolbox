@@ -329,7 +329,7 @@ class FakeMenu:
     def add_separator(self): pass
 sbt.themed_menu = lambda *a, **k: FakeMenu(); sbt.popup = lambda *a, **k: None
 t.open_menu(items[2]["id"], 10, 10)
-check("the right-click menu offers play, favorite, rename, delete", menu_items == ["Play", "Add to favorites \u2605", "Rename...", "Delete..."], menu_items)
+check("the right-click menu offers play, favorite, set a key, rename, delete", menu_items == ["Play", "Add to favorites \u2605", "Set a key...", "Rename...", "Delete..."], menu_items)
 
 # adding: a file path typed in the box
 newwav = make_wav(work / "My_Meme_Sound.wav", 1.5, 44100, 1)

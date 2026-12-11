@@ -17,7 +17,7 @@ from toolbox_app.tools.arcade_games import ArcadeGame
 from toolbox_app.tools.cardanim import CardAnim
 from toolbox_app.tools.cardart import CardArt
 from toolbox_app.tools.carddaily import DailyMode
-from toolbox_app.tools.cardhub import CardsHubApp, DailyApp
+from toolbox_app.tools.cardhub import CardsHubApp, CustomizeApp, DailyApp
 
 FELT = "#0d4a2b"
 SLOT_LINE = "#1d7a47"
@@ -949,7 +949,7 @@ class SpiderApp(TableauApp):
             if i < len(g.done):
                 self.rect(sx, y + 20, 26, 36, self.FACE, "#2a2a2a")
                 s = g.done[i]
-                self.suit(sx + 13, y + 38, 8, s, self.RED if s in (1, 3) else self.BLACK)
+                self.suit(sx + 13, y + 38, 8, s, self.suit_col(s))
             else:
                 self.rect(sx, y + 20, 26, 36, self.SLOT_FILL, self.SLOT_LINE)
         for col in range(g.COLS):
@@ -1680,5 +1680,5 @@ class HigherLowerApp(CardGameApp):
 
 
 # ============================================================================================ the screen to pick a game
-CARD_GAMES = {"cards": CardsHubApp, "daily": DailyApp, "freecell": FreeCellApp, "spider": SpiderApp, "pyramid": PyramidApp, "tripeaks": TriPeaksApp,
+CARD_GAMES = {"cards": CardsHubApp, "daily": DailyApp, "customize": CustomizeApp, "freecell": FreeCellApp, "spider": SpiderApp, "pyramid": PyramidApp, "tripeaks": TriPeaksApp,
               "blackjack": BlackjackApp, "highlow": HigherLowerApp}

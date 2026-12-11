@@ -2841,6 +2841,7 @@ class Launcher:
         if eid in self.kept and self._tool_alive(self.kept[eid]):
             return self.kept[eid]
         tool = entry["cls"](self.container, on_back=self.show_menu)
+        tool.keep_open_request = lambda on=True, e=entry: self.set_keep_open(e, on)
         if entry.get("tab"):
             tool.show_only_tab(entry["tab"])
         tool.keep_alive = True
@@ -3788,6 +3789,7 @@ class Launcher:
                 self.recent_saving.discard(eid)
         else:
             tool = entry["cls"](self.container, on_back=self.show_menu)
+            tool.keep_open_request = lambda on=True, e=entry: self.set_keep_open(e, on)
             if entry.get("tab"):                             # opened from its own tile: just that one tab
                 tool.show_only_tab(entry["tab"])
             if self.is_keep_open(entry):

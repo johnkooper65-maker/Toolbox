@@ -1,6 +1,7 @@
 V35.0: E-learning tool, faster Toolbox, search bar and + stay above the taskbar
 ADDED
 - New tool "E-learning": make decks of flash cards (or import them from CSV / TSV / JSON / pasted text) and learn them with spaced repetition (cards you find hard come back sooner, easy ones later). Study with the card flipped either way, rate with the keys 1-4, get a hint, undo, or cram everything without affecting your schedule. Take quizzes (multiple choice, typed answers that forgive small typos, or mixed) and practise the ones you missed. The Cards tab lets you add, search, edit and reset cards, set how many new cards a day, and Progress shows your streak, your daily reviews and what is coming up. Decks can be exported again as CSV or JSON.
+- Soundboard: you can now give a sound its own key. Right-click a sound and choose "Set a key...", then press the key (you can hold Ctrl, Alt or Shift too). The key plays the sound from any program, and it shows on the sound's tile. Toolbox then asks if it should keep the Soundboard running in the background, so your keys still work after you leave the tool.
 CHANGED
 - The Silly tool is now a grid of picture tiles, 4 wide, so the thing you want is easier to find.
 - The Mini arcade is no longer hidden: it is in the tool list from the start.

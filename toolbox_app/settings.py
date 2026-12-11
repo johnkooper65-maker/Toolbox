@@ -397,13 +397,51 @@ class SettingsWindow:
         box = self.secret_box
         if system.get_setting(cursor_skins.UNLOCK_SETTING, False) or self._reward_skin_ids():
             self._build_cursor_card(box)
-        if system.get_setting("secret_title_colours", False):
-            self._build_text_card(box)
-            self._build_title_card(box)
+        if self._reward_has("trail"):
+            self._build_trail_card(box)
+        secret_title = bool(system.get_setting("secret_title_colours", False))
+        if secret_title:
+            self._build_text_card(box)                       # the text colour stays behind the secret
+        if secret_title or self._reward_has("logo_rgb"):
+            self._build_title_card(box)                      # the logo colours: the secret, or the Daily challenge's "Rainbow logo" reward
         try:
             self.app.apply_theme(box)
         except Exception:                                    # noqa: BLE001
             pass
+
+    @staticmethod
+    def _reward_has(reward_id):
+        try:
+            from toolbox_app import daily_engine, daily_store
+            return daily_engine.has(daily_store.state(), reward_id)
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def _build_trail_card(self, parent):
+        """The cursor trail (a Daily challenge reward): on / off and the style."""
+        from toolbox_app import daily_engine as de, daily_store, rewards_apply
+        box = _card(parent, "Cursor trail")
+        tk.Label(box, text="Little sparkles follow the pointer around Toolbox and fade out when it stops.", font=(UI, 9),
+                 fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        style = daily_store.style()
+        st = daily_store.state()
+        on = tk.BooleanVar(value=bool(style["trail"]))
+        which = tk.StringVar(value=de.pick(de.TRAILS, style["trail_style"], st, "sparkle"))
+
+        def changed():
+            daily_store.set_style(trail=bool(on.get()), trail_style=which.get())
+            rewards_apply.apply_all(self.app)
+
+        tk.Checkbutton(box, text="Show the cursor trail", variable=on, command=changed, anchor="w").pack(fill="x")
+        row = tk.Frame(box)
+        row.pack(fill="x", pady=(4, 0))
+        have = de.unlocked_ids(st)
+        for key, (name, rid, glyphs, _c) in de.TRAILS.items():
+            if rid in have:
+                tk.Radiobutton(row, text="%s %s" % (glyphs[0], name), value=key, variable=which, command=changed).pack(side="left", padx=(0, 8))
+        locked = [t for t in de.TRAILS.values() if t[1] not in have]
+        if locked:
+            tk.Label(box, text="More trails are won with the Daily challenge.", font=(UI, 9), fg="#666666", anchor="w").pack(fill="x", pady=(4, 0))
 
     @staticmethod
     def _reward_skin_ids():
@@ -548,6 +586,19 @@ class SettingsWindow:
 
         for text, fn in (("One colour\u2026", all_one), ("Rainbow", rainbow), ("Random", randomise), ("Back to normal", reset)):
             tk.Button(actions, text=text, font=(UI, 9), padx=8, pady=2, command=fn).pack(side="left", padx=(0, 6))
+        # the rainbow shimmer: the Daily challenge's "Rainbow logo" reward
+        from toolbox_app import daily_engine as de, daily_store, rewards_apply
+        if de.has(daily_store.state(), "logo_rgb"):
+            shim = tk.BooleanVar(value=bool(daily_store.style()["logo_rgb"]))
+
+            def shimmer():
+                daily_store.set_style(logo_rgb=bool(shim.get()))
+                rewards_apply.apply_all(self.app)
+
+            tk.Checkbutton(box, text="Rainbow logo: the title keeps shimmering in every colour", variable=shim, command=shimmer, anchor="w").pack(fill="x", pady=(8, 0))
+        else:
+            tk.Label(box, text="Rainbow logo: a reward of the Daily challenge (the Card games in the Mini arcade).", font=(UI, 9), fg="#666666",
+                     anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(8, 0))
 
     # ---- light/dark by itself, sharing a theme (the snow choice sits in the Theme card, next to Dark mode)
     AUTO_CHOICES = (("off", "Off - I switch it myself"), ("time", "By the time of day"), ("windows", "Follow Windows"))

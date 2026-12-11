@@ -447,6 +447,7 @@ class BaseTool(tk.Frame):
         self.cancel = threading.Event()
         self.alive = True
         self.keep_alive = False      # the launcher sets this when the person wants the tool to stay open in the background
+        self.keep_open_request = None   # the launcher sets this: keep_open_request(True) makes this tool "keep open" for good
         self._after_id = None
 
         top = tk.Frame(self)

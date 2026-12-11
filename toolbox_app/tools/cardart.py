@@ -95,16 +95,34 @@ class CardArt:
     RED, BLACK, FACE, BACK, BACK2 = "#c62828", "#1b1b1b", "#f6f4ea", "#1f3f9a", "#3a63d6"
     SLOT_LINE, SLOT_FILL = "#1d7a47", "#0b3d24"
 
-    def apply_style(self):
-        """The card back and table colour the player picked (Daily challenge rewards) - the free ones until a reward unlocks more."""
+    BACK_KEY = "classic"
+    SUIT_COL = {}                                          # the four-colour deck: {suit: colour}
+    win_fx = "off"                                         # the win shower: "gold", "rainbow" or "off"
+
+    def apply_card_look(self):
+        """The card back, card face and suit colours the player picked (the Daily challenge rewards) - the free ones until a reward unlocks more."""
         try:
             from toolbox_app import daily_store
             self.BACK, self.BACK2 = daily_store.card_back()
-            felt, line = daily_store.felt()
+            self.BACK_KEY = daily_store.back_key()
+            self.FACE = daily_store.card_face()
+            self.SUIT_COL = daily_store.suit_colors()
+            self.win_fx = daily_store.win_fx()
         except Exception:                                    # noqa: BLE001 - the classic look is always there
             return
+
+    def suit_col(self, s):
+        return self.SUIT_COL.get(s) or (self.RED if s in (1, 3) else self.BLACK)
+
+    def apply_style(self):
+        """The look of the cards and the table colour the player picked."""
+        self.apply_card_look()
+        try:
+            from toolbox_app import daily_store
+            felt, line = daily_store.felt()
+        except Exception:                                    # noqa: BLE001
+            return
         self.BG, self.SLOT_LINE, self.SLOT_FILL = felt, line, _shade(felt, 0.78)
-        self.gold_win = daily_store.gold_win_on()
         try:
             self.canvas.configure(bg=felt)
         except Exception:                                    # noqa: BLE001
@@ -115,16 +133,15 @@ class CardArt:
         for shape in GLYPHS[s]:
             self.poly([(cx + x * r, cy + y * r) for x, y in shape], color, color)      # outlined in the same colour: Tk leaves the right and bottom pixels of a plain polygon out, which made the symbols look lopsided
 
-    gold_win = False                                       # the Daily challenge reward "Golden victory"
-
     def gold_sparkles(self, x, y):
-        """A few golden sparkles around a card of the winning shower (only once the reward is won)."""
-        if not self.gold_win:
+        """A few sparkles around a card of the winning shower (golden or rainbow, once the reward is won)."""
+        if self.win_fx == "off":
             return
         import random
+        from toolbox_app import daily_engine as de
+        cols = de.RAINBOW if self.win_fx == "rainbow" else de.GOLDS
         for _ in range(3):
-            self.text(x + random.uniform(-6, self.CW + 6), y + random.uniform(-6, self.CH + 6), "\u2726", random.choice((8, 10, 12)),
-                      random.choice(("#ffd23a", "#fff1a8", "#ffb000")))
+            self.text(x + random.uniform(-6, self.CW + 6), y + random.uniform(-6, self.CH + 6), "\u2726", random.choice((8, 10, 12)), random.choice(cols))
 
     def emblem(self, cx, cy, hw, hh, rank):
         """The crown of a king, the tiara of a queen or the cap of a jack, centred on (cx, cy), half as wide as hw and as high as hh."""
@@ -152,8 +169,8 @@ class CardArt:
         """A face-up card (h: only the top h units of it show, the rest is under the next card)."""
         CW, CH = self.CW, self.CH
         u = CW / 80.0
-        col = self.RED if ae.card_red(n) else self.BLACK
         s, r = ae.card_suit(n), ae.card_rank(n)
+        col = self.suit_col(s)
         self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
         self.text(x + 5 * u, y + 10 * u, ae.RANKS[r], 13 * u, col, anchor="w")             # the corner is just the rank: no little suit symbol next to it
         if h is not None and h <= 40 * u:
@@ -174,6 +191,11 @@ class CardArt:
         self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
         self.rect(x + 4 * u, y + 4 * u, CW - 8 * u, CH - 8 * u, self.BACK)
         self.rect(x + 9 * u, y + 9 * u, CW - 18 * u, CH - 18 * u, self.BACK2)
+        if self.BACK_KEY == "prism":                                   # the Centurion back: a stripe of every colour
+            from toolbox_app import daily_engine as de
+            w = (CW - 18 * u) / len(de.RAINBOW)
+            for i, col in enumerate(de.RAINBOW):
+                self.rect(x + 9 * u + i * w, y + 9 * u, w + 0.6, CH - 18 * u, col)
         self.rect(x + 13 * u, y + 13 * u, CW - 26 * u, CH - 26 * u, self.BACK)
 
     def slot(self, x, y, label=""):

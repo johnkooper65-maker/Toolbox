@@ -44,10 +44,7 @@ class MiniArt(CardArt):
         self.canvas = canvas
         self.k, self.ox, self.oy = 1.0, 0.0, 0.0
         self.size(cw)
-        try:
-            self.BACK, self.BACK2 = daily_store.card_back()
-        except Exception:                                    # noqa: BLE001
-            pass
+        self.apply_card_look()
 
     def size(self, cw):
         self.CW = cw
@@ -181,18 +178,23 @@ def shade(color, f):
 
 # ---------------------------------------------------------------- the bar that shows the rewards
 class RewardBar:
-    """A row of the rewards along a bar that fills with your streak. The next reward pulses, and the text says how many more days it takes."""
+    """A row of rewards along a bar that fills with your streak (8 at a time, with arrows to see the others). The next reward pulses, and the
+    text says how many more days it takes."""
+    VISIBLE = 8
 
-    def __init__(self, app, parent, height=118):
+    def __init__(self, app, parent, height=146):
         self.app = app
         self.canvas = tk.Canvas(parent, height=height, highlightthickness=0, bg="#0e1c24")
         self.canvas._own_bg = True
         self.hover = None
+        self.offset = None                                 # None = the window follows your progress; a number = the player paged
         self.job = None
         self.spots = []                                    # [(x, reward index)] of the markers, for the mouse
+        self.arrows = []                                   # [(x0, x1, direction)]
         self.canvas.bind("<Configure>", lambda e: self.draw())
         self.canvas.bind("<Motion>", self.moved)
         self.canvas.bind("<Leave>", lambda e: self.set_hover(None))
+        self.canvas.bind("<Button-1>", self.clicked)
         self.start()
 
     # ---- what it shows
@@ -202,6 +204,8 @@ class RewardBar:
         nxt, left = de.next_reward(st, today)
         if nxt is None:
             return "Every reward is unlocked. You are a legend!", None
+        if de.shield_saves(st, today):
+            return "A streak shield is covering yesterday. Win today to keep your streak! Next reward: %s" % nxt[2], nxt
         if now == 0:
             return "Win today's Daily challenge to start a streak. Next reward: %s (after %d day%s in a row)" % (
                 nxt[2], nxt[0], "" if nxt[0] == 1 else "s"), nxt
@@ -209,19 +213,37 @@ class RewardBar:
         return "Next reward: %s - %d more daily challenge%s in a row" % (nxt[2], left, "" if left == 1 else "s"), nxt
 
     @staticmethod
-    def positions(width, n=len(de.REWARDS), pad=46):
+    def subline(st, today):
+        won = len(de.unlocked_ids(st))
+        out = "%s   \u2022   Streak %d   \u2022   %d of %d rewards" % (de.rank(st), de.streak(st, today), won, len(de.REWARDS))
+        if st["shields"]:
+            out += "   \u2022   %d shield%s" % (st["shields"], "" if st["shields"] == 1 else "s")
+        return out
+
+    @staticmethod
+    def positions(width, n=VISIBLE, pad=60):
         return [pad + (width - 2 * pad) * (i + 0.5) / n for i in range(n)]
 
     @staticmethod
-    def fill_x(days, rewards, xs, x0):
-        """The x of a streak of `days`: a straight line from marker to marker."""
-        pts = [(0, x0)] + [(r[0], xs[i]) for i, r in enumerate(rewards)]
-        if days <= 0:
+    def fill_x(days, rewards, xs, x0, base_day=0):
+        """The x of a streak of `days`: a straight line from marker to marker (`rewards` are the ones on show, base_day the milestone before them)."""
+        if days <= base_day:
             return x0
+        pts = [(base_day, x0)] + [(r[0], xs[i]) for i, r in enumerate(rewards)]
         for (d0, x_a), (d1, x_b) in zip(pts, pts[1:]):
             if days <= d1:
                 return x_a + (x_b - x_a) * (days - d0) / float(d1 - d0)
         return pts[-1][1]
+
+    def first(self, st):
+        """The index of the first reward on show."""
+        n = len(de.REWARDS)
+        if self.offset is not None:
+            start = self.offset
+        else:
+            nxt = next((i for i, r in enumerate(de.REWARDS) if r[0] > st["best"]), n - 1)
+            start = nxt - 3
+        return max(0, min(start, n - self.VISIBLE))
 
     def draw(self):
         c = self.canvas
@@ -235,45 +257,61 @@ class RewardBar:
         today = de.day_of()
         st = daily_store.state()
         now, best = de.streak(st, today), st["best"]
-        rewards = de.REWARDS
-        xs = self.positions(w)
-        y = 58
+        start = self.first(st)
+        shown = de.REWARDS[start:start + self.VISIBLE]
+        base = de.REWARDS[start - 1][0] if start > 0 else 0
+        xs = self.positions(w, len(shown))
+        y = 76
         x0 = xs[0] - (xs[1] - xs[0]) * 0.5
         text, nxt = self.headline(st, today)
         c.create_text(w / 2, 16, text=text, fill="#ffffff", font=(UI, -15, "bold"))
+        c.create_text(w / 2, 40, text=self.subline(st, today), fill="#9fd4e4", font=(UI, -12))
         c.create_rectangle(x0, y - 5, xs[-1], y + 5, fill="#223844", outline="")
-        if best > 0:
-            c.create_rectangle(x0, y - 5, max(x0, self.fill_x(best, rewards, xs, x0)), y + 5, fill=GOLD_DIM, outline="")
-        if now > 0:
-            c.create_rectangle(x0, y - 5, max(x0, self.fill_x(now, rewards, xs, x0)), y + 5, fill=GOLD, outline="")
+        if best > base:
+            c.create_rectangle(x0, y - 5, max(x0, self.fill_x(best, shown, xs, x0, base)), y + 5, fill=GOLD_DIM, outline="")
+        if now > base:
+            c.create_rectangle(x0, y - 5, max(x0, self.fill_x(now, shown, xs, x0, base)), y + 5, fill=GOLD, outline="")
         pulse = 0.5 + 0.5 * math.sin(time.time() * 4.0) if not access.reduce_motion() else 0.0
         self.spots = []
-        for i, r in enumerate(rewards):
-            x = xs[i]
+        for k, r in enumerate(shown):
+            i = start + k
+            x = xs[k]
             won = r[0] <= best
             is_next = nxt is not None and r is nxt
             self.spots.append((x, i))
             if is_next:
                 c.create_oval(x - 19 - 3 * pulse, y - 19 - 3 * pulse, x + 19 + 3 * pulse, y + 19 + 3 * pulse, outline=GOLD, width=2)
             c.create_oval(x - 15, y - 15, x + 15, y + 15, fill=GOLD if won else "#2b4452", outline="#ffffff" if (won or is_next) else "#4b6575", width=2)
-            c.create_text(x, y, text="✓" if won else str(r[0]), fill=INK if won else "#ffffff", font=(UI, -14 if len(str(r[0])) < 3 else -11, "bold"))
+            c.create_text(x, y, text="\u2713" if won else str(r[0]), fill=INK if won else "#ffffff", font=(UI, -14 if len(str(r[0])) < 3 else -11, "bold"))
             c.create_text(x, y + 30, text=r[2], fill="#ffffff" if (won or is_next) else "#8fa6b3", font=(UI, -11, "bold" if is_next else "normal"),
                           width=max(60, (xs[1] - xs[0]) - 4))
-        shown = self.hover if self.hover is not None else None
-        if shown is not None:
-            r = rewards[shown]
-            c.create_text(w / 2, 106, text="Day %d: %s - %s" % (r[0], r[2], r[3]), fill="#cfe3ee", font=(UI, -12), width=w - 20)
+        self.arrows = []
+        for x, d, glyph, ok in ((16, -1, "\u25c0", start > 0), (w - 16, 1, "\u25b6", start + self.VISIBLE < len(de.REWARDS))):
+            if ok:
+                c.create_text(x, y, text=glyph, fill=GOLD, font=("Segoe UI Symbol", -20, "bold"))
+                self.arrows.append((x - 16, x + 16, d))
+        if self.hover is not None:
+            r = de.REWARDS[self.hover]
+            c.create_text(w / 2, 128, text="Day %d: %s - %s" % (r[0], r[2], r[3]), fill="#cfe3ee", font=(UI, -12), width=w - 20)
         else:
-            c.create_text(w / 2, 106, text="Point at a reward to see what it is.", fill="#6f8a99", font=(UI, -12))
+            c.create_text(w / 2, 128, text="Point at a reward to see what it is.", fill="#6f8a99", font=(UI, -12))
 
     # ---- the mouse
     def moved(self, e):
         idx = None
         for x, i in self.spots:
-            if abs(e.x - x) <= 24 and 28 <= e.y <= 100:
+            if abs(e.x - x) <= 24 and 40 <= e.y <= 118:
                 idx = i
                 break
         self.set_hover(idx)
+
+    def clicked(self, e):
+        for x0, x1, d in self.arrows:
+            if x0 <= e.x <= x1:
+                st = daily_store.state()
+                self.offset = max(0, min(self.first(st) + d * (self.VISIBLE // 2), len(de.REWARDS) - self.VISIBLE))
+                self.draw()
+                return
 
     def set_hover(self, idx):
         if idx != self.hover:
@@ -326,7 +364,37 @@ class CardsHubApp(App):
             cv.bind("<Enter>", lambda e, g=tile[0]: self.set_hot(g))
             cv.bind("<Leave>", lambda e, g=tile[0]: self.set_hot(None) if self.hot == g else None)
             self.canvases[tile[0]] = cv
+        self.custom = tk.Canvas(f, width=4 * (TW + 12) - 12, height=58, highlightthickness=0, bd=0, bg="#1b2733", cursor="hand2")
+        self.custom._own_bg = True
+        self.custom.pack(pady=(0, 14))
+        self.custom.bind("<Button-1>", lambda e: self.tool.open_game("customize"))
+        self.custom.bind("<Enter>", lambda e: self.draw_custom(True))
+        self.custom.bind("<Leave>", lambda e: self.draw_custom(False))
+        self.draw_custom(False)
         self.draw_all()
+
+    def draw_custom(self, hot):
+        """The wide button under the grid: Card customization (backs, table colours, faces ...)."""
+        cv = self.custom
+        try:
+            cv.delete("all")
+        except tk.TclError:
+            return
+        w = int(cv.cget("width"))
+        cv.create_rectangle(0, 0, w, 58, fill="#26384a" if hot else "#1b2733", outline=GOLD if hot else "#34506a", width=2 if hot else 1)
+        art = MiniArt(cv, 26)
+        for i, key in enumerate(("classic", "crimson", "gold")):
+            art.BACK, art.BACK2 = de.BACKS[key][2], de.BACKS[key][3]
+            art.BACK_KEY = key
+            art.back(14 + i * 22, 9)
+        art.apply_card_look()
+        art.card(100, 11, card_n(0, 0))
+        cv.create_text(150, 20, text="Customize your cards", anchor="w", fill="#ffffff", font=(UI, -17, "bold"))
+        st = daily_store.state()
+        have = len(customize_ids(st))
+        total = len(customize_all())
+        cv.create_text(150, 40, text="Card backs, table colours, card faces and more   \u2022   %d of %d unlocked" % (have, total), anchor="w", fill="#9fd4e4", font=(UI, -12))
+        cv.create_text(w - 16, 29, text="\u25b6", anchor="e", fill=GOLD, font=("Segoe UI Symbol", -20, "bold"))
 
     # ---- drawing
     def draw_all(self):
@@ -400,7 +468,30 @@ class CardsHubApp(App):
 
     def retheme(self):
         self.draw_all()
+        self.draw_custom(False)
         self.bar.draw()
+
+
+def customize_all():
+    """Every card look there is: [(table name, id)] over the backs, table colours and faces, plus the four-colour deck and the win showers."""
+    out = [("back", k) for k in de.BACKS] + [("felt", k) for k in de.FELTS] + [("face", k) for k in de.FACES]
+    out += [("four", "four")] + [("win", k) for k in de.WIN_FX]
+    return out
+
+
+def customize_ids(st):
+    """Those of customize_all() that are open to the player."""
+    have = de.unlocked_ids(st)
+    out = []
+    for kind, k in customize_all():
+        if kind == "back": need = de.BACKS[k][1]
+        elif kind == "felt": need = de.FELTS[k][1]
+        elif kind == "face": need = de.FACES[k][1]
+        elif kind == "four": need = "four_colour"
+        else: need = de.WIN_FX[k][1]
+        if need is None or need in have:
+            out.append((kind, k))
+    return out
 
 
 # ---------------------------------------------------------------- the Daily challenge screen
@@ -472,6 +563,8 @@ class DailyApp(App):
         n, best, total = de.streak(st, self.today), st["best"], st["total"]
         tk.Label(parent, text="Streak: %d day%s     Best: %d     Challenges won: %d" % (n, "" if n == 1 else "s", best, total),
                  font=(UI, 11, "bold")).pack(anchor="w", pady=(8, 2))
+        tk.Label(parent, text="Rank: %s" % de.rank(st) + ("     Streak shields: %d" % st["shields"] if "shield" in de.unlocked_ids(st) else ""),
+                 fg="#c28a00").pack(anchor="w")
         tk.Label(parent, text="Everyone gets the same deal today, and every deal can be won. The cheat buttons are off in a daily challenge, "
                               "and leaving one does not save it: you start it again.", fg="#888888", justify="left", wraplength=400).pack(anchor="w")
 
@@ -492,62 +585,131 @@ class DailyApp(App):
                 cv.create_text(x, 18, text="✓", fill=INK, font=(UI, -13, "bold"))
             cv.create_text(x, 37, text=str(de.to_date(day).day), fill="#8fa6b3", font=(UI, -10))
 
-    # ---- the rewards and what to do with them
+    # ---- the rewards: what there is, and what is won (nothing is changed here: card looks are in Card customization, the rest in Settings)
     @staticmethod
     def unlock_day(reward_id):
         return next((r[0] for r in de.REWARDS if r[1] == reward_id), 0)
 
     def build_rewards(self, parent):
         st = daily_store.state()
-        style = daily_store.style()
-        tk.Label(parent, text="Your rewards", font=(UI, 14, "bold")).pack(anchor="w")
         have = de.unlocked_ids(st)
-
-        def locked_note(rid):
-            return "" if rid in have else "   (locked: %d days in a row)" % self.unlock_day(rid)
-
-        # card backs and table colours: little pictures to pick from
-        self.pick_row(parent, "Card backs", de.BACKS, "back", style, have, lambda cv, key: self.draw_back(cv, key))
-        self.pick_row(parent, "Table colour", de.FELTS, "felt", style, have, lambda cv, key: self.draw_felt(cv, key))
-        # the trail
-        box = tk.Frame(parent)
-        box.pack(anchor="w", fill="x", pady=(10, 0))
-        box2 = tk.Frame(parent)
-        box2.pack(anchor="w", fill="x")
-        self.trail_var = tk.BooleanVar(value=bool(style["trail"]))
-        cb = tk.Checkbutton(box, text="Cursor trail" + locked_note("trail"), variable=self.trail_var, command=self.trail_changed,
-                            state="normal" if "trail" in have else "disabled")
-        cb.pack(side="left")
-        self.trail_style_var = tk.StringVar(value=de.pick(de.TRAILS, style["trail_style"], st, "sparkle"))
-        for key, (name, rid, _g, _c) in de.TRAILS.items():
-            tk.Radiobutton(box2, text=name, value=key, variable=self.trail_style_var, command=self.trail_changed,
-                           state="normal" if rid in have else "disabled").pack(side="left", padx=(16 if key == "sparkle" else 3, 3))
-        if "trail_styles" not in have:
-            tk.Label(box2, text="(more styles at %d days)" % self.unlock_day("trail_styles"), fg="#888888").pack(side="left")
-        # the logo
-        self.logo_var = tk.BooleanVar(value=bool(style["logo_rgb"]))
-        tk.Checkbutton(parent, text="Rainbow logo in the corner" + locked_note("logo_rgb"), variable=self.logo_var, command=self.logo_changed,
-                       state="normal" if "logo_rgb" in have else "disabled").pack(anchor="w", pady=(8, 0))
-        # cursor skins
-        self.skin_row(parent, st)
-        # the ones that just work
-        for rid, text in (("gold_win", "Golden victory: winning a card game showers the table in gold"),
-                          ("arcade_gold", "Golden arcade: the Mini arcade's title shines gold")):
+        head = tk.Frame(parent)
+        head.pack(fill="x")
+        tk.Label(head, text="Rewards", font=(UI, 14, "bold")).pack(side="left")
+        tk.Label(head, text="%d of %d won" % (len(have), len(de.REWARDS)), fg="#888888").pack(side="left", padx=10)
+        tk.Button(head, text="Customize your cards", command=lambda: self.tool.open_game("customize")).pack(side="right")
+        tk.Label(parent, text="Card looks are picked in Card customization. The cursor trail, cursor skins and the rainbow logo are in Settings > Appearance.",
+                 fg="#888888", justify="left", wraplength=400).pack(anchor="w", pady=(4, 6))
+        for days, rid, name, desc in de.REWARDS:
             ok = rid in have
-            tk.Label(parent, text=("✓ " if ok else "• ") + text + ("" if ok else "   (locked: %d days in a row)" % self.unlock_day(rid)),
-                     fg="#2f9d4a" if ok else "#888888", justify="left", wraplength=400).pack(anchor="w", pady=(6, 0))
+            row = tk.Frame(parent)
+            row.pack(fill="x", pady=1)
+            tk.Label(row, text="\u2713" if ok else "%dd" % days, width=4, font=(UI, 10, "bold"), fg="#2f9d4a" if ok else "#888888").pack(side="left", anchor="n")
+            col = tk.Frame(row)
+            col.pack(side="left", fill="x")
+            tk.Label(col, text=name, font=(UI, 10, "bold"), fg="#2f9d4a" if ok else "#aaaaaa", anchor="w").pack(anchor="w")
+            tk.Label(col, text=desc, fg="#2f9d4a" if ok else "#777777", justify="left", wraplength=370, anchor="w", font=(UI, 9)).pack(anchor="w")
 
-    def pick_row(self, parent, title, table, key, style, have, painter):
+    def retheme(self):
+        self.bar.draw()
+
+
+# ---------------------------------------------------------------- Card customization: only the looks of the card games
+class CustomizeApp(App):
+    TITLE = "Card customization"
+    ID = "customize"
+    PARENT = "cards"
+
+    def __init__(self, tool, parent):
+        super().__init__(tool, parent)
+        f = self.frame
+        head = tk.Frame(f)
+        head.pack(fill="x", padx=14, pady=(10, 2))
+        tk.Label(head, text="Card customization", font=(UI, 20, "bold")).pack(side="left")
+        self.count = tk.Label(head, text="", fg="#888888")
+        self.count.pack(side="left", padx=14)
+        tk.Label(f, text="How the cards and the table look in all the card games. More looks are won with the Daily challenge: the locked ones show the number "
+                         "of days in a row they need.", fg="#888888", justify="left", wraplength=900).pack(anchor="w", padx=14)
+        body = tk.Frame(f)
+        body.pack(fill="both", expand=True, padx=14, pady=8)
+        left = tk.Frame(body)
+        left.pack(side="left", anchor="n", padx=(0, 18))
+        self.prev = tk.Canvas(left, width=360, height=250, highlightthickness=0)
+        self.prev._own_bg = True
+        self.prev.pack(anchor="n")
+        tk.Button(left, text="Back to the standard look", command=self.reset).pack(anchor="w", pady=(10, 0))
+        right = tk.Frame(body)
+        right.pack(side="left", anchor="n", fill="x", expand=True)
+        self.vars = {}
+        self.build(right)
+        self.refresh()
+
+    # ---- the preview
+    def refresh(self):
+        c = self.prev
+        try:
+            c.delete("all")
+        except tk.TclError:
+            return
         st = daily_store.state()
-        tk.Label(parent, text=title, font=(UI, 10, "bold")).pack(anchor="w", pady=(10, 2))
+        felt, line = daily_store.felt()
+        c.configure(bg=felt)
+        art = MiniArt(c, 54)
+        art.slot(76, 14, "\u2660")
+        art.back(14, 14)
+        art.back(18, 18)
+        faces = (card_n(0, 0), card_n(1, 12), card_n(2, 10), card_n(3, 11), card_n(1, 9), card_n(3, 6))
+        for i, n in enumerate(faces):
+            art.card(16 + i * 54, 100, n)
+        fx = daily_store.win_fx()
+        if fx != "off":
+            import random
+            rnd = random.Random(7)
+            cols = de.RAINBOW if fx == "rainbow" else de.GOLDS
+            for _ in range(22):
+                c.create_text(rnd.uniform(130, 350), rnd.uniform(10, 84), text="\u2726", fill=rnd.choice(cols), font=("Segoe UI Symbol", -rnd.choice((10, 14, 18))))
+        c.create_text(180, 238, text="Preview", fill=line, font=(UI, -11, "bold"))
+        self.count.config(text="%d of %d looks unlocked" % (len(customize_ids(st)), len(customize_all())))
+
+    # ---- the pickers
+    @staticmethod
+    def unlock_day(reward_id):
+        return next((r[0] for r in de.REWARDS if r[1] == reward_id), 0)
+
+    def build(self, parent):
+        style = daily_store.style()
+        st = daily_store.state()
+        have = de.unlocked_ids(st)
+        self.pick_row(parent, "Card backs", de.BACKS, "back", style, have, self.draw_back)
+        self.pick_row(parent, "Table colour", de.FELTS, "felt", style, have, self.draw_felt)
+        self.pick_row(parent, "Card faces", de.FACES, "face", style, have, self.draw_face)
+        # the four-colour deck
+        self.four_var = tk.BooleanVar(value=bool(style["four"]))
+        ok = "four_colour" in have
+        tk.Checkbutton(parent, text="Four-colour deck: clubs green, diamonds blue" + ("" if ok else "   (locked: %d days in a row)" % self.unlock_day("four_colour")),
+                       variable=self.four_var, command=self.four_changed, state="normal" if ok else "disabled").pack(anchor="w", pady=(12, 0))
+        # the win shower
+        tk.Label(parent, text="When you win", font=(UI, 10, "bold")).pack(anchor="w", pady=(12, 2))
         row = tk.Frame(parent)
         row.pack(anchor="w")
-        var = tk.StringVar(value=de.pick(table, style[key], st, "classic" if key == "back" else "green"))
-        setattr(self, key + "_var", var)
-        for k, v in table.items():
+        self.win_var = tk.StringVar(value=daily_store.win_fx())
+        for key, (name, rid) in de.WIN_FX.items():
+            ok = rid is None or rid in have
+            tk.Radiobutton(row, text=name if ok else "%s (%d days)" % (name, self.unlock_day(rid)), value=key, variable=self.win_var,
+                           command=self.win_changed, state="normal" if ok else "disabled").pack(side="left", padx=(0, 8))
+
+    def pick_row(self, parent, title, table, key, style, have, painter, per_row=5):
+        st = daily_store.state()
+        tk.Label(parent, text=title, font=(UI, 10, "bold")).pack(anchor="w", pady=(10, 2))
+        grid = tk.Frame(parent)
+        grid.pack(anchor="w")
+        default = next(iter(table))
+        var = tk.StringVar(value=de.pick(table, style[key], st, default))
+        self.vars[key] = var
+        for n, (k, v) in enumerate(table.items()):
             ok = v[1] is None or v[1] in have
-            cell = tk.Frame(row)
-            cell.pack(side="left", padx=2)
+            cell = tk.Frame(grid)
+            cell.grid(row=n // per_row, column=n % per_row, padx=2, pady=(0, 4))
             cv = tk.Canvas(cell, width=44, height=58, highlightthickness=0, bg="#16303a", cursor="hand2" if ok else "")
             cv._own_bg = True
             cv.pack()
@@ -556,14 +718,14 @@ class DailyApp(App):
                 cv.create_rectangle(0, 0, 44, 58, fill="#16303a", stipple="gray50", outline="")
                 cv.create_text(22, 29, text="%dd" % self.unlock_day(v[1]), fill="#ffffff", font=(UI, -13, "bold"))
             else:
-                cv.bind("<Button-1>", lambda e, k=k, var=var, key=key: self.picked(key, var, k))
+                cv.bind("<Button-1>", lambda e, k=k, key=key: self.picked(key, k))
             tk.Radiobutton(cell, text=v[0].split()[0], value=k, variable=var, state="normal" if ok else "disabled",
-                           command=lambda k=k, var=var, key=key: self.picked(key, var, k)).pack()
+                           command=lambda k=k, key=key: self.picked(key, k)).pack()
 
     @staticmethod
     def draw_back(cv, key):
         art = MiniArt(cv, 36)
-        art.BACK, art.BACK2 = de.BACKS[key][2], de.BACKS[key][3]
+        art.BACK, art.BACK2, art.BACK_KEY = de.BACKS[key][2], de.BACKS[key][3], key
         art.back(4, 4)
 
     @staticmethod
@@ -572,55 +734,32 @@ class DailyApp(App):
         cv.create_rectangle(2, 2, 42, 56, fill=felt, outline=line, width=2)
         cv.create_rectangle(10, 12, 34, 44, fill=shade(felt, 0.78), outline=line)
 
-    def picked(self, key, var, k):
-        var.set(k)
+    @staticmethod
+    def draw_face(cv, key):
+        art = MiniArt(cv, 36)
+        art.FACE = de.FACES[key][2]
+        art.card(4, 4, card_n(1, 0))
+
+    def picked(self, key, k):
+        self.vars[key].set(k)
         daily_store.set_style(**{key: k})
+        self.refresh()
 
-    def trail_changed(self):
-        daily_store.set_style(trail=bool(self.trail_var.get()), trail_style=self.trail_style_var.get())
-        self.applied()
+    def four_changed(self):
+        daily_store.set_style(four=bool(self.four_var.get()))
+        self.refresh()
 
-    def logo_changed(self):
-        daily_store.set_style(logo_rgb=bool(self.logo_var.get()))
-        self.applied()
+    def win_changed(self):
+        daily_store.set_style(win_fx=self.win_var.get())
+        self.refresh()
 
-    def applied(self):
-        try:
-            from toolbox_app import rewards_apply
-            rewards_apply.apply_all(self.tool.launcher())
-        except Exception:                                    # noqa: BLE001
-            pass
-
-    def skin_row(self, parent, st):
-        from tkinter import ttk
-        from toolbox_app import cursor_skins, system
-        reward_ids = de.skins(st)
-        found = bool(system.get_setting(cursor_skins.UNLOCK_SETTING, False))
-        ids, names = cursor_skins.available(found, reward_ids)
-        row = tk.Frame(parent)
-        row.pack(anchor="w", pady=(8, 0))
-        tk.Label(row, text="Cursor skin").pack(side="left")
-        more = tk.Frame(parent)
-        more.pack(anchor="w")
-        if not reward_ids and not found:
-            tk.Label(row, text="   (the Ace of spades cursor comes at %d days)" % self.unlock_day("skin_ace"), fg="#888888").pack(side="left")
-            return
-        values = ["Normal pointer"] + names
-        keys = [""] + ids
-        now = str(system.get_setting(cursor_skins.SETTING, "") or "")
-        var = tk.StringVar(value=values[keys.index(now)] if now in keys else values[0])
-        combo = ttk.Combobox(row, textvariable=var, values=values, state="readonly", width=22)
-        combo.pack(side="left", padx=8)
-
-        def chosen(_e=None):
-            hub = self.tool.hub()
-            if hub is not None:
-                hub.set_cursor_skin(keys[values.index(var.get())])
-
-        combo.bind("<<ComboboxSelected>>", chosen)
-        if len(de.REWARD_SKINS) > len(reward_ids):
-            tk.Label(more, text="More skins at %s days in a row." % " and ".join(str(self.unlock_day(rid)) for rid in de.REWARD_SKINS
-                                                                         if de.REWARD_SKINS[rid] not in reward_ids), fg="#888888").pack(side="left")
+    def reset(self):
+        daily_store.set_style(back="classic", felt="green", face="classic", four=False, win_fx="gold")
+        for key, default in (("back", "classic"), ("felt", "green"), ("face", "classic")):
+            self.vars[key].set(default)
+        self.four_var.set(False)
+        self.win_var.set(daily_store.win_fx())
+        self.refresh()
 
     def retheme(self):
-        self.bar.draw()
+        self.refresh()
