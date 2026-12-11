@@ -1043,6 +1043,8 @@ SEARCH_KEY = "Software\\Microsoft\\Windows\\CurrentVersion\\Search"
 HKCU = "HKEY_CURRENT_USER"
 DESKTOP_ICONS = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel"
 CLSID_MENU = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+# The Windows 11 update of November 2026 (KB5132061) also needs this second key; without that update it does nothing.
+CLSID_MENU2 = "Software\\Classes\\CLSID\\{51668040-5e31-4023-bbe3-149163bd80f1}"
 
 
 def _dw(path, name, on, off=None):
@@ -1070,9 +1072,12 @@ QUICK_FIXES = [
               "type": "REG_DWORD", "on": 1, "off": None},
              _dw(SEARCH_KEY, "BingSearchEnabled", 0), _dw(SEARCH_KEY, "CortanaConsent", 0)]},
     {"id": "classic_menu", "title": "Classic right-click menu (Windows 11)", "restart": "explorer",
-     "desc": "Brings back the full right-click menu, so you don't have to press \"Show more options\" first.",
+     "desc": "Brings back the full right-click menu, so you don't have to press \"Show more options\" first. Sets both "
+             "keys that the latest Windows 11 updates need. Press \"Restart File Explorer\" afterwards.",
      "ops": [{"hive": HKCU, "path": CLSID_MENU + "\\InprocServer32", "name": "", "type": "REG_SZ", "on": "", "off": None,
-              "delete_key": CLSID_MENU}]},
+              "delete_key": CLSID_MENU},
+             {"hive": HKCU, "path": CLSID_MENU2 + "\\InprocServer32", "name": "", "type": "REG_SZ", "on": "", "off": None,
+              "delete_key": CLSID_MENU2}]},
     {"id": "extensions", "title": "Show file extensions", "restart": "explorer",
      "desc": "Shows .txt, .png, .exe and so on after every file name.", "ops": [_adv("HideFileExt", 0, 1)]},
     {"id": "hidden", "title": "Show hidden files and folders", "restart": "explorer",

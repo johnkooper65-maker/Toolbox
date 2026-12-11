@@ -19,6 +19,11 @@ if len(sys.argv) >= 3 and sys.argv[1] == "--toolbox-elevated-registry":
     from toolbox_app.registry_engine import elevated_main
     sys.exit(elevated_main(sys.argv[2]))
 
+if len(sys.argv) >= 3 and sys.argv[1] == "--toolbox-elevated-cleanup":
+    # the windowless helper Toolbox starts when the Cleanup tool is asked to clean "as administrator"
+    from toolbox_app.cleanup_engine import elevated_main as _cleanup_main
+    sys.exit(_cleanup_main(sys.argv[2]))
+
 if "--view" in sys.argv:
     # the quick viewer (Toolbox is the default program for a picture / video / text file): no launcher behind it
     from toolbox_app import viewer

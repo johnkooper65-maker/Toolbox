@@ -564,6 +564,12 @@ def open_default_apps(opener=None):
 CLASSIC_CLSID = "{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
 CLASSIC_KEY = CLASSES + "CLSID\\" + CLASSIC_CLSID
 CLASSIC_SUB = CLASSIC_KEY + "\\InprocServer32"
+# The November 2026 Windows 11 update (KB5132061, builds 24H2 / 25H2 / 26H2) stopped honouring the first key alone: a
+# second, newer menu object has to be switched off the same way. On Windows without that update the second key does
+# nothing, so both are always written and both are removed.
+CLASSIC_CLSID2 = "{51668040-5e31-4023-bbe3-149163bd80f1}"
+CLASSIC_KEY2 = CLASSES + "CLSID\\" + CLASSIC_CLSID2
+CLASSIC_SUB2 = CLASSIC_KEY2 + "\\InprocServer32"
 
 
 def windows_build():
@@ -578,23 +584,28 @@ def is_windows_11(build=None):
 
 
 def classic_menu_state(winreg_mod=None):
-    """True when the full (classic) right-click menu is the normal one for this Windows account."""
+    """True when the full (classic) right-click menu is the normal one for this Windows account (both keys are set)."""
     w = _winreg(winreg_mod)
-    try:
-        with w.OpenKey(w.HKEY_CURRENT_USER, CLASSIC_SUB) as k:
-            return w.QueryValueEx(k, "")[0] == ""
-    except OSError:
-        return False
+    for sub in (CLASSIC_SUB, CLASSIC_SUB2):
+        try:
+            with w.OpenKey(w.HKEY_CURRENT_USER, sub) as k:
+                if w.QueryValueEx(k, "")[0] != "":
+                    return False
+        except OSError:
+            return False
+    return True
 
 
 def set_classic_menu(on, winreg_mod=None, notify=None):
     """Switch the full right-click menu on (Windows 11) or back off. Explorer shows the change after it restarts."""
     w = _winreg(winreg_mod)
     if on:
-        with w.CreateKey(w.HKEY_CURRENT_USER, CLASSIC_SUB) as k:
-            w.SetValueEx(k, "", 0, w.REG_SZ, "")
+        for sub in (CLASSIC_SUB, CLASSIC_SUB2):
+            with w.CreateKey(w.HKEY_CURRENT_USER, sub) as k:
+                w.SetValueEx(k, "", 0, w.REG_SZ, "")
     else:
         _delete_tree(w, CLASSIC_KEY)
+        _delete_tree(w, CLASSIC_KEY2)
     (notify or _notify)()
     return classic_menu_state(w)
 

@@ -3,6 +3,7 @@ Windows Update downloads, crash dumps, error reports, thumbnail caches). Press S
 tick what you want gone and press Clean. Scanning removes nothing, and cleaning only touches the ticked kinds, asks
 first, leaves files that were changed recently or are in use, and never follows links."""
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -32,6 +33,8 @@ class CleanupTab(tk.Frame):
     scanner = staticmethod(ce.scan)
     cleaner = staticmethod(ce.clean)
     admin_check = staticmethod(ce.is_admin)
+    elevator = staticmethod(ce.run_elevated)          # (ids) -> (exit code, result): cleans in a helper with administrator rights
+    can_elevate = staticmethod(lambda: sys.platform == "win32")
     bin_size = staticmethod(ce.recycle_bin_size)
     bin_emptier = staticmethod(ce.empty_recycle_bin)
     confirm = staticmethod(lambda title, text, parent: messagebox.askyesno(title, text, parent=parent, icon="warning",
@@ -53,6 +56,7 @@ class CleanupTab(tk.Frame):
         self.found = {}                          # category id -> scan info
         self.busy = False
         self.cancel = None
+        self.lead = ""                           # what the last cleaning said: shown in front of the result of the next scan
         self.admin = bool(type(self).admin_check())
 
         top = _card(self)
@@ -64,6 +68,8 @@ class CleanupTab(tk.Frame):
         self.scan_btn.pack(side="left")
         self.clean_btn = tk.Button(row, text="Clean ticked items...", command=self.clean_ticked, state="disabled")
         self.clean_btn.pack(side="left", padx=8)
+        self.admin_btn = tk.Button(row, text="Clean as administrator...", command=self.clean_as_admin, state="disabled")
+        self.admin_btn.pack(side="left")
         self.status = tk.Label(row, text="", anchor="w", fg="#888888")
         self.status.pack(side="left", padx=8, fill="x", expand=True)
 
@@ -227,12 +233,24 @@ class CleanupTab(tk.Frame):
         self.desc.config(text=cat.desc if cat else "Click the box in front of a line to tick or untick it.")
         needs = any(c.admin for c in self.cats)
         self.admin_note.config(text="" if self.admin or not needs else
-                               "Lines marked \"Needs administrator rights\" are skipped. Start Toolbox as administrator "
-                               "(right-click it, Run as administrator) to clean them too.")
+                               "Lines marked \"Needs administrator rights\" are skipped by \"Clean ticked items\". Use \"Clean as "
+                               "administrator...\" to clean them too: Windows asks for permission first, and Toolbox itself "
+                               "keeps running as normal.")
 
     def update_buttons(self):
         can = (not self.busy) and bool(self.runnable())
         self.clean_btn.config(state="normal" if can else "disabled")
+        if self.admin or not type(self).can_elevate():             # already administrator (or not Windows): nothing to ask for
+            self.admin_btn.config(state="disabled", text="Running as administrator" if self.admin else
+                                  "Clean as administrator...")
+        else:
+            self.admin_btn.config(text="Clean as administrator...",
+                                  state="normal" if (not self.busy and self.runnable_admin()) else "disabled")
+
+    def runnable_admin(self):
+        """Like runnable(), but for the helper that has administrator rights: the lines that need them count too."""
+        return [c for c in self.cats if c.id in self.ticked and self.found.get(c.id) is not None
+                and not self.found[c.id]["missing"] and self.found[c.id]["files"] > 0]
 
     def runnable(self):
         """The ticked categories that were found, hold something and can be cleaned now."""
@@ -285,7 +303,8 @@ class CleanupTab(tk.Frame):
             self.found = result
             self.fill_tree()
             total = sum(i["bytes"] for c in self.cats for i in [result.get(c.id)] if i and not i["needs_admin"])
-            self.say(f"{format_size(total)} of leftovers found that can be cleared now.")
+            lead, self.lead = (self.lead + " ") if self.lead else "", ""
+            self.say(f"{lead}{format_size(total)} of leftovers found that can be cleared now.")
 
         self.background(work, done)
         return True
@@ -326,7 +345,63 @@ class CleanupTab(tk.Frame):
                 if result["skipped"]:
                     msg += f" {result['skipped']:,} files stayed (recent or in use)."
                 self.say(msg)
+                self.lead = msg
             self.start_scan()                                  # show what is left
+
+        self.background(work, done)
+        return True
+
+    def clean_as_admin(self):
+        """Clean the ticked items, the ones that need administrator rights included: Windows asks for permission and a
+        helper does the cleaning, while Toolbox stays as it is."""
+        todo = self.runnable_admin()
+        if self.busy or self.admin or not type(self).can_elevate():
+            return False
+        if not todo:
+            self.say("Scan first, then tick what you want cleared.", True)
+            return False
+        total = sum(self.found[c.id]["bytes"] for c in todo)
+        lines = "\n".join(f"  - {c.name}: {format_size(self.found[c.id]['bytes'])}" for c in todo)
+        if not type(self).confirm("Clean as administrator",
+                                  f"Delete these leftovers ({format_size(total)} in all), with administrator permission?"
+                                  f"\n\n{lines}\n\nWindows will ask you to allow it first. Files changed recently or in use "
+                                  "are left alone. This does not use the Recycle Bin.", self):
+            return False
+        self.busy = True
+        self.cancel = None
+        self.scan_btn.config(state="disabled")
+        self.update_buttons()
+        self.say("Waiting for administrator permission...")
+        ids = [c.id for c in todo]
+
+        def work():
+            return type(self).elevator(ids)
+
+        def done(result, error):
+            self.busy = False
+            self.scan_btn.config(state="normal", text="Scan")
+            declined = error is not None and type(error).__name__ == "ElevationDeclined"
+            problem = False
+            if declined:
+                msg = "Cancelled, nothing was deleted."
+            elif error is not None:
+                msg = str(error) if str(error) else "The cleanup could not be started as administrator."
+                problem = True
+                log_error()
+            else:
+                code, res = result if result else (ce.EXIT_FAILED, None)
+                if code != ce.EXIT_OK:
+                    msg = ce.ELEVATED_MESSAGES.get(code, "The cleanup could not be done as administrator.")
+                    problem = True
+                elif res:
+                    msg = f"Freed {format_size(res.get('freed', 0))} ({res.get('removed', 0):,} files) as administrator."
+                    if res.get("skipped"):
+                        msg += f" {res['skipped']:,} files stayed (recent or in use)."
+                else:
+                    msg = "Cleaned as administrator."
+            self.say(msg, problem)
+            self.lead = msg                                    # shown in front of the result of the scan below
+            self.start_scan()                                  # show what is left (the message above stays in front of it)
 
         self.background(work, done)
         return True

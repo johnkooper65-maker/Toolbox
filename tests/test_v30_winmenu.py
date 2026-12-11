@@ -32,9 +32,11 @@ class FakeReg:
 w = FakeReg(); calls = []
 assert wi.classic_menu_state(w) is False
 assert wi.set_classic_menu(True, w, lambda: calls.append(1)) is True
-assert w.keys[wi.CLASSIC_SUB.lower()][""] == ""
+assert w.keys[wi.CLASSIC_SUB.lower()][""] == "" and w.keys[wi.CLASSIC_SUB2.lower()][""] == ""   # both keys (the Nov 2026 update needs the second)
+w.keys.pop(wi.CLASSIC_SUB2.lower()); assert wi.classic_menu_state(w) is False   # only the old key: not enough any more
+assert wi.set_classic_menu(True, w, lambda: None) is True
 assert wi.set_classic_menu(False, w, lambda: calls.append(1)) is False
-assert wi.CLASSIC_KEY.lower() not in w.keys and len(calls) == 2
+assert wi.CLASSIC_KEY.lower() not in w.keys and wi.CLASSIC_KEY2.lower() not in w.keys and len(calls) == 2
 assert wi.is_windows_11(22621) and not wi.is_windows_11(19045)
 ran = []; wi.restart_explorer(lambda *a, **k: ran.append(a)); assert "explorer" in ran[0][0]
 print("ok")

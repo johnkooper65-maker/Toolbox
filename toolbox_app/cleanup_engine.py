@@ -282,6 +282,117 @@ def clean(ids, env=None, cancel=None, progress=None, now=None, admin=None, runne
     return total
 
 
+# ---------------------------------------------------------------------------------------------- as administrator
+# "Clean as administrator": Toolbox keeps running as it is; only the cleaning is done by a windowless helper that Windows
+# starts after the person said Yes to its permission prompt. The helper is the same program with a flag (see main.py).
+ELEVATED_FLAG = "--toolbox-elevated-cleanup"
+EXIT_OK, EXIT_BAD_JOB, EXIT_FAILED, EXIT_NOT_ADMIN, EXIT_TIMEOUT = 0, 2, 4, 5, 6
+ELEVATED_MESSAGES = {
+    EXIT_BAD_JOB: "The helper could not read what to clean. Nothing was deleted.",
+    EXIT_FAILED: "The cleanup could not finish, even with administrator permission.",
+    EXIT_NOT_ADMIN: "Windows did not give the helper administrator permission. Nothing was deleted.",
+    EXIT_TIMEOUT: "The helper is taking very long, so Toolbox stopped waiting. It may still finish: press Scan later.",
+}
+RESULT_PREFIX = "toolbox_cleanup_"
+
+
+def encode_job(ids, out_path):
+    import base64
+    import json
+    return base64.urlsafe_b64encode(json.dumps({"ids": list(ids), "out": out_path}).encode("utf-8")).decode("ascii")
+
+
+def decode_job(text):
+    """(ids, out path) from the helper's argument, or None when it is not a job."""
+    import base64
+    import json
+    try:
+        data = json.loads(base64.urlsafe_b64decode(str(text).encode("ascii")).decode("utf-8"))
+        ids, out = data["ids"], data["out"]
+    except Exception:                                   # noqa: BLE001
+        return None
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) or not isinstance(out, str):
+        return None
+    return ids, out
+
+
+def _result_path_ok(path, tempdir=None):
+    """The helper only writes its answer into the TEMP folder, to a file named like ours (it has administrator rights)."""
+    import tempfile
+    tempdir = tempdir or tempfile.gettempdir()
+    folder = os.path.normcase(os.path.abspath(os.path.dirname(path)))
+    return (folder == os.path.normcase(os.path.abspath(tempdir)) and os.path.basename(path).startswith(RESULT_PREFIX)
+            and path.lower().endswith(".json"))
+
+
+def elevated_main(job, admin_check=None, cleaner=None, env=None, tempdir=None):
+    """What the helper does (called from main.py). Returns the exit code."""
+    import json
+    decoded = decode_job(job)
+    if decoded is None:
+        return EXIT_BAD_JOB
+    ids, out = decoded
+    known = {c.id for c in categories(env)}
+    ids = [i for i in ids if i in known]
+    if not ids:
+        return EXIT_BAD_JOB
+    if not (admin_check or is_admin)():
+        return EXIT_NOT_ADMIN
+    try:
+        res = (cleaner or clean)(ids, env=env, admin=True)
+    except Exception:                                   # noqa: BLE001
+        return EXIT_FAILED
+    try:
+        if _result_path_ok(out, tempdir):
+            slim = {"freed": res["freed"], "removed": res["removed"], "skipped": res["skipped"]}
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump(slim, f)
+    except Exception:                                   # noqa: BLE001 - the answer is a nicety, the cleaning is done
+        pass
+    return EXIT_OK
+
+
+def helper_command(frozen=None, executable=None, script_root=None):
+    """(program, [arguments before the job text]) that starts the helper."""
+    import sys
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    exe = executable or sys.executable
+    if frozen:
+        return exe, [ELEVATED_FLAG]
+    root = script_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    code = ("import sys; sys.path.insert(0, %r); from toolbox_app.cleanup_engine import elevated_main; "
+            "sys.exit(elevated_main(sys.argv[1]))" % root)
+    return exe, ["-c", code]
+
+
+def run_elevated(ids, launcher=None, tempdir=None):
+    """Ask Windows for administrator permission and clean `ids` there. Returns (exit code, result or None); raises
+    registry_engine.ElevationDeclined when the person said No. `launcher(program, args, job)` is replaced in tests."""
+    import json
+    import tempfile
+    from toolbox_app import registry_engine
+    folder = tempdir or tempfile.gettempdir()
+    out = os.path.join(folder, "%s%d.json" % (RESULT_PREFIX, os.getpid()))
+    try:
+        os.remove(out)
+    except OSError:
+        pass
+    program, args = helper_command()
+    run = launcher or (lambda p, a, j: registry_engine._shell_runas(p, a, j, wait_seconds=1800))
+    code = run(program, args, encode_job(ids, out))
+    result = None
+    try:
+        with open(out, encoding="utf-8") as f:
+            result = json.load(f)
+    except (OSError, ValueError):
+        result = None
+    try:
+        os.remove(out)
+    except OSError:
+        pass
+    return code, result
+
+
 # ---------------------------------------------------------------------------------------------- the Recycle Bin
 def recycle_bin_size():
     """(items, bytes) in the Recycle Bin, or None where that can't be read (not Windows)."""
