@@ -14,6 +14,7 @@ No tkinter in here. Three providers share one small interface:
   RVC          runs on this PC with an engine and free community voice files that Toolbox downloads itself (rvc_setup.py); no account.
 
 None of these is real time: the person records a sentence, it is converted, and the result is played into the output.
+The one exception is the experimental Live mode of RVC (character_live.py): phrase by phrase, with a short delay.
 """
 import json
 import os
@@ -74,6 +75,55 @@ def _wav_to_frames(data):
     if width != 2 or ch not in (1, 2):
         return None
     return np.frombuffer(ae.Converter(ch, rate, CHANNELS, RATE).convert(raw), dtype=np.int16).reshape(-1, CHANNELS).copy()
+
+
+def frames_to_wav48(frames):
+    """(n, 2) int16 frames at 48 kHz -> a stereo 16 bit wav file as bytes (what the Soundboard keeps)."""
+    import io
+    arr = np.ascontiguousarray(np.asarray(frames, dtype=np.int16))
+    if arr.ndim != 2 or arr.shape[1] != CHANNELS or not len(arr):
+        raise CharError("There is no sound to save yet.")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(CHANNELS)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(arr.tobytes())
+    return buf.getvalue()
+
+
+def export_audio(frames, path, ffmpeg=None, runner=None):
+    """Save converted sound as an .mp3 (needs ffmpeg, which Toolbox ships) or a .wav. Returns the path. Raises CharError."""
+    path = Path(path)
+    wav = frames_to_wav48(frames)
+    if path.suffix.lower() == ".wav":
+        try:
+            path.write_bytes(wav)
+        except OSError as e:
+            raise CharError(f"The file could not be saved ({e}).") from None
+        return path
+    if path.suffix.lower() != ".mp3":
+        raise CharError("Choose a file name that ends in .mp3 or .wav.")
+    if ffmpeg is None:
+        from toolbox_app.core import find_ffmpeg
+        ffmpeg = find_ffmpeg()
+    if not ffmpeg:
+        raise CharError("ffmpeg wasn't found, so an MP3 can't be made here. Save it as a .wav instead.")
+    work = Path(tempfile.mkdtemp(prefix="toolbox-voice-"))
+    try:
+        src = work / "voice.wav"
+        src.write_bytes(wav)
+        cmd = [ffmpeg, "-nostdin", "-y", "-v", "error", "-i", str(src), "-vn", "-codec:a", "libmp3lame", "-q:a", "2", str(path)]
+        try:
+            r = (runner or subprocess.run)(cmd, capture_output=True, text=True, timeout=300, creationflags=NO_WINDOW)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise CharError(f"The MP3 could not be made ({e}).") from None
+        if r.returncode != 0 or not path.exists():
+            tail = (r.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
+            raise CharError(f"The MP3 could not be made ({tail[0][:120]}).")
+        return path
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def decode_reply(data, kind="audio", ffmpeg_wav=None):

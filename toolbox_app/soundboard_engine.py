@@ -338,7 +338,7 @@ def voice_path_report(rep, voice_on, cable_found=False):
     if rep.get("monitor_error"):
         lines.append(rep["monitor_error"] + " (the main output was not affected)")
     if rep.get("mic_hold"):
-        lines.append("Your microphone is held back right now because a voice recording for Character voices is running")
+        lines.append("Your microphone is held back right now because Character voices (a recording or Live) is using it")
     problem = ""
     if rep["error"] or not rep["running"]:
         problem = rep["error"] or "The sound stopped."
@@ -388,6 +388,7 @@ class Mixer:
         self.mic_processor = None             # the voice changer: a function (n, 2) frames -> (n, 2) frames for the microphone
         self.monitor_voice = False            # also play the (changed) microphone on the monitor output
         self.mic_hold = False                 # while recording for the character voices the microphone is kept out of the mix
+        self._tap = None                      # the live character voice: gets every block the microphone delivers (48 kHz stereo int16 bytes)
         self._cap = None                      # the recording (bytearray of 48 kHz stereo int16) while one is running
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -519,6 +520,19 @@ class Mixer:
             self.mic_hold = False
         return np.frombuffer(data[: len(data) // 4 * 4], dtype=np.int16).reshape(-1, CHANNELS).copy()
 
+    def begin_tap(self, fn):
+        """Hand every block of microphone sound to fn(bytes) (before any voice effect) and keep the microphone out of the output
+        for as long as it lasts (the live character voice speaks instead). fn must return quickly."""
+        with self._lock:
+            self._tap = fn
+            self.mic_hold = True
+            self._hold_since = 0.0            # (no time limit: this is not a recording)
+
+    def end_tap(self):
+        with self._lock:
+            self._tap = None
+            self.mic_hold = False
+
     def set_mic_volume(self, v):
         self.mic_volume = max(0.0, float(v))
 
@@ -539,6 +553,12 @@ class Mixer:
                     self._mic_last_sound = time.time()
         except ValueError:
             pass
+        tap = self._tap
+        if tap is not None:
+            try:
+                tap(out)
+            except Exception:  # noqa: BLE001 - the live voice must never break the microphone path
+                pass
         with self._lock:
             if self._cap is not None and len(self._cap) < self.CAPTURE_LIMIT:
                 self._cap += out

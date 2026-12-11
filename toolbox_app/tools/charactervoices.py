@@ -3,13 +3,18 @@ and hear it in that character's voice, played into the output of the Soundboard 
 
 Nothing online is shown until the person has added the key of that service (or, for RVC, the folder with their own models):
 until then the page only has the built-in voices above it."""
+import collections
 import threading
+import time
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk
 
+import numpy as np
+
 from toolbox_app import apikeys
 from toolbox_app import character_engine as ce
+from toolbox_app import character_live as cl
 from toolbox_app import rvc_setup as rs
 from toolbox_app.core import load_config, save_config
 
@@ -17,6 +22,7 @@ MUTED = "#666666"
 BAD = "#b42318"
 GOOD = "#16a34a"
 SOUND_ID = "character-voice"
+LIVE_ID = "character-voice-live"
 
 
 class CharacterPanel(tk.Frame):
@@ -24,6 +30,8 @@ class CharacterPanel(tk.Frame):
     ask_folder = staticmethod(lambda **kw: filedialog.askdirectory(**kw))
     ask_file = staticmethod(lambda **kw: filedialog.askopenfilename(**kw))
     provider_factory = None            # tests put a function (id) -> provider here
+    session_factory = None             # tests put a function (provider, voice_id, on_frames, on_problem) -> a LiveSession here
+    ask_save = staticmethod(lambda **kw: filedialog.asksaveasfilename(**kw))
 
     def __init__(self, parent, tool, page=None):
         super().__init__(parent)
@@ -36,6 +44,13 @@ class CharacterPanel(tk.Frame):
         self.voices, self.voice_id = [], None
         self.busy = self.recording = False
         self.last_frames = None
+        self.live = None                         # the running LiveSession (Live mode, experimental)
+        self.live_starting = False
+        self._inbox = collections.deque()        # converted phrases / problems from the worker, taken by the window's own loop
+        self._live_job = None
+        self._play_until = 0.0
+        self.last_delay = 0.0
+        self._problem_until = 0.0
         self._key_row = None
         self._auto_stop = None
         self.working = False                     # the engine install or a voice download is running
@@ -53,7 +68,8 @@ class CharacterPanel(tk.Frame):
         tk.Label(inner, text="Character voices", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x")
         tk.Label(inner, anchor="w", justify="left", wraplength=640, fg=MUTED, font=("Segoe UI", 9),
                  text="Sound like a character from a game or a show. These use an online AI voice service (or RVC on this PC), so "
-                      "they are not live: you record a sentence, it is converted, and the result is played into your output. "
+                      "they are not live by default: you record a sentence, it is converted, and the result is played into your output. "
+                      "RVC also has an experimental Live mode (a short delay, see below). "
                       "The voices above work offline; online voices only show up here after you add your key. Voices are made by "
                       "other people: respect the rules of the service and of the people who own the characters.").pack(fill="x", pady=(2, 8))
         row = tk.Frame(inner)
@@ -127,6 +143,17 @@ class CharacterPanel(tk.Frame):
         self.text_entry.bind("<Return>", lambda e: self.speak())
         self.speak_btn = tk.Button(self.act, text="Say it", width=10, font=("Segoe UI", 10, "bold"), command=self.speak)
         self.replay_btn = tk.Button(self.act, text="Play again", command=self.replay, state="disabled")
+        self.live_btn = tk.Button(self.act, text="Live (experimental)", command=self.toggle_live)
+        self.keep_row = tk.Frame(self.body)
+        self.save_btn = tk.Button(self.keep_row, text="Save as MP3...", command=self.save_audio, state="disabled")
+        self.add_sb_btn = tk.Button(self.keep_row, text="Add to the soundboard", command=self.add_to_soundboard, state="disabled")
+        self.save_btn.pack(side="left")
+        self.add_sb_btn.pack(side="left", padx=(8, 0))
+        self.live_note = tk.Label(self.body, anchor="w", justify="left", wraplength=640, fg=MUTED, font=("Segoe UI", 9),
+                                  text="Live (experimental): your microphone is cut into phrases when you pause; every phrase is converted and played "
+                                       "as soon as it is ready, so the other side hears the character a moment after you speak (about the length of the "
+                                       "phrase plus the conversion time: short with a graphics card, several seconds on a processor). Your real voice "
+                                       "is not sent while Live is on. Use headphones, so the microphone doesn't hear the speakers.")
         self.grid_btn = tk.Button(self.body, text="Add the picked voice to the voice grid above", command=self.add_picked_to_grid,
                                   state="disabled")
         if self.page is not None:
@@ -170,6 +197,7 @@ class CharacterPanel(tk.Frame):
             self._provider_changed(save=True)
 
     def _provider_changed(self, save=True):
+        self.stop_live()
         if save:
             save_config({"character_provider": self.pid})
         cls = ce.provider_class(self.pid)
@@ -420,21 +448,39 @@ class CharacterPanel(tk.Frame):
             self.online_get_btn.config(state="normal" if idle and self.online_list.curselection() else "disabled")
             self.online_search_btn.config(state="normal" if idle else "disabled")
         self.search_btn.config(state="normal" if idle and not self.recording else "disabled")
-        self.record_btn.config(state="normal" if (idle or self.recording) and self.voice_id else "disabled")
-        self.speak_btn.config(state="normal" if idle and self.voice_id else "disabled")
+        live = self.live_on
+        self.record_btn.config(state="normal" if (idle or self.recording) and self.voice_id and not live and not self.live_starting else "disabled")
+        self.speak_btn.config(state="normal" if idle and self.voice_id and not live else "disabled")
+        self.live_btn.config(text="Stop Live" if live else ("Starting Live..." if self.live_starting else "Live (experimental)"),
+                             state="normal" if (live or (idle and self.voice_id and not self.recording and not self.live_starting)) else "disabled")
+        have = self.last_frames is not None and len(self.last_frames) > 0
+        self.save_btn.config(state="normal" if have and not self.busy else "disabled")
+        self.add_sb_btn.config(state="normal" if have and not self.busy and getattr(self.tool, "lib", None) is not None else "disabled")
         self.grid_btn.config(state="normal" if idle and self.voice_id and self.page is not None else "disabled")
-        self.replay_btn.config(state="normal" if idle and self.last_frames is not None else "disabled")
+        self.replay_btn.config(state="normal" if idle and self.last_frames is not None and not live else "disabled")
 
     def _mode_changed(self):
-        for w in (self.record_btn, self.text_entry, self.speak_btn, self.replay_btn):
+        if self.live_on or self.live_starting:
+            self.stop_live()
+        for w in (self.record_btn, self.text_entry, self.speak_btn, self.replay_btn, self.live_btn):
             w.pack_forget()
+        self.keep_row.pack_forget()
+        self.live_note.pack_forget()
         if self.mode_var.get() == "change":
             self.record_btn.pack(side="left")
         else:
             self.text_entry.pack(side="left", fill="x", expand=True, ipady=2)
             self.speak_btn.pack(side="left", padx=(8, 0))
         self.replay_btn.pack(side="left", padx=(8, 0))
+        if self.has_live():
+            self.live_btn.pack(side="left", padx=(8, 0))
+        self.keep_row.pack(fill="x", pady=(6, 0), after=self.act)
+        if self.has_live():
+            self.live_note.pack(fill="x", pady=(6, 0), after=self.keep_row)
         self._buttons()
+
+    def has_live(self):
+        return ce.provider_class(self.pid) is ce.Rvc and self.mode_var.get() == "change"
 
     # ------------------------------------------------------------------ searching
     def search(self, note=""):
@@ -454,6 +500,7 @@ class CharacterPanel(tk.Frame):
                 self._say((note + " " if note else "") + (str(err) if isinstance(err, ce.CharError) else f"Something went wrong: {err}"), BAD)
                 return
             self.voices = list(res)
+            self.stop_live()
             self.voice_id = None
             self.listbox.delete(0, "end")
             for v in self.voices:
@@ -482,6 +529,7 @@ class CharacterPanel(tk.Frame):
         if self.busy or self.working or self.recording:
             self._say("Wait until the current job is finished, then pick the voice again.", BAD)
             return False
+        self.stop_live()
         if pid != self.pid:
             self.pid = pid
             self.service_var.set(ce.provider_class(pid).label)
@@ -505,6 +553,7 @@ class CharacterPanel(tk.Frame):
         self._say(f"\"{v.name}\" is now in the voice grid above." if added else f"\"{v.name}\" is already in the voice grid.", GOOD if added else MUTED)
 
     def _picked(self):
+        self.stop_live()
         sel = self.listbox.curselection()
         self.voice_id = self.voices[sel[0]].id if sel and sel[0] < len(self.voices) else None
         self._buttons()
@@ -607,7 +656,192 @@ class CharacterPanel(tk.Frame):
         if self.last_frames is not None and not self.busy:
             self._play(self.last_frames)
 
+    # ------------------------------------------------------------------ Live (experimental) and keeping the result
+    @property
+    def live_on(self):
+        return self.live is not None
+
+    def make_session(self, prov, vid, on_frames, on_problem):
+        if self.session_factory is not None:
+            return self.session_factory(prov, vid, on_frames, on_problem)
+        return cl.LiveSession(cl.live_command(prov, vid), on_frames, on_problem, env=rs.child_env(), cwd=str(rs.base_dir()))
+
+    def toggle_live(self):
+        if self.live_on or self.live_starting:
+            self.stop_live("Live is off.")
+            return
+        if self.busy or self.recording or not self.voice_id or not self.has_live():
+            return
+        m = self._mixer(need_mic=True)
+        if m is None:
+            return
+        prov, vid = self.provider(), self.voice_id
+        name = next((v.name for v in self.voices if v.id == vid), "this voice")
+        self.live_starting = True
+        self._inbox.clear()
+        self._buttons()
+        self._say(f"Starting Live with \"{name}\"... the first start loads the voice, which can take half a minute.")
+
+        def on_frames(frames, delay):
+            self._inbox.append(("frames", frames, delay))
+
+        def on_problem(text):
+            self._inbox.append(("problem", text))
+
+        def work():
+            sess = self.make_session(prov, vid, on_frames, on_problem)
+            sess.start()
+            if not sess.wait_ready():
+                tail = " ".join(list(getattr(sess, "stderr_tail", []))[-2:])
+                sess.stop()
+                raise ce.CharError("The voice could not be loaded for Live" + (f" ({tail[:200]})." if tail else "."))
+            return sess
+
+        def done(sess, err):
+            self.live_starting = False
+            if not self.winfo_exists():
+                if sess is not None:
+                    sess.stop()
+                return
+            if err is not None:
+                self._buttons()
+                self._say(str(err) if isinstance(err, ce.CharError) else f"Something went wrong: {err}", BAD)
+                return
+            mm = getattr(self.tool, "mixer", None)
+            if mm is None or not self.voice_id:
+                sess.stop()
+                self._buttons()
+                return
+            self.live = sess
+            self.cutter = cl.PhraseCutter()
+            self.pq = cl.PhraseQueue()
+            self.log = cl.SessionLog()
+            self.last_delay = 0.0
+            self.last_frames = None
+            mm.begin_tap(self._mic_block)
+            self._buttons()
+            self._say(f"Live is on with \"{name}\": speak, and pause between sentences. Your real voice is not sent. "
+                      "Press \"Stop Live\" to finish.", GOOD)
+            self._live_job = self.after(60, self._live_tick)
+        self.tool.background(work, done)
+
+    def _mic_block(self, data):
+        """Called by the mixer for every block from the microphone (not on the Tk thread)."""
+        sess, cutter = self.live, getattr(self, "cutter", None)
+        if sess is None or cutter is None:
+            return
+        frames = np.frombuffer(data, dtype=np.int16).reshape(-1, ce.CHANNELS)
+        for phrase in cutter.feed(frames):
+            sess.send_phrase(phrase)
+
+    def _live_tick(self):
+        self._live_job = None
+        if not self.live_on or not self.winfo_exists():
+            return
+        problem = None
+        while self._inbox:
+            item = self._inbox.popleft()
+            if item[0] == "frames":
+                self.pq.add(item[1])
+                self.log.add(item[1])
+                self.last_frames = self.log.frames()
+                self.last_delay = item[2]
+            else:
+                problem = item[1]
+        m = getattr(self.tool, "mixer", None)
+        if m is not None and time.time() >= self._play_until - 0.02:
+            nxt = self.pq.next()
+            if nxt is not None:
+                m.play(LIVE_ID, nxt, 1.0)
+                self._play_until = time.time() + len(nxt) / ce.RATE
+        sess = self.live
+        if sess is not None and sess.closed.is_set():
+            self.stop_live("Live stopped: " + (problem or "the voice worker ended."), BAD)
+            return
+        if problem:
+            self._say("One phrase could not be converted: " + problem[:160], BAD)
+            self._problem_until = time.time() + 6
+        elif sess is not None and time.time() >= self._problem_until:
+            done_n = getattr(sess, "converted", 0)
+            skipped = getattr(sess, "skipped", 0) + self.pq.dropped
+            self._say(f"Live is on: {done_n} phrase{'s' if done_n != 1 else ''} converted"
+                      + (f", last delay {self.last_delay:.1f} s" if done_n else "")
+                      + (f", {skipped} skipped because the voice was too slow (a graphics card helps)" if skipped else "") + ".", GOOD)
+        self._buttons()
+        self._live_job = self.after(80, self._live_tick)
+
+    def stop_live(self, note="", colour=MUTED):
+        was = self.live is not None or self.live_starting
+        sess, self.live = self.live, None
+        if self._live_job is not None:
+            try:
+                self.after_cancel(self._live_job)
+            except Exception:                                  # noqa: BLE001
+                pass
+            self._live_job = None
+        m = getattr(self.tool, "mixer", None)
+        if sess is not None:
+            if m is not None:
+                m.end_tap()
+            threading.Thread(target=sess.stop, daemon=True).start()
+        if not was:
+            return
+        self._inbox.clear()
+        self.live_starting = False
+        if self.winfo_exists():
+            if note:
+                keep = self.last_frames is not None and len(self.last_frames) > 0 and colour == MUTED
+                self._say(note + (" What was said is kept: use \"Save as MP3...\" or \"Add to the soundboard\"." if keep else ""), colour)
+            self._buttons()
+
+    def _keep_name(self):
+        v = next((v for v in self.voices if v.id == self.voice_id), None)
+        return (v.name if v is not None else "Character voice").strip()[:40] or "Character voice"
+
+    def save_audio(self):
+        if self.last_frames is None or not len(self.last_frames):
+            return
+        frames, base = self.last_frames, self._keep_name()
+        safe = "".join(c for c in base if c.isalnum() or c in " -_").strip() or "voice"
+        path = self.ask_save(title="Save the voice as", defaultextension=".mp3", initialfile=f"{safe}.mp3",
+                             filetypes=[("MP3 sound", "*.mp3"), ("WAV sound", "*.wav")])
+        if not path:
+            return
+        self._say("Saving...")
+
+        def done(res, err):
+            if not self.winfo_exists():
+                return
+            if err is not None:
+                self._say(str(err) if isinstance(err, ce.CharError) else f"Something went wrong: {err}", BAD)
+            else:
+                self._say(f"Saved {Path(res).name} ({len(frames) / ce.RATE:.1f} s).", GOOD)
+        self.tool.background(lambda: str(ce.export_audio(frames, path)), done)
+
+    def add_to_soundboard(self):
+        lib = getattr(self.tool, "lib", None)
+        if lib is None or self.last_frames is None or not len(self.last_frames):
+            return
+        frames = self.last_frames
+        try:
+            wav = ce.frames_to_wav48(frames)
+            tmp = lib.new_wav_path()
+            tmp.write_bytes(wav)
+            item = lib.add_wav(tmp, self._keep_name(), "character voice", len(frames) / ce.RATE)
+        except (ce.CharError, OSError) as e:
+            self._say(f"It could not be added to the soundboard ({e}).", BAD)
+            return
+        refresh = getattr(self.tool, "refresh_grid", None)
+        if refresh is not None:
+            try:
+                self.tool.last_added = [item["id"]]
+                refresh(scroll_to=item["id"])
+            except Exception:                                  # noqa: BLE001
+                pass
+        self._say(f"Added \"{item['name']}\" ({len(frames) / ce.RATE:.1f} s) to the soundboard.", GOOD)
+
     def destroy(self):
+        self.stop_live()
         self._cancel.set()                      # an install or a download in progress stops with the window
         if self.recording:
             m = getattr(self.tool, "mixer", None)
