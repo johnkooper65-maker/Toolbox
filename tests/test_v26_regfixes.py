@@ -40,7 +40,7 @@ shown = []; messagebox.showinfo = lambda *a, **k: shown.append(a)
 
 tool = rx.RegistryExplorerTool(root, lambda: None); tool.pack(fill="both", expand=True); pump(.4)
 tabs = [tool.notebook.tab(i, "text").strip() for i in tool.notebook.tabs()]
-check("Quick fixes is the first tab and Registry the second", tabs == ["Quick fixes", "Registry"], tabs)
+check("Quick fixes is the first tab, Registry the second, Startup the third", tabs == ["Quick fixes", "Registry", "Startup"], tabs)
 check("the Quick fixes tab is the one showing", tool.notebook.index(tool.notebook.select()) == 0)
 check("at least 35 quick fixes now, each with a row", len(re_.QUICK_FIXES) >= 35 and len(tool.fix_rows) == len(re_.QUICK_FIXES))
 check("all of them listed", tool.filter_fixes() == len(re_.QUICK_FIXES))

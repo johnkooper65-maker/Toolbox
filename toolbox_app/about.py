@@ -3,7 +3,7 @@ import tkinter as tk
 
 # Versioning:  new tool -> next main version (11.0)  |  update without a new tool -> +0.1 (10.1)
 #              hotfix / patch -> main version stays, add a patch number (10.1.1)
-VERSION = "35.0"
+VERSION = "35.1"
 
 # Where updates come from: your GitHub repository as "owner/name" (publish Toolbox Setup.exe as a release there,
 # see publish_release.bat). Leave it empty to turn update checks off.

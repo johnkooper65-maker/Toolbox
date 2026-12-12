@@ -9,7 +9,7 @@ from PIL import ImageTk
 
 from toolbox_app import ocr_tab
 from toolbox_app import pdf_engine as pe
-from toolbox_app import theme
+from toolbox_app import dpi, theme
 from toolbox_app import wordedit
 from toolbox_app.core import BaseTool, load_config, log_error, open_folder, save_config
 
@@ -880,21 +880,21 @@ class PdfEditorTool(BaseTool):
         c.configure(scrollregion=(0, 0, 1, 1))
         w, h = max(c.winfo_width(), 400), max(c.winfo_height(), 240)
         pal = self.pal
-        y = max(40, h // 2 - 90)
+        y = max(dpi.px(40), h // 2 - dpi.px(90))
         c.create_text(w // 2, y, text="Open a PDF or Word file to start", font=("Segoe UI", 15, "bold"), fill=pal["fg"], tags="ph")
-        c.create_text(w // 2, y + 30, text="Change its text, add notes, drawings, pictures and signatures, fill in forms, "
-                      "or rearrange, split and join pages.", fill=pal["muted"], width=min(w - 40, 520), justify="center", tags="ph")
+        c.create_text(w // 2, y + dpi.px(30), text="Change its text, add notes, drawings, pictures and signatures, fill in forms, "
+                      "or rearrange, split and join pages.", fill=pal["muted"], width=min(w - 40, dpi.px(520)), justify="center", tags="ph")
         btn = tk.Button(c, text="Open a file...", font=("Segoe UI", 11, "bold"), padx=18, pady=6, command=self.open_dialog)
         theme.apply_theme_tree(btn, pal)
-        c.create_window(w // 2, y + 80, window=btn, tags="ph")
+        c.create_window(w // 2, y + dpi.px(80), window=btn, tags="ph")
         recent = [p for p in self.cfg.get("recent", []) if Path(p).exists()][:5]
         if recent:
-            c.create_text(w // 2, y + 128, text="Recent files", fill=pal["muted"], tags="ph")
+            c.create_text(w // 2, y + dpi.px(128), text="Recent files", fill=pal["muted"], tags="ph")
             for i, p in enumerate(recent):
                 lb = tk.Label(c, text=Path(p).name, fg=pal["link"], bg=pal["bg"], cursor="hand2", font=("Segoe UI", 10, "underline"))
                 lb.bind("<Button-1>", lambda e, p=p: self.open_path(p))
                 lb.configure(bg=theme.mix(pal["bg"], pal["fg"], 0.10))
-                c.create_window(w // 2, y + 152 + i * 24, window=lb, tags="ph")
+                c.create_window(w // 2, y + dpi.px(152) + i * dpi.px(24), window=lb, tags="ph")
         self.tcanvas.delete("all")
         self.tcanvas.configure(scrollregion=(0, 0, 1, 1))
         self.update_buttons()

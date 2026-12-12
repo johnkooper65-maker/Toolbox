@@ -90,6 +90,26 @@ PIPS = {
 }
 
 
+_BACK_PHOTOS = {}                                              # (width, height in pixels) -> the picture of the player's own card back
+
+
+def custom_back_photo(w, h):
+    """The player's own card back as a Tk picture of w x h pixels (kept, so a table of cards makes it once). None when there is none."""
+    from toolbox_app import card_back_engine as cbe
+    if w < 4 or h < 4 or not cbe.exists():
+        return None
+    ver = cbe.version()
+    if _BACK_PHOTOS.get("version") != ver:
+        _BACK_PHOTOS.clear()
+        _BACK_PHOTOS["version"] = ver
+    key = (int(w), int(h))
+    if key not in _BACK_PHOTOS:
+        from PIL import Image, ImageTk
+        im = Image.open(str(cbe.path())).convert("RGB").resize(key, Image.LANCZOS)
+        _BACK_PHOTOS[key] = ImageTk.PhotoImage(im)
+    return _BACK_PHOTOS[key]
+
+
 class CardArt:
     CW, CH = 80, 108
     RED, BLACK, FACE, BACK, BACK2 = "#c62828", "#1b1b1b", "#f6f4ea", "#1f3f9a", "#3a63d6"
@@ -139,9 +159,10 @@ class CardArt:
             return
         import random
         from toolbox_app import daily_engine as de
-        cols = de.RAINBOW if self.win_fx == "rainbow" else de.GOLDS
+        cols = de.win_colours(self.win_fx)
+        glyph = de.win_glyph(self.win_fx)
         for _ in range(3):
-            self.text(x + random.uniform(-6, self.CW + 6), y + random.uniform(-6, self.CH + 6), "\u2726", random.choice((8, 10, 12)), random.choice(cols))
+            self.text(x + random.uniform(-6, self.CW + 6), y + random.uniform(-6, self.CH + 6), glyph, random.choice((8, 10, 12)), random.choice(cols))
 
     def emblem(self, cx, cy, hw, hh, rank):
         """The crown of a king, the tiara of a queen or the cap of a jack, centred on (cx, cy), half as wide as hw and as high as hh."""
@@ -189,14 +210,37 @@ class CardArt:
         CW, CH = self.CW, self.CH
         u = CW / 80.0
         self.rect(x, y, CW, CH, self.FACE, "#2a2a2a")
+        if self.BACK_KEY == "custom" and self.custom_back(x, y):                # your own picture (the day 125 reward)
+            return
         self.rect(x + 4 * u, y + 4 * u, CW - 8 * u, CH - 8 * u, self.BACK)
         self.rect(x + 9 * u, y + 9 * u, CW - 18 * u, CH - 18 * u, self.BACK2)
+        if self.BACK_KEY == "solar":                                   # the year reward: a sunburst of nested golds
+            golds = ("#ffcc33", "#ff9f1c", "#fff1a8", "#e0ad1f", "#ffd23a")
+            for i, col in enumerate(golds):
+                inset = (9 + i * 2.6) * u
+                self.rect(x + inset, y + inset, CW - 2 * inset, CH - 2 * inset, col)
         if self.BACK_KEY == "prism":                                   # the Centurion back: a stripe of every colour
             from toolbox_app import daily_engine as de
             w = (CW - 18 * u) / len(de.RAINBOW)
             for i, col in enumerate(de.RAINBOW):
                 self.rect(x + 9 * u + i * w, y + 9 * u, w + 0.6, CH - 18 * u, col)
         self.rect(x + 13 * u, y + 13 * u, CW - 26 * u, CH - 26 * u, self.BACK)
+
+    def img_k(self):
+        """Pixels per unit of the picture of a card back (the canvas may be scaled afterwards, see MiniArt)."""
+        return self.k
+
+    def custom_back(self, x, y):
+        """Draw the player's own card back inside the white edge of a card. False when there is none (the usual back is drawn instead)."""
+        try:
+            photo = custom_back_photo(round((self.CW - 8 * self.CW / 80.0) * self.img_k()), round((self.CH - 8 * self.CW / 80.0) * self.img_k()))
+            if photo is None or not hasattr(self, "image"):
+                return False
+            u = self.CW / 80.0
+            self.image(x + 4 * u, y + 4 * u, photo)
+            return True
+        except Exception:                                    # noqa: BLE001 - the usual back is always there
+            return False
 
     def slot(self, x, y, label=""):
         self.rect(x, y, self.CW, self.CH, self.SLOT_FILL, self.SLOT_LINE)

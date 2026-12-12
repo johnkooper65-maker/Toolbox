@@ -45,11 +45,15 @@ check("next reward + days left from the running streak", nxt[1] == "four_colour"
 st = de.clean(None)
 for i in range(100):
     st, new, _ = de.complete(st, d0 + datetime.timedelta(days=i))
-check("100 days: all rewards unlocked", len(de.unlocked_ids(st)) == len(de.REWARDS) and de.next_reward(st, d0 + datetime.timedelta(days=99))[0] is None)
-check("done list is capped", len(st["done"]) <= de.KEEP_DAYS and st["total"] == 100)
+check("100 days: the first 19 rewards unlocked (V35.1: more come up to day 365)", len([r for r in de.REWARDS if r[0] <= 100]) == 19 and
+      len(de.unlocked_ids(st)) == 19 and de.next_reward(st, d0 + datetime.timedelta(days=99))[0][0] == 125)
+for i in range(100, 365):
+    st, new, _ = de.complete(st, d0 + datetime.timedelta(days=i))
+check("365 days: all rewards unlocked", len(de.unlocked_ids(st)) == len(de.REWARDS) and de.next_reward(st, d0 + datetime.timedelta(days=364))[0] is None)
+check("done list is capped", len(st["done"]) <= de.KEEP_DAYS and st["total"] == 365)
 check("the milestones are in order and unique", [r[0] for r in de.REWARDS] == sorted({r[0] for r in de.REWARDS}) and len({r[1] for r in de.REWARDS}) == len(de.REWARDS) and len(de.REWARDS) >= 19)
 check("every look has a reward that exists", all(v[1] is None or v[1] in {r[1] for r in de.REWARDS} for t in (de.BACKS, de.FELTS, de.FACES, de.TRAILS) for v in t.values()) and all(v[1] is None or v[1] in {r[1] for r in de.REWARDS} for v in de.WIN_FX.values()))
-check("ranks", de.rank(de.clean(None)) == "Newcomer" and de.rank(st) == "Centurion" and de.rank({"best": 8}) == "Card sharp")
+check("ranks", de.rank(de.clean(None)) == "Newcomer" and de.rank(st) == "Year legend" and de.rank({"best": 100}) == "Centurion" and de.rank({"best": 8}) == "Card sharp")
 check("new looks are available at the end", {"prism", "royal", "neon"} <= set(de.available(de.BACKS, st)) and "rose" in de.available(de.FACES, st) and "snow" in de.available(de.TRAILS, st))
 check("skins from rewards", set(de.skins(st)) == {"ace", "joker", "crown"})
 check("backs/felts/trails available once unlocked", "gold" in de.available(de.BACKS, st) and "black" in de.available(de.FELTS, st) and "hearts" in de.available(de.TRAILS, st))

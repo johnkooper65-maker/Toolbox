@@ -100,6 +100,40 @@ def px(value):
     return int(round(value * SCALE))
 
 
+def scale_canvas(canvas):
+    """A canvas that was drawn for a 100% screen, made as big as this one: positions, line widths, wrap widths and the pixel
+    font sizes (negative sizes) of everything on it are multiplied by SCALE. Point sizes already follow Tk's own scaling."""
+    if SCALE == 1.0:
+        return
+    try:
+        items = canvas.find_all()
+        canvas.scale("all", 0, 0, SCALE, SCALE)
+        for item in items:
+            kind = canvas.type(item)
+            if kind == "text":
+                try:
+                    font = canvas.itemcget(item, "font")
+                    parts = canvas.tk.splitlist(font)
+                    if len(parts) >= 2 and int(parts[1]) < 0:
+                        parts = list(parts)
+                        parts[1] = str(int(round(int(parts[1]) * SCALE)))
+                        canvas.itemconfigure(item, font=tuple(parts))
+                    w = float(canvas.itemcget(item, "width") or 0)
+                    if w:
+                        canvas.itemconfigure(item, width=int(round(w * SCALE)))
+                except (tk.TclError, ValueError):
+                    pass
+            elif kind in ("line", "rectangle", "oval", "polygon", "arc"):
+                try:
+                    w = float(canvas.itemcget(item, "width") or 0)
+                    if w > 0:
+                        canvas.itemconfigure(item, width=max(1, int(round(w * SCALE))))
+                except (tk.TclError, ValueError):
+                    pass
+    except tk.TclError:
+        pass
+
+
 def apply(root):
     """After the first window exists: make Tk's point sizes follow the same scale."""
     if SCALE <= 1.0 or not ENABLED:
@@ -184,6 +218,19 @@ def install():
         cnf, kw = _scaled_dict(self, cnf, kw)
         return _ORIG["grid"](self, cnf, **kw)
 
+    from tkinter import ttk
+    base_column = ttk.Treeview.column
+    _ORIG["column"] = base_column
+
+    def column(self, column, option=None, **kw):                           # noqa: B006
+        if option is None and ("width" in kw or "minwidth" in kw):         # a column width written for a 100% screen
+            kw = dict(kw)
+            for key in ("width", "minwidth"):
+                if isinstance(kw.get(key), (int, float)) and kw[key]:
+                    kw[key] = int(round(kw[key] * SCALE))
+        return base_column(self, column, option, **kw)
+
+    ttk.Treeview.column = column
     tk.BaseWidget.__init__ = init
     tk.Misc._configure = configure
     tk.Pack.pack_configure = tk.Pack.pack = pack
@@ -195,6 +242,9 @@ def uninstall():
     global _INSTALLED
     if not _INSTALLED:
         return
+    from tkinter import ttk
+    if "column" in _ORIG:
+        ttk.Treeview.column = _ORIG["column"]
     tk.BaseWidget.__init__ = _ORIG["init"]
     tk.Misc._configure = _ORIG["cfg"]
     tk.Pack.pack_configure = tk.Pack.pack = _ORIG["pack"]

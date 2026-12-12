@@ -355,6 +355,15 @@ class TicTacToeApp(App):
         self.over = True
         self.win_t0 = time.perf_counter()
         self.score[result] = self.score.get(result, 0) + 1
+        try:
+            if result == "draw":
+                self.tool.note("tictactoe", "draws", 1, True)
+            elif self.vs_computer() and result == self.human():
+                self.tool.note("tictactoe", "wins_cpu", 1, True)
+                if self.level.get() == "Impossible":
+                    self.tool.note("tictactoe", "win_impossible")
+        except Exception:                                    # noqa: BLE001 - (not inside the arcade: nothing to tell)
+            pass
         if result == "draw":
             self.status.config(text="It's a draw.")
             arcade_audio.play("tick")

@@ -12,6 +12,15 @@ PONG_W, PONG_H = int(ge.Pong.W), int(ge.Pong.H)
 HELD_RELEASE_MS = 40                                  # X11 reports a key that repeats as release + press: wait before believing it
 
 
+
+def tell(app, game, key, value=1, add=False):
+    """Tell the Mini arcade's achievements what happened (nothing happens when the game is not inside the arcade)."""
+    try:
+        app.tool.note(game, key, value, add)
+    except Exception:                                    # noqa: BLE001 - never let this stop a game
+        pass
+
+
 class Held:
     """The keys that are down right now (a key that is still repeating counts as down)."""
 
@@ -273,6 +282,13 @@ class MinesApp(App):
             self.elapsed = max(1, int(round(time.time() - self.started)))
         if b.won:
             name = self.preset.get()
+            tell(self, "mines", "wins", 1, True)
+            if name == "Beginner" and self.elapsed <= 30:
+                tell(self, "mines", "fast_beginner")
+            if name == "Intermediate":
+                tell(self, "mines", "win_intermediate")
+            if name == "Expert":
+                tell(self, "mines", "win_expert")
             note = "You cleared the field in %d s." % self.elapsed
             if name in ge.PRESETS and (not isinstance(self.best.get(name), int) or self.elapsed < self.best[name]):
                 self.best[name] = self.elapsed
@@ -467,6 +483,12 @@ class PongApp(App):
             if self.game.winner is not None:
                 self.running_game = False
                 self.go_btn.config(text="Play again")
+                if self.vs_computer() and self.game.winner == 0:
+                    tell(self, "pong", "wins_cpu", 1, True)
+                    if self.level.get() == "Hard":
+                        tell(self, "pong", "win_hard")
+                    if self.game.score[1] == 0:
+                        tell(self, "pong", "shutout")
         if self.running_game:
             self.loop_job = self.later(self.FRAME, self.loop)
 

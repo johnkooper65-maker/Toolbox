@@ -3,6 +3,8 @@
 import math
 import tkinter as tk
 
+from toolbox_app import dpi
+
 UI = "Segoe UI"
 W, PIC_H, NAME_H, DESC_H = 184, 92, 26, 54
 H = PIC_H + NAME_H + DESC_H
@@ -165,7 +167,7 @@ class Tile(tk.Canvas):
 
     def __init__(self, parent, key, name, desc, command):
         icon, color = ICONS.get(key, (_fallback, "#33414f"))
-        super().__init__(parent, width=W, height=H, highlightthickness=0, bd=0, bg=shade(color, 0.6), cursor="hand2")
+        super().__init__(parent, width=dpi.px(W), height=dpi.px(H), highlightthickness=0, bd=0, bg=shade(color, 0.6), cursor="hand2")
         self._own_bg = True
         self.key, self.name, self.desc, self.color, self.icon, self.command, self.hot = key, name, desc, color, icon, command, False
         self.bind("<Button-1>", lambda e: self.invoke())
@@ -207,3 +209,4 @@ class Tile(tk.Canvas):
         self.create_text(8, PIC_H + NAME_H / 2, text=self.name, anchor="w", fill="#ffffff", font=(UI, -14, "bold"), width=W - 12)
         self.create_text(8, PIC_H + NAME_H + 2, text=self.desc, anchor="nw", fill="#cfd8de", font=(UI, -11), width=W - 14)
         self.create_rectangle(1, 1, W - 1, H - 1, outline="#ffd23a" if self.hot else shade(self.color, 0.85), width=3 if self.hot else 1)
+        dpi.scale_canvas(self)

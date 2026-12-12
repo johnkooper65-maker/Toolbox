@@ -1,0 +1,329 @@
+"""The Mini arcade's achievements: things to do in every game ("Win FreeCell without free cells"), each worth stars, and a few that also unlock
+a small reward (a menu theme or a title style for the arcade's game-select screen). No Tk in here, so it can be tested without a window.
+
+The games report what happens with `record(state, game, key, value, add)`: a number that only counts the best it has been ("score", "tile") or a
+counter that adds up ("wins", "apples"). An achievement is reached when one of those numbers gets to its target. The state is a plain dict
+({"stats": {game: {key: number}}, "earned": {achievement id: day}}) that the arcade keeps in its settings."""
+import datetime
+
+# (id, game, title, what to do, the number it is about, target, stars, reward)
+# Rewards: "theme:<id>" (a menu theme, THEMES) or "title:<id>" (the style of the MINI ARCADE letters, TITLES). Every achievement gives stars as well.
+ACHIEVEMENTS = (
+    # ---- 2048
+    ("2048_256", "2048", "Warming up", "Make a 256 tile.", "tile", 256, 1, None),
+    ("2048_1024", "2048", "Four digits", "Make a 1024 tile.", "tile", 1024, 2, None),
+    ("2048_2048", "2048", "The big one", "Make the 2048 tile.", "tile", 2048, 3, "theme:ocean"),
+    ("2048_4096", "2048", "Beyond the limit", "Make a 4096 tile.", "tile", 4096, 3, None),
+    ("2048_moves", "2048", "Sliding is cardio", "Slide the tiles 1,000 times (all games together).", "moves", 1000, 1, None),
+    # ---- Snake
+    ("snake_10", "snake", "Nibble", "Eat 10 apples in one game.", "score", 10, 1, None),
+    ("snake_30", "snake", "Hungry", "Eat 30 apples in one game.", "score", 30, 2, None),
+    ("snake_60", "snake", "Python", "Eat 60 apples in one game.", "score", 60, 3, "title:neon"),
+    ("snake_apples", "snake", "An apple a day", "Eat 150 apples (all games together).", "apples", 150, 2, None),
+    # ---- Minesweeper
+    ("mines_win", "mines", "Clear!", "Clear a minefield.", "wins", 1, 1, None),
+    ("mines_fast", "mines", "Lightning", "Clear a Beginner field in 30 seconds or less.", "fast_beginner", 1, 2, None),
+    ("mines_mid", "mines", "Getting serious", "Clear an Intermediate field.", "win_intermediate", 1, 2, None),
+    ("mines_expert", "mines", "Expert sweeper", "Clear an Expert field.", "win_expert", 1, 3, "theme:forest"),
+    ("mines_10", "mines", "Bomb squad", "Clear 10 minefields.", "wins", 10, 2, None),
+    # ---- Pong
+    ("pong_win", "pong", "Serve and win", "Beat the computer.", "wins_cpu", 1, 1, None),
+    ("pong_hard", "pong", "No mercy", "Beat the computer on Hard.", "win_hard", 1, 2, None),
+    ("pong_shutout", "pong", "Shutout", "Win a match without letting the computer score.", "shutout", 1, 3, None),
+    ("pong_10", "pong", "Table champion", "Win 10 matches against the computer.", "wins_cpu", 10, 2, None),
+    # ---- Pinball
+    ("pin_5000", "pinball", "Pocket money", "Score 5,000 in one game.", "score", 5000, 1, None),
+    ("pin_25000", "pinball", "Silver ball", "Score 25,000 in one game.", "score", 25000, 2, None),
+    ("pin_100000", "pinball", "Wizard", "Score 100,000 in one game.", "score", 100000, 3, "theme:midnight"),
+    ("pin_bumpers", "pinball", "Bumper car", "Hit the bumpers 300 times (all games together).", "bumpers", 300, 1, None),
+    ("pin_lanes", "pinball", "Lane keeper", "Light all the lanes 5 times (all games together).", "lanes", 5, 2, None),
+    # ---- Pac-Man
+    ("pac_1000", "pacman", "Waka waka", "Score 1,000 in one game.", "score", 1000, 1, None),
+    ("pac_5000", "pacman", "Maze master", "Score 5,000 in one game.", "score", 5000, 2, None),
+    ("pac_clear", "pacman", "Board cleared", "Eat every dot of a maze.", "clears", 1, 2, None),
+    ("pac_ghosts", "pacman", "Ghost buster", "Eat 25 ghosts (all games together).", "ghosts", 25, 2, "title:ice"),
+    ("pac_fruit", "pacman", "Fruit salad", "Eat 5 pieces of fruit (all games together).", "fruit", 5, 1, None),
+    # ---- Space Invaders
+    ("inv_500", "invaders", "First contact", "Score 500 in one game.", "score", 500, 1, None),
+    ("inv_2000", "invaders", "Defender", "Score 2,000 in one game.", "score", 2000, 2, None),
+    ("inv_wave3", "invaders", "Third wave", "Reach wave 3.", "wave", 3, 2, None),
+    ("inv_ufo", "invaders", "Flying saucer", "Shoot the red saucer 3 times (all games together).", "ufo", 3, 2, None),
+    # ---- Slot machine
+    ("slots_spins", "slots", "Spinner", "Spin the reels 50 times.", "spins", 50, 1, None),
+    ("slots_big", "slots", "Big win", "Get a big win.", "big", 1, 2, None),
+    ("slots_1000", "slots", "Four figures", "Win 1,000 credits with one spin.", "biggest", 1000, 2, None),
+    ("slots_jackpot", "slots", "Jackpot!", "Hit a jackpot.", "jackpot", 1, 3, "theme:candy"),
+    # ---- Tic-tac-toe
+    ("ttt_win", "tictactoe", "Three in a row", "Win a game against the computer.", "wins_cpu", 1, 1, None),
+    ("ttt_draw", "tictactoe", "Stalemate", "Draw 3 games (all games together).", "draws", 3, 1, None),
+    ("ttt_hard", "tictactoe", "Unbeatable?", "Win against the Impossible level.", "win_impossible", 1, 3, None),
+    ("ttt_10", "tictactoe", "Noughts and crosses", "Win 10 games against the computer.", "wins_cpu", 10, 2, None),
+    # ---- Klondike
+    ("solitaire_win", "solitaire", "Klondike clear", "Win a game of Klondike.", "wins", 1, 1, None),
+    ("solitaire_noundo", "solitaire", "No take-backs", "Win Klondike without using Undo.", "win_noundo", 1, 2, None),
+    ("solitaire_hard", "solitaire", "Draw three", "Win Klondike on Hard.", "win_hard", 1, 3, "title:fire"),
+    ("solitaire_fast", "solitaire", "Quick hands", "Win Klondike in under 5 minutes.", "win_fast", 1, 2, None),
+    ("solitaire_10", "solitaire", "Patience", "Win 10 games of Klondike.", "wins", 10, 2, None),
+    # ---- FreeCell
+    ("freecell_win", "freecell", "Free the cells", "Win a game of FreeCell.", "wins", 1, 1, None),
+    ("freecell_nocells", "freecell", "No cells needed", "Win FreeCell without using a free cell.", "win_nocells", 1, 3, "theme:sunset"),
+    ("freecell_noundo", "freecell", "No take-backs", "Win FreeCell without using Undo.", "win_noundo", 1, 2, None),
+    ("freecell_hard", "freecell", "Three cells", "Win FreeCell on Hard.", "win_hard", 1, 3, None),
+    ("freecell_10", "freecell", "Cell block", "Win 10 games of FreeCell.", "wins", 10, 2, None),
+    # ---- Spider
+    ("spider_win", "spider", "Web complete", "Win a game of Spider.", "wins", 1, 1, None),
+    ("spider_noundo", "spider", "Steady legs", "Win Spider without using Undo.", "win_noundo", 1, 2, None),
+    ("spider_hard", "spider", "Four suits", "Win Spider on Hard.", "win_hard", 1, 3, None),
+    ("spider_10", "spider", "Arachnophile", "Win 10 games of Spider.", "wins", 10, 2, None),
+    # ---- Pyramid
+    ("pyramid_win", "pyramid", "Pharaoh", "Win a game of Pyramid.", "wins", 1, 1, None),
+    ("pyramid_noundo", "pyramid", "Sealed tomb", "Win Pyramid without using Undo.", "win_noundo", 1, 2, None),
+    ("pyramid_hard", "pyramid", "One time through", "Win Pyramid on Hard.", "win_hard", 1, 3, None),
+    ("pyramid_10", "pyramid", "Dynasty", "Win 10 games of Pyramid.", "wins", 10, 2, None),
+    # ---- TriPeaks
+    ("tripeaks_win", "tripeaks", "Peak performance", "Win a game of TriPeaks.", "wins", 1, 1, None),
+    ("tripeaks_noundo", "tripeaks", "Surefooted", "Win TriPeaks without using Undo.", "win_noundo", 1, 2, None),
+    ("tripeaks_hard", "tripeaks", "No wrapping", "Win TriPeaks on Hard.", "win_hard", 1, 3, None),
+    ("tripeaks_10", "tripeaks", "Mountaineer", "Win 10 games of TriPeaks.", "wins", 10, 2, None),
+    # ---- Blackjack
+    ("blackjack_win", "blackjack", "Beat the dealer", "Win a hand of Blackjack.", "wins", 1, 1, None),
+    ("blackjack_natural", "blackjack", "Blackjack!", "Be dealt a blackjack (an ace and a ten).", "naturals", 1, 1, None),
+    ("blackjack_streak5", "blackjack", "On a roll", "Win 5 hands in a row.", "streak", 5, 2, None),
+    ("blackjack_streak10", "blackjack", "Hot table", "Win 10 hands in a row.", "streak", 10, 3, None),
+    ("blackjack_100", "blackjack", "Card shark", "Play 100 hands.", "hands", 100, 2, None),
+    # ---- Higher or Lower
+    ("highlow_5", "highlow", "Good guess", "Guess right 5 times in a row.", "streak", 5, 1, None),
+    ("highlow_10", "highlow", "Gut feeling", "Guess right 10 times in a row.", "streak", 10, 2, None),
+    ("highlow_15", "highlow", "Mind reader", "Guess right 15 times in a row.", "streak", 15, 3, "title:mono"),
+    ("highlow_200", "highlow", "Gambler", "Make 200 guesses (all games together).", "guesses", 200, 1, None),
+    # ---- Breakout
+    ("breakout_300", "breakout", "Brick by brick", "Score 300 in one game.", "score", 300, 1, None),
+    ("breakout_1500", "breakout", "Wall breaker", "Score 1,500 in one game.", "score", 1500, 2, None),
+    ("breakout_level3", "breakout", "Third wall", "Clear 2 walls and reach level 3.", "level", 3, 2, None),
+    ("breakout_level6", "breakout", "Demolition crew", "Reach level 6.", "level", 6, 3, "theme:gold"),
+    ("breakout_bricks", "breakout", "Rubble", "Break 500 bricks (all games together).", "bricks", 500, 2, None),
+    # ---- Blocks
+    ("blocks_10", "blocks", "Tidy up", "Clear 10 lines in one game.", "lines", 10, 1, None),
+    ("blocks_40", "blocks", "Line cook", "Clear 40 lines in one game.", "lines", 40, 2, None),
+    ("blocks_four", "blocks", "Four at once", "Clear four lines with one piece.", "lines_at_once", 4, 2, "title:rainbow"),
+    ("blocks_10000", "blocks", "Stacker", "Score 10,000 in one game.", "score", 10000, 3, None),
+    # ---- Flap
+    ("flap_10", "flap", "Off the ground", "Fly through 10 pipes.", "score", 10, 1, None),
+    ("flap_25", "flap", "Sky high", "Fly through 25 pipes.", "score", 25, 2, None),
+    ("flap_50", "flap", "Ace of the sky", "Fly through 50 pipes.", "score", 50, 3, None),
+    ("flap_500", "flap", "Tired wings", "Flap 500 times (all games together).", "flaps", 500, 1, None),
+    # ---- Hopper
+    ("hopper_home", "hopper", "Home safe", "Get a frog home.", "homes", 1, 1, None),
+    ("hopper_30", "hopper", "Frog fan", "Get 30 frogs home (all games together).", "homes", 30, 2, None),
+    ("hopper_level2", "hopper", "Whole pond", "Get all five frogs home and reach level 2.", "level", 2, 2, None),
+    ("hopper_1000", "hopper", "Road runner", "Score 1,000 in one game.", "score", 1000, 2, None),
+    # ---- the arcade itself
+    ("arcade_5", "arcade", "Tourist", "Open 5 different games.", "visited", 5, 1, None),
+    ("arcade_12", "arcade", "Globetrotter", "Open 12 different games.", "visited", 12, 2, None),
+    ("arcade_all", "arcade", "Arcade regular", "Open every game in the arcade.", "visited", 20, 3, None),
+    ("arcade_25", "arcade", "Trophy hunter", "Earn 25 achievements.", "earned", 25, 2, None),
+    ("arcade_60", "arcade", "Trophy cabinet", "Earn 60 achievements.", "earned", 60, 3, None),
+)
+ACH = {a[0]: a for a in ACHIEVEMENTS}
+
+# (id, name) of the games in the order of the achievements list; "arcade" is the arcade itself
+GAMES = (("2048", "2048"), ("snake", "Snake"), ("mines", "Minesweeper"), ("pong", "Pong"), ("pinball", "Pinball"), ("pacman", "Pac-Man"),
+         ("invaders", "Space Invaders"), ("slots", "Slot machine"), ("tictactoe", "Tic-tac-toe"), ("solitaire", "Klondike"),
+         ("freecell", "FreeCell"), ("spider", "Spider"), ("pyramid", "Pyramid"), ("tripeaks", "TriPeaks"), ("blackjack", "Blackjack"),
+         ("highlow", "Higher or Lower"), ("breakout", "Breakout"), ("blocks", "Blocks"), ("flap", "Flap"), ("hopper", "Hopper"),
+         ("arcade", "The arcade"))
+GAME_NAMES = dict(GAMES)
+PLAYABLE = tuple(g for g, _n in GAMES if g != "arcade")          # the 20 games (the "visited" counter counts these)
+
+THEMES = {                                                    # id -> (name, the four bands of the sky, the background, the edge of the covers)
+    "classic": ("Classic night", ("#0b0f3a", "#0d1347", "#101657", "#131a66"), "#070a28", "#2a2f6e"),
+    "ocean": ("Deep ocean", ("#04202e", "#06304a", "#0a4468", "#0e5a85"), "#02131c", "#2a6a8a"),
+    "forest": ("Pine forest", ("#06200f", "#0a2c16", "#0f3a1d", "#154a26"), "#04140a", "#2f6b3f"),
+    "midnight": ("Midnight", ("#05050a", "#08080f", "#0b0b16", "#0f0f1e"), "#020205", "#3a3a5a"),
+    "candy": ("Candy floss", ("#3a0f3a", "#5a1a52", "#7a2a6a", "#9a3a84"), "#240a24", "#b05aa0"),
+    "sunset": ("Sunset", ("#2a0a3a", "#4a1040", "#7a1f3f", "#a8343a"), "#1a0624", "#7a3a5e"),
+    "gold": ("Gold rush", ("#2a2008", "#3a2d0a", "#4a380c", "#5c460e"), "#1a1405", "#8a6d1c"),
+}
+TITLES = {                                                    # id -> (name, the colours of the letters of MINI ARCADE)
+    "classic": ("Classic", ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0", "#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b")),
+    "neon": ("Neon", ("#00ffd5", "#00e5ff", "#ff2bd6", "#b3ff00")),
+    "ice": ("Ice", ("#e6f6ff", "#9fdcff", "#6ab8ff", "#4a8cff")),
+    "fire": ("Fire", ("#ff3b1f", "#ff7a1a", "#ffb03a", "#ffe94a")),
+    "mono": ("Silver", ("#ffffff", "#c8c8d8", "#9a9ab0")),
+    "rainbow": ("Rainbow", ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")),
+}
+RANKS = ((0, "Rookie"), (5, "Player"), (15, "Gamer"), (30, "Pro"), (50, "Expert"), (80, "Master"), (120, "Champion"), (165, "Legend"))   # (stars, title)
+
+
+# ---------------------------------------------------------------- the state
+def day_of(d=None):
+    d = d or datetime.date.today()
+    return d.isoformat() if hasattr(d, "isoformat") else str(d)
+
+
+def clean(raw):
+    """The state, made safe to use whatever was in the file."""
+    out = {"stats": {}, "earned": {}}
+    if not isinstance(raw, dict):
+        return out
+    stats = raw.get("stats")
+    if isinstance(stats, dict):
+        for g, d in stats.items():
+            if isinstance(g, str) and isinstance(d, dict):
+                out["stats"][g] = {k: v for k, v in d.items() if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0}
+    earned = raw.get("earned")
+    if isinstance(earned, dict):
+        out["earned"] = {k: str(v) for k, v in earned.items() if k in ACH}
+    return out
+
+
+def stat(state, game, key):
+    return state["stats"].get(game, {}).get(key, 0)
+
+
+def record(state, game, key, value=1, add=False, day=None):
+    """Something happened in a game. `value` is the number to keep when it is the best so far, or what to add (add=True).
+    Returns the ids of the achievements this earned (it can be several, and earning some can earn the trophy ones)."""
+    if game not in GAME_NAMES or not isinstance(value, (int, float)) or isinstance(value, bool) or value < 0:
+        return []
+    d = state["stats"].setdefault(game, {})
+    old = d.get(key, 0)
+    new = old + value if add else max(old, value)
+    if new == old:
+        return []
+    d[key] = new
+    return check(state, day)
+
+
+def visit(state, game, day=None):
+    """A game was opened: counts the different games opened."""
+    if game not in PLAYABLE:
+        return []
+    seen = state["stats"].setdefault("arcade", {})
+    k = "seen_" + game
+    if seen.get(k):
+        return []
+    seen[k] = 1
+    seen["visited"] = sum(1 for g in PLAYABLE if seen.get("seen_" + g))
+    return check(state, day)
+
+
+def check(state, day=None):
+    """Look at every achievement that is not earned yet. Returns the ids that were earned now."""
+    out = []
+    day = day_of(day)
+    again = True
+    while again:                                           # earning some counts towards the "trophy" achievements
+        again = False
+        for a in ACHIEVEMENTS:
+            aid, game, _t, _x, key, target = a[:6]
+            if aid in state["earned"]:
+                continue
+            if stat(state, game, key) >= target:
+                state["earned"][aid] = day
+                out.append(aid)
+                st = state["stats"].setdefault("arcade", {})
+                if st.get("earned", 0) != len(state["earned"]):
+                    st["earned"] = len(state["earned"])
+                    again = True
+    return out
+
+
+# ---------------------------------------------------------------- what is earned
+def earned_ids(state):
+    return [a[0] for a in ACHIEVEMENTS if a[0] in state["earned"]]
+
+
+def stars(state):
+    return sum(a[6] for a in ACHIEVEMENTS if a[0] in state["earned"])
+
+
+def max_stars():
+    return sum(a[6] for a in ACHIEVEMENTS)
+
+
+def rank(state):
+    s = stars(state)
+    name = RANKS[0][1]
+    for need, title in RANKS:
+        if s >= need:
+            name = title
+    return name
+
+
+def next_rank(state):
+    """(stars needed, title) of the next rank, or None."""
+    s = stars(state)
+    return next(((n, t) for n, t in RANKS if n > s), None)
+
+
+def of_game(game):
+    return [a for a in ACHIEVEMENTS if a[1] == game]
+
+
+def progress(state, aid):
+    """(what it is now, the target) of an achievement, the first never above the second."""
+    a = ACH[aid]
+    return min(stat(state, a[1], a[4]), a[5]), a[5]
+
+
+def game_progress(state, game):
+    """(achievements earned, achievements in all) of a game."""
+    mine = of_game(game)
+    return sum(1 for a in mine if a[0] in state["earned"]), len(mine)
+
+
+def medal(state, game):
+    """The medal a game's cover wears: None, "bronze" (one earned), "silver" (half) or "gold" (all)."""
+    got, total = game_progress(state, game)
+    if total == 0 or got == 0:
+        return None
+    if got >= total:
+        return "gold"
+    return "silver" if got * 2 >= total else "bronze"
+
+
+MEDAL_COLOURS = {"bronze": "#c8814a", "silver": "#cfd8de", "gold": "#ffd23a"}
+
+
+# ---------------------------------------------------------------- the rewards
+def reward_of(aid):
+    return ACH[aid][7]
+
+
+def reward_name(reward):
+    """A reward as words ("Menu theme: Deep ocean")."""
+    if not reward:
+        return ""
+    kind, _, key = reward.partition(":")
+    if kind == "theme" and key in THEMES:
+        return "Menu theme: " + THEMES[key][0]
+    if kind == "title" and key in TITLES:
+        return "Title style: " + TITLES[key][0]
+    return ""
+
+
+def unlocked(state, kind):
+    """The ids of the themes ("theme") or title styles ("title") that can be used: the free one and those whose achievement is earned."""
+    out = ["classic"]
+    for a in ACHIEVEMENTS:
+        r = a[7]
+        if r and r.startswith(kind + ":") and a[0] in state["earned"]:
+            out.append(r.split(":", 1)[1])
+    return out
+
+
+def achievement_for(reward):
+    return next((a for a in ACHIEVEMENTS if a[7] == reward), None)
+
+
+def pick(table, wanted, state, kind):
+    return wanted if wanted in table and wanted in unlocked(state, kind) else "classic"
+
+
+def theme(state, wanted):
+    return THEMES[pick(THEMES, wanted, state, "theme")]
+
+
+def title_colours(state, wanted):
+    return TITLES[pick(TITLES, wanted, state, "title")][1]

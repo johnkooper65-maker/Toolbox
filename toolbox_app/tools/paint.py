@@ -14,7 +14,7 @@ from toolbox_app import paint_engine as pe
 from toolbox_app import codeview, paint_icons
 from toolbox_app.paint_anim import AnimationTab
 from toolbox_app.paint_sprites import SpriteTab
-from toolbox_app import theme
+from toolbox_app import dpi, theme
 from toolbox_app.core import BaseTool, load_config, log_error, save_config
 from toolbox_app.tools.pdfeditor import ask_form
 
@@ -361,11 +361,11 @@ class PaintTool(BaseTool):
         grid.pack(anchor="n")
         keys_of = {tool: key.upper() for key, tool in KEYS.items()}
         for i, (tid, label, _h) in enumerate(TOOLS):
-            btn = tk.Button(grid, text="", width=ICON_PX + 8, height=ICON_PX + 6, compound="center", padx=0, pady=0,
+            btn = tk.Button(grid, text="", width=dpi.px(ICON_PX + 8), height=dpi.px(ICON_PX + 6), compound="center", padx=0, pady=0,
                             command=lambda t=tid: self.set_tool(t))
             btn.grid(row=i // TOOL_COLUMNS, column=i % TOOL_COLUMNS, padx=1, pady=1, sticky="we")
             self.tool_buttons[tid] = btn
-            btn.configure(width=ICON_PX + 8, height=ICON_PX + 6)
+            btn.configure(width=dpi.px(ICON_PX + 8), height=dpi.px(ICON_PX + 6))
             self._tips.append(_Tip(btn, lambda t=tid, l=label, k=keys_of.get(tid): f"{l}" + (f"   ({k})" if k else ""),
                                    lambda: self.pal))
         self.tool_name = tk.Label(left, text="", anchor="w", font=("Segoe UI", 9, "bold"))
@@ -376,10 +376,10 @@ class PaintTool(BaseTool):
         self._tips.append(_Tip(self.pixel_check, lambda: "Paints exactly one pixel at a time, with the pixel grid on "
                                "(for pictures up to 64 x 64)", lambda: self.pal))
         tk.Label(left, text="Colours", anchor="w", font=("Segoe UI", 9, "bold")).pack(fill="x", pady=(10, 2))
-        self.colorbox = _SmallCanvas(left, self, self._draw_colors, width=COLS * SW, height=46, highlightthickness=0, bd=0)
+        self.colorbox = _SmallCanvas(left, self, self._draw_colors, width=dpi.px(COLS * SW), height=dpi.px(50), highlightthickness=0, bd=0)
         self.colorbox.pack(anchor="w")
         self.colorbox.bind("<Button-1>", self._colorbox_click)
-        self.palette = _SmallCanvas(left, self, self._draw_palette, width=COLS * SW, height=3 * SW + 4, highlightthickness=0, bd=0)
+        self.palette = _SmallCanvas(left, self, self._draw_palette, width=dpi.px(COLS * SW), height=dpi.px(3 * SW + 4), highlightthickness=0, bd=0)
         self.palette.pack(anchor="w", pady=(4, 0))
         self.palette.bind("<Button-1>", lambda e: self._palette_click(e, 1))
         self.palette.bind("<Button-3>", lambda e: self._palette_click(e, 3))
@@ -743,7 +743,7 @@ class PaintTool(BaseTool):
         key = (tid, fg, hi)
         if key not in self._tool_icons:
             try:
-                self._tool_icons[key] = ImageTk.PhotoImage(paint_icons.tool_icon(tid, ICON_PX, fg, hi))
+                self._tool_icons[key] = ImageTk.PhotoImage(paint_icons.tool_icon(tid, dpi.px(ICON_PX), fg, hi))
             except Exception:                       # noqa: BLE001 - a missing picture must never stop the tool
                 self._tool_icons[key] = None
         return self._tool_icons[key]
@@ -758,7 +758,7 @@ class PaintTool(BaseTool):
             btn.configure(bg=btn._base_bg, fg=pal["accent_fg"] if on else pal["fg"], activebackground=btn._hover_bg,
                           activeforeground=pal["accent_fg"] if on else pal["fg"], relief="flat", bd=0, cursor="hand2",
                           image=icon or "", text="" if icon else dict((t[0], t[1]) for t in TOOLS)[tid][:3],
-                          width=ICON_PX + 10 if icon else 4, height=ICON_PX + 8 if icon else 2)
+                          width=dpi.px(ICON_PX + 10) if icon else 4, height=dpi.px(ICON_PX + 8) if icon else 2)
         try:
             self.tool_name.configure(text=dict((t[0], t[1]) for t in TOOLS)[self.tool.get()])
         except (tk.TclError, KeyError):
@@ -840,6 +840,7 @@ class PaintTool(BaseTool):
         c.create_text(66, 12, text="Main", anchor="w", fill=pal["fg"], font=("Segoe UI", 8))
         c.create_text(66, 28, text="Second", anchor="w", fill=pal["fg"], font=("Segoe UI", 8))
         c.create_text(COLS * SW - 2, 42, text="⇄ swap (X)", anchor="e", fill=pal["link"], font=("Segoe UI", 8), tags=("swap",))
+        dpi.scale_canvas(c)
 
     def _swatch(self, c, x0, y0, x1, y1, rgba, outline="#888888"):
         if rgba[3] == 0:                                     # transparent: little checker
@@ -872,9 +873,10 @@ class PaintTool(BaseTool):
                     self._swatch(c, x, y, x + SW - 3, y + SW - 3, rgba, outline=pal["border"])
                     if rgba == self.primary:
                         c.create_rectangle(x - 1, y - 1, x + SW - 2, y + SW - 2, outline=pal["fg"], width=2)
+        dpi.scale_canvas(c)
 
     def _palette_click(self, e, which):
-        col, row = e.x // SW, (e.y - 2) // SW
+        col, row = int(e.x / dpi.SCALE) // SW, (int(e.y / dpi.SCALE) - 2) // SW
         if not (0 <= col < COLS and 0 <= row < 3):
             return
         rgba = self._palette_colors()[row][col]
@@ -889,9 +891,9 @@ class PaintTool(BaseTool):
         if items and "swap" in self.colorbox.gettags(items[0]):
             self.primary, self.secondary = self.secondary, self.primary
             self._colors_changed()
-        elif 4 <= e.x <= 36 and 4 <= e.y <= 36:
+        elif 4 <= e.x / dpi.SCALE <= 36 and 4 <= e.y / dpi.SCALE <= 36:
             self.choose_color(1)
-        elif 26 <= e.x <= 58 and 14 <= e.y <= 46:
+        elif 26 <= e.x / dpi.SCALE <= 58 and 14 <= e.y / dpi.SCALE <= 46:
             self.choose_color(3)
 
     def choose_color(self, which=1):

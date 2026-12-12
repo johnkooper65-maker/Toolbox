@@ -38,13 +38,32 @@ REWARDS = (
     (60, "rainbow_win", "Rainbow victory", "A confetti-coloured win shower. Pick it in Card customization."),
     (75, "back_royal", "Royal cards", "Royal purple and ivory-and-gold card backs."),
     (100, "centurion", "Centurion", "A hundred days in a row! The prism card back, with a stripe of every colour."),
+    (125, "custom_back", "Your own card back", "Pick any picture and it is cropped into a card back of your own. Card customization, Card backs > Picture."),
+    (150, "back_ocean", "Ocean cards", "Ocean and forest card backs."),
+    (175, "felts2", "More table colours", "Teal, walnut, slate and rose tables for the Card games."),
+    (200, "shield3", "Third shield", "You can keep three streak shields at the same time (one is added right now)."),
+    (225, "trail_fire", "Fire and ice trails", "Embers, ice crystals and music notes for the cursor trail (Settings > Appearance)."),
+    (250, "back_aurora", "Aurora cards", "Aurora and galaxy card backs."),
+    (275, "faces2", "More card faces", "Lavender, sky, peach and lemon card faces."),
+    (300, "fireworks_win", "Fireworks victory", "Winning a card game sets off a burst of fireworks colours. Pick it in Card customization."),
+    (325, "back_obsidian", "Obsidian cards", "Obsidian and pearl card backs."),
+    (350, "shield4", "Fourth shield", "You can keep four streak shields at the same time (one is added right now)."),
+    (365, "year", "A whole year!", "Every single day for a year. The Solar card back, a golden sunburst."),
 )
 REWARD_SKINS = {"skin_ace": "ace", "skin_joker": "joker", "gold_win": "crown"}     # the cursor skin each reward gives
 SKIN_NAMES = {"ace": "Ace of spades", "joker": "Joker", "crown": "Golden crown"}
-SHIELD_REWARDS = ("shield", "shield2")                # each of these gives one streak shield, once
-MAX_SHIELDS = 2
+SHIELD_REWARDS = ("shield", "shield2", "shield3", "shield4")      # each of these gives one streak shield, once
+MAX_SHIELDS = 2                                       # how many shields can be held at first; 3 from day 200, 4 from day 350
+
+
+def max_shields(best):
+    """How many streak shields can be held at the same time, from the longest streak so far."""
+    return MAX_SHIELDS + (1 if best >= 200 else 0) + (1 if best >= 350 else 0)
+
+
 RANKS = ((0, "Newcomer"), (1, "Rookie"), (3, "Regular"), (7, "Card sharp"), (14, "High roller"), (30, "Ace"), (50, "Grandmaster"),
-         (75, "Card legend"), (100, "Centurion"))     # (best streak, title)
+         (75, "Card legend"), (100, "Centurion"), (150, "Card master"), (200, "Card king"),
+         (250, "Immortal"), (300, "Mythic"), (365, "Year legend"))     # (best streak, title)
 
 BACKS = {                                              # id -> (name, reward that unlocks it (None = always), back colour, pattern colour)
     "classic": ("Classic blue", None, "#1f3f9a", "#3a63d6"),
@@ -57,6 +76,14 @@ BACKS = {                                              # id -> (name, reward tha
     "royal": ("Royal", "back_royal", "#3a1a6b", "#d4af37"),
     "ivory": ("Ivory", "back_royal", "#e8dcc0", "#b8860b"),
     "prism": ("Prism", "centurion", "#23233f", "#ff5ad2"),      # drawn with a stripe of every colour (CardArt.back)
+    "custom": ("Picture", "custom_back", "#2b2b33", "#4a4a58"),   # your own picture (card_back_engine); the classic back until one is made
+    "ocean": ("Ocean", "back_ocean", "#0b3d5c", "#3aa6c9"),
+    "forest": ("Forest", "back_ocean", "#14451f", "#5fbf6a"),
+    "aurora": ("Aurora", "back_aurora", "#102a43", "#4be3b0"),
+    "galaxy": ("Galaxy", "back_aurora", "#1a1040", "#b06bff"),
+    "obsidian": ("Obsidian", "back_obsidian", "#0c0c10", "#8a8aa8"),
+    "pearl": ("Pearl", "back_obsidian", "#f1ece6", "#c9bfd6"),
+    "solar": ("Solar", "year", "#7a4a00", "#ffcc33"),          # drawn as a sunburst of golds (CardArt.back)
 }
 FELTS = {                                              # id -> (name, reward, table colour, empty-slot line)
     "green": ("Green", None, "#0d4a2b", "#1d7a47"),
@@ -64,6 +91,10 @@ FELTS = {                                              # id -> (name, reward, ta
     "burgundy": ("Burgundy", "felts", "#4a0f1f", "#8a2a40"),
     "purple": ("Purple", "felts", "#34114f", "#6a3a9a"),
     "black": ("Black", "felts", "#101012", "#3a3a42"),
+    "teal": ("Teal", "felts2", "#0b3d3f", "#1f7f80"),
+    "walnut": ("Walnut", "felts2", "#3b2a1a", "#7a5a3a"),
+    "slate": ("Slate", "felts2", "#263040", "#54657f"),
+    "rose": ("Rose", "felts2", "#5a1f3a", "#a64a72"),
 }
 FACES = {                                              # id -> (name, reward, face colour)
     "classic": ("Classic cream", None, "#f6f4ea"),
@@ -71,6 +102,10 @@ FACES = {                                              # id -> (name, reward, fa
     "parchment": ("Parchment", "faces", "#efe0b8"),
     "mint": ("Mint", "faces", "#e1f3e6"),
     "rose": ("Rose", "faces", "#f8e1e8"),
+    "lavender": ("Lavender", "faces2", "#ece6f8"),
+    "sky": ("Sky", "faces2", "#e1eefa"),
+    "peach": ("Peach", "faces2", "#fbe9dc"),
+    "lemon": ("Lemon", "faces2", "#fbf6d6"),
 }
 FOUR_COLOURS = {2: "#1a7f3c", 3: "#1b5fc2"}            # the clubs and the diamonds of the four-colour deck
 TRAILS = {                                             # id -> (name, reward, glyph(s) (they take turns), colours)
@@ -80,10 +115,26 @@ TRAILS = {                                             # id -> (name, reward, gl
     "rainbow": ("Rainbow dots", "trail_styles", ("\u25cf",), ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff")),
     "suits": ("Card suits", "trail_more", ("\u2660", "\u2665", "\u2663", "\u2666"), ("#ffffff", "#ff5c6c", "#cfd8de", "#ff9fb0")),
     "snow": ("Snowflakes", "trail_more", ("\u2744",), ("#ffffff", "#bfe6ff", "#8fd0ff")),
+    "embers": ("Embers", "trail_fire", ("\u2739",), ("#ff7a1a", "#ffb03a", "#ff4a2a")),
+    "ice": ("Ice crystals", "trail_fire", ("\u2745",), ("#e6f6ff", "#9fdcff", "#6ab8ff")),
+    "notes": ("Music notes", "trail_fire", ("\u266a", "\u266b"), ("#ffffff", "#ffd23a", "#9fd4e4", "#ff9fb0")),
 }
-WIN_FX = {"gold": ("Golden", "gold_win"), "rainbow": ("Rainbow", "rainbow_win"), "off": ("No sparkles", None)}   # id -> (name, reward)
+WIN_FX = {"gold": ("Golden", "gold_win"), "rainbow": ("Rainbow", "rainbow_win"), "fireworks": ("Fireworks", "fireworks_win"),
+          "off": ("No sparkles", None)}   # id -> (name, reward)
 RAINBOW = ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")
 GOLDS = ("#ffd23a", "#fff1a8", "#ffb000")
+FIREWORKS = ("#ff4a4a", "#ffffff", "#4ac8ff", "#ffd23a", "#ff9f1c", "#b06bff")
+WIN_COLOURS = {"gold": GOLDS, "rainbow": RAINBOW, "fireworks": FIREWORKS}
+WIN_GLYPHS = {"gold": "\u2726", "rainbow": "\u2726", "fireworks": "\u2735"}
+
+
+def win_colours(fx):
+    """The colours of a win shower ("gold", "rainbow", "fireworks")."""
+    return WIN_COLOURS.get(fx, GOLDS)
+
+
+def win_glyph(fx):
+    return WIN_GLYPHS.get(fx, "\u2726")
 
 
 # ---------------------------------------------------------------- the days
@@ -146,7 +197,7 @@ def clean(raw):
     except ValueError:
         out["last"] = out["done"][-1] if out["done"] else ""
     out["best"] = max(out["best"], out["streak"])
-    out["shields"] = min(out["shields"], MAX_SHIELDS)
+    out["shields"] = min(out["shields"], max_shields(out["best"]))
     out["total"] = max(out["total"], len(out["done"]))
     return out
 
@@ -198,7 +249,7 @@ def complete(state, day=None):
     new = [r for r in REWARDS if before < r[0] <= state["best"]]
     for r in new:
         if r[1] in SHIELD_REWARDS:
-            state["shields"] = min(MAX_SHIELDS, state["shields"] + 1)
+            state["shields"] = min(max_shields(state["best"]), state["shields"] + 1)
     return state, new, False
 
 

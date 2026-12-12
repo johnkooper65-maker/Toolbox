@@ -797,6 +797,12 @@ class SlotsApp(App):
         return True
 
     # ---------------------------------------------------------------- the spin
+    def achieve(self, key, value=1, add=False):
+        try:
+            self.tool.note("slots", key, value, add)
+        except Exception:                                    # noqa: BLE001 - (not inside the arcade: nothing to tell)
+            pass
+
     def spin(self):
         if self.spinning or not self.ok():
             return False
@@ -807,6 +813,7 @@ class SlotsApp(App):
             return False
         before = list(m.positions)
         result = m.spin()
+        self.achieve("spins", 1, True)
         self.spinning = True
         self.win_lines, self.win_cells = [], set()
         self.big = 0.0
@@ -855,6 +862,11 @@ class SlotsApp(App):
             names = ", ".join("%s" % SYMBOL_NAMES[w[1][0]] for w in res["wins"][:3])
             self.msg.config(text="You won %d!  (%s)" % (res["win"], names))
             ratio = res["win"] / float(max(1, self.machine.total_bet()))
+            self.achieve("biggest", res["win"])
+            if ratio >= self.JACKPOT_X:
+                self.achieve("jackpot")
+            if ratio >= self.BIG_X:
+                self.achieve("big")
             if not calm:
                 self.burst_coins(int(min(70, 6 + ratio * 1.6)))
                 x, y = self.cell_xy(1, 1)

@@ -1,5 +1,6 @@
 """Mini arcade: a game-select screen in the style of an old console's cartridge menu, with
-retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, the Slot machine, Tic-tac-toe and the Card games."""
+retro cover art for every game: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, Breakout, Blocks, Flap, Hopper, the Slot machine,
+Tic-tac-toe, the Card games and the Achievements."""
 import math
 import random
 import threading
@@ -7,16 +8,19 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 
-from toolbox_app import arcade_audio, daily_store, dpi, theme
+from toolbox_app import arcade_achievements as aa, arcade_audio, daily_store, dpi, theme
 from toolbox_app.core import BaseTool, load_config, save_config
 from toolbox_app.tools import arcade_games as ag
+from toolbox_app.tools import arcade_games2 as ag2
+from toolbox_app.tools import arcade_trophies as trophies
 from toolbox_app.tools import cardgames as cg
 from toolbox_app.tools import silly_apps as sa
 from toolbox_app.tools import silly_games as sg
 
 SETTINGS_KEY = "arcade"
 FONT = "Courier New"
-ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "cards")
+ORDER = ("2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "breakout", "blocks", "flap", "hopper", "slots", "tictactoe", "cards",
+         "trophies")
 TOP_ROW = 5                                               # cards on the first row (the rest are centred below)
 MOVED_KEYS = ("mines", "pong", "slots", "ttt_mode", "ttt_level", "ttt_side")     # settings these games kept in Silly before
 INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
@@ -26,10 +30,15 @@ INFO = {"2048": ("2048", "Slide and merge the tiles. Can you make 2048?"),
         "pinball": ("Pinball", "Space table: bumpers, lanes, kickers and two flippers."),
         "pacman": ("Pac-Man", "Eat every dot and keep away from the ghosts."),
         "invaders": ("Space Invaders", "Shoot the descending aliens before they land."),
+        "breakout": ("Breakout", "Bounce the ball and break every brick."),
+        "blocks": ("Blocks", "Falling blocks: fill the rows and clear the lines."),
+        "flap": ("Flap", "Flap through the pipes. One tap at a time."),
+        "hopper": ("Hopper", "Cross the road and the river and get every frog home."),
+        "trophies": ("Achievements", "Things to do in every game, with stars and small rewards."),
         "slots": ("Slot machine", "Fake credits, five lines, a paytable. Nothing is real."),
         "tictactoe": ("Tic-tac-toe", "Against a friend or the computer, with four levels."),
         "cards": ("Card games", "Klondike, FreeCell, Spider, Pyramid, TriPeaks, Blackjack, Higher or Lower.")}
-MENU_W, MENU_H = 780, 440
+MENU_W, MENU_H = 780, 570
 CARD_W, CARD_H = 136, 122
 CARDS_Y, ROW_GAP = 106, 14
 GOLD_COLORS = ("#ffd23a", "#fff1a8", "#ffb000", "#ffe066", "#ffcc33")      # the title of the "Golden arcade" Daily challenge reward
@@ -42,8 +51,8 @@ def card_positions():
     out = []
     gap = 16
     for i in range(len(ORDER)):
-        row, col = (0, i) if i < TOP_ROW else (1, i - TOP_ROW)
-        n = TOP_ROW if row == 0 else len(ORDER) - TOP_ROW
+        row, col = divmod(i, TOP_ROW)
+        n = min(TOP_ROW, len(ORDER) - row * TOP_ROW)
         x0 = (MENU_W - (n * CARD_W + (n - 1) * gap)) / 2
         out.append((x0 + col * (CARD_W + gap), CARDS_Y + row * (CARD_H + ROW_GAP)))
     return out
@@ -56,10 +65,11 @@ def move_selection(i, key):
         return (i - 1) % n
     if key == "Right":
         return (i + 1) % n
-    if key == "Up":
-        return i - TOP_ROW if i >= TOP_ROW else min(i + TOP_ROW, n - 1)
-    if key == "Down":
-        return min(i + TOP_ROW, n - 1) if i < TOP_ROW else i - TOP_ROW
+    rows = (n + TOP_ROW - 1) // TOP_ROW
+    row, col = divmod(i, TOP_ROW)
+    if key in ("Up", "Down"):
+        row = (row + (-1 if key == "Up" else 1)) % rows
+        return min(row * TOP_ROW + col, n - 1)
     return i
 
 
@@ -269,7 +279,86 @@ def cover_cards(p, x, y, w, h, t):
     glyph(x + w - 14, y + h - 10, 5, 1, "#2a8a55")
 
 
-COVERS = {"2048": cover_2048, "snake": cover_snake, "mines": cover_mines, "pong": cover_pong, "pinball": cover_pinball,
+def cover_breakout(p, x, y, w, h, t):
+    p.rect(x, y, w, h, "#08081a")
+    cols = ("#ff5a5a", "#ff9f1c", "#ffe94a", "#6bff6b", "#4ac8ff")
+    for r in range(5):
+        for c in range(7):
+            if (c + r + int(t * 2)) % 9 != 0:
+                p.rect(x + 5 + c * 16.5, y + 5 + r * 7, 15, 6, cols[r])
+    bx = x + w / 2 + math.sin(t * 2.4) * (w / 2 - 14)
+    by = y + h - 30 - abs(math.sin(t * 3.1)) * 22
+    p.oval(bx, by, 3, "#ffffff")
+    p.rect(bx - 14 + math.sin(t * 2.4) * 3, y + h - 12, 28, 5, "#e8f1ff", "#4ac8ff")
+
+
+def cover_blocks(p, x, y, w, h, t):
+    p.rect(x, y, w, h, "#0a0a1e")
+    cell = 9
+    ox = x + w / 2 - 5 * cell
+    pile = (("#4ac8ff", 0, 0), ("#4ac8ff", 1, 0), ("#4ac8ff", 2, 0), ("#4ac8ff", 3, 0), ("#ffd23a", 4, 0), ("#ffd23a", 5, 0),
+            ("#ff5a5a", 6, 0), ("#ff5a5a", 7, 0), ("#6bff6b", 8, 0), ("#6bff6b", 9, 0),
+            ("#b06bff", 0, 1), ("#b06bff", 1, 1), ("#ff9f1c", 3, 1), ("#ff9f1c", 4, 1), ("#4a6bff", 6, 1), ("#4a6bff", 7, 1), ("#ffd23a", 9, 1))
+    for col, cx, cy in pile:
+        p.rect(ox + cx * cell, y + h - 9 - cy * cell, cell - 1, cell - 1, col)
+    fall = (t * 3) % 6
+    kind = (("#b06bff", ((0, 0), (1, 0), (2, 0), (1, 1))), ("#4ac8ff", ((0, 0), (1, 0), (2, 0), (3, 0))))[int(t / 2) % 2]
+    for dx, dy in kind[1]:
+        p.rect(ox + (3 + dx) * cell, y + 4 + (fall + dy) * cell, cell - 1, cell - 1, kind[0])
+
+
+def cover_flap(p, x, y, w, h, t):
+    p.rect(x, y, w, h, "#4ac8ff")
+    for cx, cy in ((x + 22, y + 16), (x + w - 34, y + 26)):
+        p.oval(cx, cy, 7, "#ffffff")
+        p.oval(cx + 8, cy + 2, 5, "#ffffff")
+    shift = (t * 20) % 60
+    for i, top in enumerate((24, 40, 18)):
+        px = x + w - 20 - ((shift + i * 44) % 150) + 40
+        if x < px < x + w - 12:
+            p.rect(px, y, 12, top, "#3fb950", "#1f6e2e")
+            p.rect(px, y + top + 34, 12, h - top - 34 - 8, "#3fb950", "#1f6e2e")
+    p.rect(x, y + h - 8, w, 8, "#d9c27a")
+    by = y + h / 2 + math.sin(t * 4) * 12
+    p.oval(x + 34, by, 7, "#ffd23a", "#b8860b")
+    p.oval(x + 37, by - 2, 2.2, "#ffffff", "#000000")
+    p.poly([(x + 40, by), (x + 46, by + 1.5), (x + 40, by + 3.5)], "#ff7a1a")
+
+
+def cover_hopper(p, x, y, w, h, t):
+    p.rect(x, y, w, h / 3, "#0a2a66")
+    p.rect(x, y + h / 3, w, 8, "#3a7d3a")
+    p.rect(x, y + h / 3 + 8, w, h - h / 3 - 8, "#2b2b33")
+    for i in range(3):                                                                    # logs
+        lx = x + ((t * 14 + i * 46) % (w + 30)) - 24
+        p.rect(max(x, lx), y + 5, min(24, x + w - max(x, lx)) if lx > x else max(0, 24 + lx - x), 7, "#8a5a2a")
+    for i, col in enumerate(("#ff5a5a", "#ffd23a", "#4ac8ff")):                            # cars
+        cx = x + w - ((t * 30 + i * 52) % (w + 20))
+        if cx > x - 4:
+            p.rect(cx, y + h / 3 + 13 + (i % 2) * 14, 16, 8, col, "#000000")
+    p.oval(x + w / 2, y + h - 10 - abs(math.sin(t * 3)) * 6, 6, "#6bff6b", "#14501e")
+    for ex in (-2.5, 2.5):
+        p.oval(x + w / 2 + ex, y + h - 13 - abs(math.sin(t * 3)) * 6, 1.6, "#ffffff", "#000000")
+
+
+def cover_trophies(p, x, y, w, h, t):
+    p.rect(x, y, w, h, "#1a1030")
+    cx, cy = x + w / 2, y + h / 2 - 4
+    glow = 0.5 + 0.5 * math.sin(t * 3)
+    p.oval(cx, cy + 2, 30 + glow * 3, "#2a1d4a")
+    p.poly([(cx - 17, cy - 22), (cx + 17, cy - 22), (cx + 13, cy + 2), (cx - 13, cy + 2)], "#ffd23a", "#b8860b")
+    p.rect(cx - 4, cy + 2, 8, 9, "#e0ad1f")
+    p.rect(cx - 12, cy + 11, 24, 5, "#b8860b")
+    p.text(cx, cy - 9, "\u2605", 14, "#fff6b0")
+    for dx in (-26, 26):
+        p.oval(cx + dx, cy - 14, 6, "#1a1030", "#ffd23a")
+    for i in range(5):
+        a = t * 1.5 + i * 1.256
+        p.rect(cx + math.cos(a) * 44 - 1, cy - 4 + math.sin(a) * 26 - 1, 3, 3, "#fff1a8" if i % 2 else "#ffffff")
+
+
+COVERS = {"breakout": cover_breakout, "blocks": cover_blocks, "flap": cover_flap, "hopper": cover_hopper, "trophies": cover_trophies,
+          "2048": cover_2048, "snake": cover_snake, "mines": cover_mines, "pong": cover_pong, "pinball": cover_pinball,
           "pacman": cover_pacman, "invaders": cover_invaders, "slots": cover_slots, "tictactoe": cover_tictactoe, "cards": cover_cards}
 
 
@@ -295,6 +384,8 @@ class ArcadeTool(BaseTool):
         threading.Thread(target=arcade_audio.warm, daemon=True).start()          # decode the sounds now, not in the middle of a game
         self.app = None
         self.app_key = None
+        self.ach = aa.clean(self.cfg.get("achv"))                  # the achievements (see arcade_achievements.py)
+        self.toasts = []
         self.sel = 0
         self.t0 = time.perf_counter()
         self.menu_job = None
@@ -312,6 +403,55 @@ class ArcadeTool(BaseTool):
     def tip_steps(self):
         """Extra tips for the first-open tour."""
         return [(self.content, "Pick a game with the arrow keys and Enter, or click a cover. Inside a game, \u201cAll the games\u201d brings you back here.")]
+
+    # ------------------------------------------------------------ achievements
+    def achievements(self):
+        return self.ach
+
+    def note(self, game, key, value=1, add=False):
+        """A game reports what happened (a best number, or something that adds up). Earned achievements pop up and are kept."""
+        got = aa.record(self.ach, game, key, value, add)
+        self.earned_now(got)
+        return got
+
+    def visit(self, game):
+        self.earned_now(aa.visit(self.ach, game))
+
+    def earned_now(self, got):
+        if not got:
+            return
+        self.cfg["achv"] = self.ach
+        self.save()
+        for aid in got:
+            a = aa.ACH[aid]
+            self.toasts.append(a)
+            arcade_audio.play("good2")
+        self.show_toast()
+
+    def show_toast(self):
+        """The little banner at the bottom of the arcade: 'Achievement: <title>' (the next one follows when it goes)."""
+        if getattr(self, "toast_label", None) is not None or not self.toasts or not self.alive:
+            return
+        a = self.toasts.pop(0)
+        reward = aa.reward_name(a[7])
+        text = "\u2605 Achievement: %s   (%s)%s" % (a[2], a[3], ("   Reward: " + reward) if reward else "")
+        lab = tk.Label(self.stage, text=text, bg="#ffd23a", fg="#1a1a22", font=("Segoe UI", 11, "bold"), padx=14, pady=6)
+        lab._own_bg = True
+        lab._fg_override = "#1a1a22"
+        lab.place(relx=0.5, rely=1.0, anchor="s", y=-8)
+        self.toast_label = lab
+        self.after(3200 if not self.fast else 20, self.hide_toast)
+
+    def hide_toast(self):
+        lab = getattr(self, "toast_label", None)
+        self.toast_label = None
+        if lab is not None:
+            try:
+                lab.destroy()
+            except tk.TclError:
+                pass
+        if self.toasts:
+            self.show_toast()
 
     # ------------------------------------------------------------ saving
     def save(self):
@@ -441,21 +581,23 @@ class ArcadeTool(BaseTool):
             t = time.perf_counter() - self.t0
             c.delete("all")
             w, h = max(80, c.winfo_width()), max(60, c.winfo_height())
-            c.create_rectangle(0, 0, w, h, fill="#070a28", outline="")
+            _name, bands, back, edge = aa.theme(self.ach, self.cfg.get("menu_theme", "classic"))
+            c.create_rectangle(0, 0, w, h, fill=back, outline="")
             p = Pix(c, k, ox, oy)
             for band in range(14):                                        # a sky of stripes, like an old title screen
-                p.rect(0, band * MENU_H / 14, MENU_W, MENU_H / 14 + 1, ("#0b0f3a", "#0d1347", "#101657", "#131a66")[band * 4 // 14])
+                p.rect(0, band * MENU_H / 14, MENU_W, MENU_H / 14 + 1, bands[band * 4 // 14])
             for (sx, sy, sz) in STARS:
                 if int(t * 2 + sx) % 3 != sz:
                     p.rect(sx, sy, 2, 2, "#c8d0ff" if sz else "#ffffff")
             # the title
             title = "MINI ARCADE"
+            letters = aa.title_colours(self.ach, self.cfg.get("menu_title", "classic"))
             step = 24                                                     # a letter is about 18 wide: leave a gap between them
             for i, ch in enumerate(title):
                 x = MENU_W / 2 - len(title) * step / 2 + i * step + step / 2
                 y = 36 + math.sin(t * 3 + i * 0.5) * 3
                 p.text(x + 2, y + 2, ch, 22, "#000000")
-                p.text(x, y, ch, 22, GOLD_COLORS[(i + int(t * 4)) % len(GOLD_COLORS)] if self.gold else TITLE_COLORS[i % len(TITLE_COLORS)])
+                p.text(x, y, ch, 22, GOLD_COLORS[(i + int(t * 4)) % len(GOLD_COLORS)] if self.gold else letters[i % len(letters)])
             if int(t * 2) % 2 == 0:
                 p.text(MENU_W / 2, 78, "SELECT A GAME", 10, "#ffffff")
             # the cards
@@ -463,22 +605,31 @@ class ArcadeTool(BaseTool):
                 on = i == self.sel
                 dy = -abs(math.sin(t * 5)) * 4 if on else 0
                 y += dy
-                p.rect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, "#ffd23a" if on else "#2a2f6e")
+                p.rect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, "#ffd23a" if on else edge)
                 p.rect(x - 2, y - 2, CARD_W + 4, CARD_H + 4, "#000000")
                 COVERS[gid](p, x + 4, y + 4, CARD_W - 8, CARD_H - 38, t)
                 p.rect(x + 4, y + CARD_H - 30, CARD_W - 8, 24, "#e6e6f0" if on else "#9aa0c8")
                 p.text(x + CARD_W / 2, y + CARD_H - 18, INFO[gid][0].upper(), min(11, 112 / (len(INFO[gid][0]) * 0.8)), "#101030")
+                medal = aa.medal(self.ach, gid)
+                if medal:                                                 # the medal of the achievements of this game
+                    mx, my = x + CARD_W - 11, y + 11
+                    p.oval(mx, my, 7.5, "#000000")
+                    p.oval(mx, my, 6, aa.MEDAL_COLOURS[medal])
+                    p.text(mx, my, "\u2605", 7, "#000000")
                 if on:                                                    # the little pointer
                     px = x + CARD_W / 2
                     for r in range(4):
                         p.rect(px - 8 + r * 2, y - 14 + r * 3 + dy / 2, 16 - r * 4, 3, "#ffd23a")
             # the bottom line
             gid = ORDER[self.sel]
-            p.rect(30, 398, MENU_W - 60, 32, "#000000", "#ffd23a")
+            p.rect(30, MENU_H - 42, MENU_W - 60, 32, "#000000", "#ffd23a")
             best = (self.cfg.get("best") or {}).get(gid)
-            line = INFO[gid][1] + (f"   HI {best}" if best else "")
-            p.text(MENU_W / 2, 414, line[:80], 9, "#ffffff")
-            p.text(MENU_W / 2, 386, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
+            if gid == "trophies":
+                line = INFO[gid][1][:48] + "   \u2605 %d" % aa.stars(self.ach)
+            else:
+                line = INFO[gid][1] + (f"   HI {best}" if best else "")
+            p.text(MENU_W / 2, MENU_H - 26, line[:80], 9, "#ffffff")
+            p.text(MENU_W / 2, MENU_H - 54, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
         except tk.TclError:
             pass
 
@@ -577,7 +728,8 @@ class ArcadeTool(BaseTool):
     # ------------------------------------------------------------ playing
     def open_game(self, gid, daily=None):
         arcade_audio.play("menu_pick")
-        cls = ag.GAMES.get(gid) or cg.CARD_GAMES.get(gid) or {"mines": sg.MinesApp, "pong": sg.PongApp, "slots": sa.SlotsApp, "tictactoe": sa.TicTacToeApp}.get(gid)
+        cls = (ag.GAMES.get(gid) or ag2.NEW_GAMES.get(gid) or cg.CARD_GAMES.get(gid)
+               or {"mines": sg.MinesApp, "pong": sg.PongApp, "slots": sa.SlotsApp, "tictactoe": sa.TicTacToeApp, "trophies": trophies.TrophiesApp}.get(gid))
         if cls is None:
             return False
         self.clear_content()
@@ -590,6 +742,7 @@ class ArcadeTool(BaseTool):
         else:
             self.back_btn.config(text="\u2190 All the games", command=lambda: self.leave_board(self.show_menu))
         self.back_btn.pack(side="left")
+        self.visit(gid)
         self.app = cls(self, self.content)
         self.app_key = gid
         self.app.frame.pack(fill="both", expand=True)

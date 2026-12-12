@@ -528,6 +528,9 @@ TAB_ENTRIES = {
         "fixes": {"name": "Windows quick fixes", "short": "Quick fixes", "icon": "tree", "colors": ("#fdba74", "#c2410c"),
                   "desc": "Switch common Windows settings on and off in one click, like turning off Bing in Start "
                           "search or bringing back the classic right-click menu"},
+        "startup": {"name": "Startup manager", "short": "Startup", "icon": "tree", "colors": ("#fbbf24", "#92400e"),
+                    "desc": "See every program that starts with Windows, read what each one is in plain words, and "
+                            "turn off the ones you do not need (and back on again) without deleting anything"},
     },
     "Auto Clicker": {
         "clicker": {"name": "Auto Clicker", "short": "Auto Clicker", "icon": "mouse", "colors": ("#ff8a65", "#d84315"),

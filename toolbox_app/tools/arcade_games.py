@@ -74,12 +74,45 @@ class ArcadeGame(App):
     def sfx(name):
         return arcade_audio.play(name)
 
+    # ---- achievements (the arcade keeps them: see arcade_achievements.py)
+    undo_used = False
+    cell_used = False
+    play_start = None
+
+    def achieve(self, key, value=1, add=False):
+        """Tell the arcade's achievements what happened in this game (a best number, or add=True for something that adds up)."""
+        try:
+            self.tool.note(self.ID, key, value, add)
+        except Exception:                                    # noqa: BLE001 - never let this stop a game
+            pass
+
+    def track_reset(self, undo=False, secs=0.0, cell=False):
+        """A card game was dealt (or picked up again): start counting how it is played (Undo used? free cell used? how long?)."""
+        self.undo_used, self.cell_used = bool(undo), bool(cell)
+        self.play_start = time.time() - float(secs or 0)
+
+    def track_secs(self):
+        return 0.0 if self.play_start is None else max(0.0, time.time() - self.play_start)
+
+    def report_win(self):
+        """A card game was won: the achievements hear how."""
+        self.achieve("wins", 1, True)
+        if getattr(self, "level", None) == "hard":
+            self.achieve("win_hard")
+        if not self.undo_used:
+            self.achieve("win_noundo")
+        if self.ID == "freecell" and not self.cell_used:
+            self.achieve("win_nocells")
+        if self.ID == "solitaire" and self.track_secs() < 300:
+            self.achieve("win_fast")
+
     # ---- best score
     def best(self):
         b = self.tool.cfg.setdefault("best", {})
         return int(b.get(self.ID, 0) or 0)
 
     def set_best(self, score):
+        self.achieve("score", score)
         if score > self.best():
             self.tool.cfg.setdefault("best", {})[self.ID] = int(score)
             self.tool.save()
@@ -107,6 +140,10 @@ class ArcadeGame(App):
     def line(self, x0, y0, x1, y1, fill, width=1):
         k, ox, oy = self.k, self.ox, self.oy
         return self.canvas.create_line(ox + x0 * k, oy + y0 * k, ox + x1 * k, oy + y1 * k, fill=fill, width=max(1, width * k))
+
+    def image(self, x, y, photo):
+        """A picture (a Tk PhotoImage already made at the right pixel size) with its top left corner at (x, y)."""
+        return self.canvas.create_image(self.ox + x * self.k, self.oy + y * self.k, image=photo, anchor="nw")
 
     def poly(self, pts, fill, outline=""):
         k, ox, oy = self.k, self.ox, self.oy
@@ -284,6 +321,8 @@ class Game2048App(ArcadeGame):
         if g.move(d):
             self.anim = {"t0": time.perf_counter(), "moves": list(g.last_moves), "merged": set(g.last_merged), "new": g.last_new, "before": before}
             self.sfx("merge" if g.score > score else "slide")
+            self.achieve("moves", 1, True)
+            self.achieve("tile", max(max(row) for row in g.grid))
             if g.won and not self.keep_going:
                 self.sfx("win")
             elif g.over:
@@ -421,6 +460,8 @@ class SnakeApp(ArcadeGame):
             if r == "eat":
                 self.info.config(text=f"Score {self.game.score}")
                 self.sfx("good")
+                self.achieve("apples", 1, True)
+                self.achieve("score", self.game.score)
             if not self.game.alive:
                 self.set_best(self.game.score)
                 if self.game.won:
@@ -520,8 +561,10 @@ class InvadersApp(ArcadeGame):
                 self.sfx("hit")
             elif ev == "ufo":
                 self.sfx("jackpot")
+                self.achieve("ufo", 1, True)
             elif ev == "wave":
                 self.sfx("levelup")
+                self.achieve("wave", self.game.level)
             if ev in ("lost_life",):
                 self.flash = 0.4
                 self.sfx("boom")
@@ -530,6 +573,7 @@ class InvadersApp(ArcadeGame):
                 self.set_best(self.game.score)
                 self.sfx("gameover")
         self.flash = max(0.0, self.flash - dt)
+        self.achieve("score", self.game.score)
         self.show_info()
 
     def draw(self):
@@ -618,8 +662,10 @@ class PacmanApp(ArcadeGame):
                 self.sfx("power")
             elif ev == "ghost":
                 self.sfx("ghost")
+                self.achieve("ghosts", 1, True)
             elif ev == "fruit":
                 self.sfx("fruit")
+                self.achieve("fruit", 1, True)
             elif ev == "died":
                 self.sfx("die")
             if ev == "over":
@@ -628,6 +674,7 @@ class PacmanApp(ArcadeGame):
                 self.sfx("gameover")
             elif ev == "cleared":
                 self.state = "won"
+                self.achieve("clears", 1, True)
                 self.set_best(self.game.score)
                 self.sfx("win")
         self.show_info()
@@ -799,6 +846,7 @@ class PinballApp(ArcadeGame):
         for ev in g.step(dt):
             if ev == "bumper":
                 self.sfx("bumper")
+                self.achieve("bumpers", 1, True)
             elif ev == "sling":
                 self.sfx("hit")
             elif ev == "launch":
@@ -807,6 +855,7 @@ class PinballApp(ArcadeGame):
                 self.sfx("good")
             elif ev == "lanes":
                 self.sfx("jackpot")
+                self.achieve("lanes", 1, True)
             elif ev == "lost":
                 self.sfx("die")
                 self.trail = []
@@ -982,6 +1031,8 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
             if keep.load(saved):
                 self.game, self.level = keep, saved["level"]
                 cardart.set_level(tool.cfg, "klondike", self.level)
+                self.track_reset(saved.get("undo", True), saved.get("secs", 0))             # (a game saved by an older version: Undo may have been used)
+        self.track_reset()
         self.drag = None
         self.marks = []                             # [(x, y, w, h)] a hint is showing
         self.mark_job = None
@@ -1334,6 +1385,7 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.end_anim()
         old = self.snap()
         if self.game.undo():
+            self.undo_used = True
             self.sfx("back")
             self.after_change(old, undo=True)
         self.canvas.focus_set()
@@ -1348,6 +1400,7 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         old = self.snap()
         seed = self.daily["seed"] if self.daily else ce.pick_seed("klondike", self.level, avoid=(self.game.deal_seed,))     # always a deal that a solver has won
         self.game.new_game(ce.level_info("klondike", self.level)["draw_n"], deal_seed=seed)
+        self.track_reset()
         self.stuck = False
         self.refresh_labels()
         self.save_state()
@@ -1433,6 +1486,7 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.auto = False
         g = self.game
         self.set_best(g.score)
+        self.report_win()
         self.daily_complete()
         self.sfx("win")
         if not self.daily:
@@ -1498,6 +1552,8 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         st = g.state() if not g.won() else None
         if st is not None:
             st["level"] = self.level
+            st["undo"] = bool(self.undo_used)
+            st["secs"] = int(self.track_secs())
         self.tool.cfg["solitaire"] = st
         self.tool.save()
 

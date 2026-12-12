@@ -46,7 +46,12 @@ def set_style(**kw):
 
 
 def back_key():
-    return de.pick(de.BACKS, style()["back"], state(), "classic")
+    key = de.pick(de.BACKS, style()["back"], state(), "classic")
+    if key == "custom":                                    # your own picture: only when it has been made
+        from toolbox_app import card_back_engine
+        if not card_back_engine.exists():
+            return "classic"
+    return key
 
 
 def card_back():

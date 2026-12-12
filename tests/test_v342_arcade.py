@@ -17,11 +17,11 @@ check("it is a normal tool now (open from the start)", len(ent) == 1 and not ent
 check("pong / minesweeper / slots / tic-tac-toe are no longer Silly tiles", not any(t[0] in ("pong", "mines", "slots", "tictactoe") for t in sl.TILES))
 # ---- layout
 pos = ar.card_positions()
-check("10 cards, five on top and five below", len(pos) == 10 and len({y for x, y in pos}) == 2 and sum(1 for x, y in pos if y == pos[0][1]) == 5)
-check("cards fit the screen and don't overlap", all(0 <= x and x + ar.CARD_W <= ar.MENU_W and y + ar.CARD_H < 380 for x, y in pos) and
+check("15 cards, in three rows of five", len(pos) == 15 and len({y for x, y in pos}) == 3 and sum(1 for x, y in pos if y == pos[0][1]) == 5)
+check("cards fit the screen and don't overlap", all(0 <= x and x + ar.CARD_W <= ar.MENU_W and y + ar.CARD_H < ar.MENU_H - 60 for x, y in pos) and
       all(not (a[0] < b[0] + ar.CARD_W and b[0] < a[0] + ar.CARD_W and a[1] < b[1] + ar.CARD_H and b[1] < a[1] + ar.CARD_H) for i, a in enumerate(pos) for b in pos[i + 1:]))
-check("arrow keys wrap and go up / down", ar.move_selection(0, "Left") == 9 and ar.move_selection(9, "Right") == 0 and ar.move_selection(1, "Down") == 6 and ar.move_selection(5, "Up") == 0 and ar.move_selection(3, "Down") == 8 and ar.move_selection(6, "Up") == 1)
-check("the order lists every game once", sorted(ar.ORDER) == sorted(["2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "cards"]) and set(ar.COVERS) == set(ar.ORDER) == set(ar.INFO))
+check("arrow keys wrap and go up / down", ar.move_selection(0, "Left") == 14 and ar.move_selection(14, "Right") == 0 and ar.move_selection(1, "Down") == 6 and ar.move_selection(5, "Up") == 0 and ar.move_selection(3, "Down") == 8 and ar.move_selection(6, "Up") == 1 and ar.move_selection(11, "Down") == 1)
+check("the order lists every game once", sorted(ar.ORDER) == sorted(["2048", "snake", "mines", "pong", "pinball", "pacman", "invaders", "slots", "tictactoe", "cards", "breakout", "blocks", "flap", "hopper", "trophies"]) and set(ar.COVERS) == set(ar.ORDER) == set(ar.INFO))
 root = tk.Tk(); root.geometry("900x720+0+0")
 errs = []; root.report_callback_exception = lambda *a: errs.append(a[1])
 def pump(t=.2):
@@ -38,7 +38,7 @@ class E: pass
 def key(w, k):
     e = E(); e.keysym = k; e.widget = w; return e
 tool.menu_key(key(tool.menu, "Right")); check("keyboard moves the highlight", tool.sel == 1)
-tool.menu_key(key(tool.menu, "Left")); tool.menu_key(key(tool.menu, "Left")); check("... and wraps", tool.sel == 9)
+tool.menu_key(key(tool.menu, "Left")); tool.menu_key(key(tool.menu, "Left")); check("... and wraps", tool.sel == 14)
 k, ox, oy = tool.layout(); x, y = pos[2]
 e = E(); e.x = ox + (x + 10) * k; e.y = oy + (y + 10) * k
 check("hit-testing finds the card under the pointer", tool.hit(e.x, e.y) == 2 and tool.hit(1, 1) is None)

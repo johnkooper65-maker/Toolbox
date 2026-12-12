@@ -151,7 +151,8 @@ check("N after a win deals again", app.fly is None and not app.game.won() and ap
 from toolbox_app import cards_engine as ce
 app.level = "normal"; app.game = ae.Solitaire(draw_n=1, deal_seed=ce.pool("klondike", "normal")[0]); app.game.draw(); app.game.draw(); st = app.game.state()
 tool.show_menu(); pump(.2)
-check("leaving keeps the game", tool.cfg.get("solitaire") == dict(st, level="normal"))
+kept = dict(tool.cfg.get("solitaire") or {}); kept.pop("undo", None); kept.pop("secs", None)
+check("leaving keeps the game", kept == dict(st, level="normal"))
 tool.open_game("solitaire"); pump(.3)
 check("... and it is picked up again", tool.app.game.state() == st)
 # levels (hard = draw 3)

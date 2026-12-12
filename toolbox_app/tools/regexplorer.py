@@ -10,6 +10,7 @@ from toolbox_app import dpi
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import registry_engine as re_
+from toolbox_app import startup_engine as se
 from toolbox_app.core import BaseTool, load_config, save_config
 
 SETTINGS_KEY = "regexplorer"
@@ -145,7 +146,7 @@ class ResultsWindow(tk.Toplevel):
 
 class RegistryExplorerTool(BaseTool):
     TITLE = "Registry Explorer"
-    TABS = [("browse", "Browse"), ("fixes", "Quick fixes")]
+    TABS = [("browse", "Browse"), ("fixes", "Quick fixes"), ("startup", "Startup")]
     backend_factory = staticmethod(re_.default_backend)         # replaced in tests
     restarter = staticmethod(restart_explorer)
     elevator = None                                            # tests: a function (ops) -> exit code
@@ -168,6 +169,9 @@ class RegistryExplorerTool(BaseTool):
         self.fix_rows = {}
         self.pending_restart = set()
         self.search_results = []
+        self.startup_items = []
+        self.startup_folders = None            # tests: [(source id, folder)]; None = the real Startup folders
+        self.startup_lister = None             # tests: function(folder) -> [file names]
         self.results_win = None
         self._search_cancel = None
         self._visits_unsaved = 0
@@ -180,13 +184,15 @@ class RegistryExplorerTool(BaseTool):
     def _build_ui(self):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=6, pady=6)
-        browse, fixes = tk.Frame(nb), tk.Frame(nb)
+        browse, fixes, startup = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
         nb.add(fixes, text="  Quick fixes  ")                # the first thing people want: the common switches
         nb.add(browse, text="  Registry  ")
+        nb.add(startup, text="  Startup  ")
         self.notebook = nb
-        self.register_tabs(nb, [("fixes", fixes), ("browse", browse)])
+        self.register_tabs(nb, [("fixes", fixes), ("browse", browse), ("startup", startup)])
         self._build_browse(browse)
         self._build_fixes(fixes)
+        self._build_startup(startup)
 
     def _build_browse(self, tab):
         card = _card(tab)
@@ -299,6 +305,149 @@ class RegistryExplorerTool(BaseTool):
             btn.pack(side="left")
             self.fix_rows[fix["id"]] = {"state": state, "btn": btn}
 
+    # ---------------------------------------------------------------- startup
+    def _build_startup(self, tab):
+        head = _card(tab)
+        tk.Label(head, text="See what starts when Windows starts, and turn off what you do not need. Nothing is deleted: "
+                            "a program you turn off can be turned on again, and Undo takes back your last change.",
+                 anchor="w", justify="left", wraplength=640).pack(fill="x")
+        row = tk.Frame(head)
+        row.pack(fill="x", pady=(8, 0))
+        tk.Button(row, text="Refresh", command=self.fill_startup).pack(side="left")
+        self.startup_undo_btn = tk.Button(row, text="Undo", command=self.undo_last)
+        self.startup_undo_btn.pack(side="left", padx=8)
+        tk.Label(row, text="Find").pack(side="left", padx=(12, 0))
+        self.startup_filter = tk.StringVar()
+        self.startup_filter.trace_add("write", lambda *a: self.show_startup())
+        tk.Entry(row, textvariable=self.startup_filter, width=22).pack(side="left", padx=6)
+        self.startup_summary = tk.Label(head, text="", anchor="w", justify="left", wraplength=640, font=("Segoe UI", 9, "bold"))
+        self.startup_summary.pack(fill="x", pady=(6, 0))
+        self.startup_summary_note = tk.Label(head, text="", anchor="w", justify="left", wraplength=640)
+        self.startup_summary_note.pack(fill="x")
+        card = _card(tab)
+        frame = tk.Frame(card)
+        frame.pack(fill="both", expand=True)
+        cols = ("state", "name", "where", "program")
+        self.startup_tree = ttk.Treeview(frame, columns=cols, show="headings", height=9, selectmode="browse")
+        for cid, text, width, anchor in (("state", "Starts", 60, "center"), ("name", "Name", 170, "w"),
+                                         ("where", "From", 210, "w"), ("program", "Program", 300, "w")):
+            self.startup_tree.heading(cid, text=text)
+            self.startup_tree.column(cid, width=width, anchor=anchor, stretch=cid == "program")
+        sb = ttk.Scrollbar(frame, orient="vertical", command=self.startup_tree.yview)
+        self.startup_tree.configure(yscrollcommand=sb.set)
+        self.startup_tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.startup_tree.tag_configure("off", foreground="#888888")
+        self.startup_tree.bind("<<TreeviewSelect>>", lambda e: self.startup_selected())
+        info = _card(tab)
+        self.startup_title = tk.Label(info, text="What is this?", font=("Segoe UI", 10, "bold"), anchor="w")
+        self.startup_title.pack(fill="x")
+        self.startup_text = tk.Label(info, text="Pick something in the list to see what it is.", anchor="w", justify="left",
+                                     wraplength=640)
+        self.startup_text.pack(fill="x")
+        self.startup_advice = tk.Label(info, text="", anchor="w", justify="left", wraplength=640, font=("Segoe UI", 9, "bold"))
+        self.startup_advice.pack(fill="x", pady=(4, 0))
+        self.startup_command = tk.Label(info, text="", anchor="w", justify="left", wraplength=640, fg="#888888",
+                                        font=("Consolas", 9))
+        self.startup_command.pack(fill="x", pady=(4, 0))
+        brow = tk.Frame(info)
+        brow.pack(fill="x", pady=(8, 0))
+        self.startup_toggle_btn = tk.Button(brow, text="Turn off", width=14, state="disabled", command=self.toggle_startup)
+        self.startup_toggle_btn.pack(side="left")
+        self.startup_open_btn = tk.Button(brow, text="Open location", state="disabled", command=self.open_startup_location)
+        self.startup_open_btn.pack(side="left", padx=8)
+
+    def fill_startup(self):
+        """Read what starts with Windows and show it."""
+        if self.backend is None:
+            self.startup_items = []
+            self.startup_summary.config(text="The registry is not available, so the list of start-up programs can't be read.")
+            self.show_startup()
+            return
+        keep = self.selected_startup_id()
+        try:
+            kwargs = {}
+            if self.startup_folders is not None:
+                kwargs["folders"] = self.startup_folders
+            if self.startup_lister is not None:
+                kwargs["lister"] = self.startup_lister
+            self.startup_items = se.entries(self.backend, **kwargs)
+        except re_.RegError as e:
+            self.startup_items = []
+            self.say(str(e), True)
+        self.show_startup(keep)
+
+    def visible_startup(self):
+        words = self.startup_filter.get().lower().split()
+        out = []
+        for e in self.startup_items:
+            text = " ".join((e["name"], e["command"], e["where"], e["title"])).lower()
+            if all(w in text for w in words):
+                out.append(e)
+        return out
+
+    def show_startup(self, keep=None):
+        tree = self.startup_tree
+        tree.delete(*tree.get_children())
+        for e in self.visible_startup():
+            tree.insert("", "end", iid=e["id"], tags=() if e["enabled"] else ("off",),
+                        values=("On" if e["enabled"] else "Off", e["name"], e["where"], e["command"]))
+        self.startup_summary.config(text=se.summary(self.startup_items) if self.backend is not None else
+                                    "The registry is not available, so the list of start-up programs can't be read.")
+        if keep and tree.exists(keep):
+            tree.selection_set(keep)
+        self.startup_selected()
+
+    def selected_startup_id(self):
+        sel = self.startup_tree.selection()
+        return sel[0] if sel else None
+
+    def selected_startup(self):
+        return se.find(self.startup_items, self.selected_startup_id() or "")
+
+    def startup_selected(self):
+        e = self.selected_startup()
+        if e is None:
+            self.startup_title.config(text="What is this?")
+            self.startup_text.config(text="Pick something in the list to see what it is.")
+            self.startup_advice.config(text="")
+            self.startup_command.config(text="")
+            self.startup_toggle_btn.config(text="Turn off", state="disabled")
+            self.startup_open_btn.config(state="disabled")
+            return
+        self.startup_title.config(text=e["title"] if e["title"] == e["name"] else "%s  (%s)" % (e["title"], e["name"]))
+        self.startup_text.config(text=e["text"])
+        colour = {"keep": "#3fb950", "off": "#d29922", "maybe": "#58a6ff", "unknown": "#f0883e"}.get(e["advice"], "#888888")
+        self.startup_advice.config(text=se.ADVICE_TEXT.get(e["advice"], ""), fg=colour)
+        self.startup_command.config(text=e["command"])
+        self.startup_toggle_btn.config(text="Turn off" if e["enabled"] else "Turn on", state="normal")
+        self.startup_open_btn.config(state="normal" if e["program"] else "disabled")
+
+    def toggle_startup(self):
+        e = self.selected_startup()
+        if e is None or self.changer is None:
+            return False
+        turn_on = not e["enabled"]
+        label = se.label_for(e, turn_on)
+        if not self._change(label, lambda c: se.set_enabled(c, e, turn_on)):
+            return False
+        self.say(label + ". It takes effect the next time Windows starts.")
+        self.fill_startup()
+        return True
+
+    def open_startup_location(self):
+        e = self.selected_startup()
+        args = se.explorer_args(e) if e else None
+        if not args:
+            self.say("Showing the file's folder only works on Windows.", True)
+            return False
+        try:
+            subprocess.Popen(args)
+        except OSError as ex:
+            self.say(str(ex), True)
+            return False
+        return True
+
     def filter_fixes(self):
         """Show only the quick fixes that match what was typed (title or description)."""
         words = self.fix_filter.get().lower().split()
@@ -315,7 +464,7 @@ class RegistryExplorerTool(BaseTool):
     # ---------------------------------------------------------------- messages
     def say(self, text, problem=False):
         color = "#d9534f" if problem else self.title_label.cget("fg")
-        for lab in (self.status, self.fix_status):
+        for lab in (self.status, self.fix_status, self.startup_summary_note):
             lab.config(text=text, fg=color)
 
     def open_registry(self):
@@ -334,6 +483,7 @@ class RegistryExplorerTool(BaseTool):
         self.fill_roots()
         self.fill_quick()
         self.refresh_fixes()
+        self.fill_startup()
         self.refresh_undo()
         return True
 
@@ -794,7 +944,7 @@ class RegistryExplorerTool(BaseTool):
         can = bool(self.changer and self.changer.can_undo())
         label = self.changer.last_label() if can else ""
         text = "Undo" if not can else "Undo: " + (label if len(label) <= 34 else label[:33] + "…")
-        for btn in (self.undo_btn, self.fix_undo_btn):
+        for btn in (self.undo_btn, self.fix_undo_btn, self.startup_undo_btn):
             btn.config(text=text, state="normal" if can else "disabled")
 
     def undo_last(self):
@@ -814,6 +964,7 @@ class RegistryExplorerTool(BaseTool):
         self.save()
         self.refresh_undo()
         self.refresh_fixes()
+        self.fill_startup()
         self.fill_roots()                       # keys may have come back or gone: rebuild down to where we were
         target = self.cur
         while target and target[1] and not self.backend.key_exists(*target):

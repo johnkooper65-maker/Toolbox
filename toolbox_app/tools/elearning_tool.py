@@ -7,9 +7,10 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from toolbox_app import core, elearning as el
+from toolbox_app import core, deck_media as dm, elearning as el
 from toolbox_app.core import BaseTool, bind_delete, load_config, save_config
 from toolbox_app.theme import PALETTES, apply_theme_tree
+from toolbox_app.tools.elearning_more import IMPORT_TYPES, LearnExtras
 
 SETTINGS_KEY = "elearning"
 UI = "Segoe UI"
@@ -41,7 +42,7 @@ class Dialog(tk.Toplevel):
             pass
 
 
-class ElearningTool(BaseTool):
+class ElearningTool(LearnExtras, BaseTool):
     TITLE = "E-learning"
 
     def __init__(self, parent, on_back):
@@ -72,11 +73,11 @@ class ElearningTool(BaseTool):
         bar.pack(fill="x", padx=10, pady=(10, 4))
         tk.Label(bar, text="Deck", font=(UI, 10, "bold")).pack(side="left")
         self.deck_var = tk.StringVar()
-        self.deck_box = ttk.Combobox(bar, textvariable=self.deck_var, state="readonly", width=32)
+        self.deck_box = ttk.Combobox(bar, textvariable=self.deck_var, state="readonly", width=22)
         self.deck_box.pack(side="left", padx=8)
         self.deck_box.bind("<<ComboboxSelected>>", lambda e: self.pick_deck())
         for text, fn in (("New", self.new_deck), ("Rename", self.rename_deck), ("Delete", self.delete_deck),
-                         ("Import…", self.import_file), ("Export…", self.export_file)):
+                         ("Import…", self.import_file), ("Export…", self.export_file), ("Share…", self.open_share)):
             tk.Button(bar, text=text, command=fn).pack(side="left", padx=2)
         self.deck_info = tk.Label(bar, text="", fg="#666666", anchor="e")
         self.deck_info.pack(side="right")
@@ -84,22 +85,32 @@ class ElearningTool(BaseTool):
         self.nb = ttk.Notebook(b)
         self.nb.pack(fill="both", expand=True, padx=10, pady=(4, 10))
         self.tabs = {}
-        for key, label in (("study", "Study"), ("quiz", "Quiz"), ("cards", "Cards"), ("stats", "Progress")):
+        for key, label in (("study", "Study"), ("quiz", "Quiz"), ("cards", "Cards"), ("text", "From text"), ("typing", "Typing"), ("stats", "Progress")):
             f = tk.Frame(self.nb)
             self.tabs[key] = f
             self.nb.add(f, text=label)
         self.build_study(self.tabs["study"])
         self.build_quiz(self.tabs["quiz"])
         self.build_cards(self.tabs["cards"])
+        self.build_text(self.tabs["text"])
+        self.build_typing(self.tabs["typing"])
         self.build_stats(self.tabs["stats"])
         self.nb.bind("<<NotebookTabChanged>>", self.tab_changed)
         self.refresh_decks(self.cfg.get("deck"))
         self.tick_job = self.after(30_000, self._tick)
 
     # ------------------------------------------------------------ small helpers
+    def make_dialog(self, title, size="520x360"):
+        return Dialog(self, title, size)
+
     def apply_theme_extras(self, pal):
         self.pal = pal
         self.paint_card()
+        if getattr(self, "type_entry", None) is not None:
+            try:
+                self.type_entry.config(fg=pal["fg"])
+            except tk.TclError:
+                pass
         self.draw_stats()
         self.paint_quiz_feedback()
 
@@ -154,6 +165,11 @@ class ElearningTool(BaseTool):
             self.study_focus()
         elif which == str(self.tabs["cards"]):
             self.refresh_cards()
+        elif which == str(self.tabs["text"]):
+            self.sug_count()
+        elif which == str(self.tabs["typing"]):
+            if self.round is None:
+                self.typing_idle()
 
     # ------------------------------------------------------------ decks
     def refresh_decks(self, select_id=None):
@@ -176,6 +192,13 @@ class ElearningTool(BaseTool):
         self.card, self.cram, self.undo_info = None, None, None
         self.session = {"done": 0, "right": 0}
         self.quiz_reset()
+        if getattr(self, "round", None) is not None:
+            self.cancel_typing_job()
+        if getattr(self, "type_entry", None) is not None:
+            self.typing_idle()
+            self.type_start_btn.config(text="Start a round")
+        if getattr(self, "sug_tree", None) is not None:
+            self.sug_count()
         if self.deck is not None:
             self.remember(deck=self.deck.id)
         self.refresh_cards()
@@ -222,17 +245,23 @@ class ElearningTool(BaseTool):
         if self.save_job is not None:
             self.flush()
         el.delete_deck(self.folder, d)
+        dm.delete_deck_media(self.folder, d.id)
         self.decks = [x for x in self.decks if x is not d]
         self.refresh_decks()
 
     def import_file(self):
-        path = filedialog.askopenfilename(parent=self, title="Import cards",
-                                          filetypes=[("Cards", "*.csv *.tsv *.txt *.json"), ("All files", "*.*")])
+        path = filedialog.askopenfilename(parent=self, title="Import cards or a deck", filetypes=IMPORT_TYPES)
         if not path:
             return None
         return self.import_path(path)
 
     def import_path(self, path):
+        low = path.lower()
+        if low.endswith(".apkg"):
+            made = self.import_apkg(path)
+            return made[0] if made else None
+        if low.endswith(".toolboxdeck"):
+            return self.import_toolbox_deck(path)
         try:
             with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
                 text = f.read(50_000_000)
@@ -332,6 +361,7 @@ class ElearningTool(BaseTool):
         self.more_btn.pack(side="left", padx=6)
         for w in (self.face, self.show_btn, *self.rate_btns, self.hint_btn, self.undo_btn, self.edit_btn):
             self.bind_keys(w)
+        self.build_study_media()
 
     def bind_keys(self, w):
         w.bind("<KeyPress>", self.study_key)
@@ -377,6 +407,9 @@ class ElearningTool(BaseTool):
             return "break"
         if k in ("e", "E"):
             self.edit_current()
+            return "break"
+        if k in ("r", "R"):
+            self.replay_sound()
             return "break"
         if k == "BackSpace":
             self.undo_rating()
@@ -432,6 +465,9 @@ class ElearningTool(BaseTool):
             b.pack_forget()
         self.extra_row.pack_forget()
         self.done_row.pack(fill="x", padx=10, pady=(0, 8))
+        self.hide_picture()
+        if not self.q_label.winfo_manager():
+            self.q_label.pack(fill="x", before=self.hint_label)
         self.cram_btn.pack_forget()
         self.more_btn.pack_forget()
         if cram_button and self.deck is not None and self.deck.cards:
@@ -472,6 +508,7 @@ class ElearningTool(BaseTool):
         self.study_line.config(text=self.study_summary())
         self.paint_card()
         self.resize_face()
+        self.study_media_show(card)
         self.study_focus()
 
     def reveal(self):
@@ -492,6 +529,7 @@ class ElearningTool(BaseTool):
             btn.pack(side="left", fill="x", expand=True, padx=3)
         self.theme_it(self.rate_row)
         self.paint_card()
+        self.study_media_reveal(c)
         self.study_focus()
 
     def show_hint(self):
@@ -630,6 +668,8 @@ class ElearningTool(BaseTool):
     def start_quiz(self, cards=None):
         d = self.deck
         cards = cards if cards is not None else (d.cards if d else [])
+        everything = d is not None and cards is d.cards
+        cards = [c for c in cards if c["f"]]                       # a card that is only a picture can't be a written question
         if not cards:
             return False
         try:
@@ -638,7 +678,7 @@ class ElearningTool(BaseTool):
             n = 10
         kind, direction = KINDS.get(self.kind_var.get(), "mixed"), DIRECTIONS.get(self.qdir_var.get(), "front")
         self.remember(quiz_kind=kind, quiz_dir=direction, quiz_count=n)
-        qs = el.make_quiz(cards, len(cards) if cards is not (d.cards if d else None) else n, kind, direction, pool=d.cards if d else cards)
+        qs = el.make_quiz(cards, n if everything else len(cards), kind, direction, pool=[c for c in d.cards if c["f"]] if d else cards)
         if not qs:
             return False
         self.quiz = {"qs": qs, "i": 0, "right": 0, "missed": [], "answered": False, "last": ""}
@@ -799,8 +839,10 @@ class ElearningTool(BaseTool):
             e.bind("<Return>", lambda ev, r=r: self.form_enter(r))
             self.entries.append(e)
         self.f_entry = self.entries[0]
+        self.new_media = {}
+        self.media_row(inner, self.new_media).grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 0))
         brow = tk.Frame(inner)
-        brow.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        brow.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self.add_btn = tk.Button(brow, text="Add card", font=(UI, 10, "bold"), command=self.add_card)
         self.add_btn.pack(side="left")
         tk.Button(brow, text="Paste many…", command=self.open_paste).pack(side="left", padx=6)
@@ -852,12 +894,16 @@ class ElearningTool(BaseTool):
         if len(d.cards) >= el.CARD_LIMIT:
             self.form_msg.config(text="This deck is full.")
             return None
-        card = d.add(self.f_var.get(), self.b_var.get(), self.h_var.get())
+        card = d.add(self.f_var.get(), self.b_var.get(), self.h_var.get(), self.new_media.get("img", ""), self.new_media.get("snd", ""),
+                     bool(self.new_media["say"].get()))
         if card is None:
-            self.form_msg.config(text="A card needs a front and a back.")
+            self.form_msg.config(text="A card needs a back, and a front (or a picture).")
             return None
         for v in (self.f_var, self.b_var, self.h_var):
             v.set("")
+        self.new_media["img"] = self.new_media["snd"] = ""
+        self.new_media["say"].set(False)
+        self.new_media["refresh"]()
         self.form_msg.config(text=f"Added. {len(d.cards)} cards.")
         d.dirty = True
         self.touch()
@@ -903,9 +949,11 @@ class ElearningTool(BaseTool):
                 continue
             total += 1
             if shown < LIST_LIMIT:
-                self.tree.insert("", "end", iid=c["id"], values=(c["f"].replace("\n", " ↵ "), c["b"].replace("\n", " ↵ "), self.card_status(c)))
+                marks = ("🖼 " if c.get("img") else "") + ("🔊 " if c.get("snd") or c.get("say") else "")
+                self.tree.insert("", "end", iid=c["id"], values=(marks + (c["f"] or "(picture)").replace("\n", " ↵ "), c["b"].replace("\n", " ↵ "), self.card_status(c)))
                 shown += 1
-        self.count_label.config(text=f"{total} cards" + (f" (showing the first {LIST_LIMIT}: search to find the others)" if total > shown else ""))
+        extra = self.media_summary(d)
+        self.count_label.config(text=f"{total} cards" + (f" ({extra})" if extra else "") + (f" (showing the first {LIST_LIMIT}: search to find the others)" if total > shown else ""))
 
     def selected_cards(self):
         d = self.deck
@@ -962,7 +1010,7 @@ class ElearningTool(BaseTool):
             self.refresh_header()
 
     def open_editor(self, card):
-        dlg = Dialog(self, "Edit card", "520x380")
+        dlg = Dialog(self, "Edit card", "560x470")
         boxes = {}
         for label, key, h in (("Front", "f", 4), ("Back", "b", 4), ("Hint", "hint", 2)):
             tk.Label(dlg, text=label, anchor="w").pack(fill="x", padx=12, pady=(8, 0))
@@ -970,13 +1018,26 @@ class ElearningTool(BaseTool):
             t.pack(fill="x", padx=12)
             t.insert("1.0", card.get(key, ""))
             boxes[key] = t
+        media = {"img": card.get("img", ""), "snd": card.get("snd", ""), "say": tk.BooleanVar(value=bool(card.get("say")))}
+        tk.Label(dlg, text="Picture and sound", anchor="w").pack(fill="x", padx=12, pady=(8, 0))
+        self.media_row(dlg, media).pack(fill="x", padx=12, pady=(2, 0))
+        dlg.media = media
 
         def save():
             f, b = boxes["f"].get("1.0", "end").strip(), boxes["b"].get("1.0", "end").strip()
-            if not f or not b:
-                msg.config(text="A card needs a front and a back.")
+            if not b or (not f and not media["img"]):
+                msg.config(text="A card needs a back, and a front (or a picture).")
                 return
             card["f"], card["b"], card["hint"] = f, b, boxes["hint"].get("1.0", "end").strip()
+            for key in ("img", "snd"):
+                if media[key]:
+                    card[key] = media[key]
+                else:
+                    card.pop(key, None)
+            if media["say"].get():
+                card["say"] = 1
+            else:
+                card.pop("say", None)
             self.deck.dirty = True
             self.touch()
             self.refresh_cards()
@@ -1090,6 +1151,7 @@ class ElearningTool(BaseTool):
 
     # ============================================================ leaving
     def destroy(self):
+        self.stop_extras()
         try:
             self.flush()
         except Exception:                                                  # noqa: BLE001
@@ -1097,6 +1159,7 @@ class ElearningTool(BaseTool):
         super().destroy()
 
     def go_back(self):
+        self.stop_extras()
         try:
             self.flush()
         except Exception:                                                  # noqa: BLE001

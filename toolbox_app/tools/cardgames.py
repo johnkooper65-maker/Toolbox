@@ -100,6 +100,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         old = getattr(self.game, "seed", None)
         self.game = self.make_game(self.seed_for(avoid=(old,)), self.level)
         self.log = []
+        self.track_reset()
 
     def saved(self):
         cfg = cardart.cards_cfg(self.tool.cfg)
@@ -120,11 +121,15 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         except (KeyError, TypeError, ValueError):
             return False
         old, self.game, self.log = self.game, game, []
+        cell = False
         for item in log:
-            if not self.apply(item):
+            r = self.apply(item)
+            if not r:
                 self.game, self.log = old, []
                 return False
+            cell = cell or r == "cell"
             self.log.append(item)
+        self.track_reset(sv.get("undo", True), sv.get("secs", 0), cell)
         self.level = level
         cardart.set_level(self.tool.cfg, self.GAME, level)
         if self.game.won():
@@ -145,7 +150,8 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
             cfg["save"] = {}
         g = self.game
         keep = self.GAME and g is not None and self.log and not g.won() and self.fly is None
-        cfg["save"][self.GAME] = {"level": self.level_of_game(), "seed": g.seed, "log": [list(map(_plain, i)) for i in self.log]} if keep else None
+        cfg["save"][self.GAME] = ({"level": self.level_of_game(), "seed": g.seed, "log": [list(map(_plain, i)) for i in self.log],
+                                   "undo": bool(self.undo_used), "secs": int(self.track_secs())} if keep else None)
         self.tool.save()
 
     def level_of_game(self):
@@ -204,6 +210,8 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         r = self.apply(item)
         if not r:
             return False
+        if r == "cell":
+            self.cell_used = True
         self.log.append(item)
         self.sfx(sound or self.SOUNDS.get(r, "place"))
         self.after_change(old)
@@ -243,6 +251,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.end_anim()
         old = self.snap()
         if self.game.undo():
+            self.undo_used = True
             if self.log:
                 self.log.pop()
             self.sfx("back")
@@ -353,6 +362,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
     def win(self):
         self.auto = False
         self.set_best(getattr(self.game, "score", 0))
+        self.report_win()
         self.daily_complete()
         self.sfx("win")
         self.log = []
@@ -1493,6 +1503,10 @@ class BlackjackApp(CardGameApp):
             self.say = self.result_text()
             good = sum(1 for r in g.results if r in ("win", "blackjack"))
             bad = sum(1 for r in g.results if r in ("lose", "bust"))
+            self.achieve("hands", len(g.results), True)
+            self.achieve("wins", good, True)
+            self.achieve("naturals", sum(1 for r in g.results if r == "blackjack"), True)
+            self.achieve("streak", g.streak)
             self.sfx("win" if good > bad else ("gameover" if bad > good else "menu_move"))
         else:
             self.later(self.STEP_MS, self._reveal)
@@ -1649,6 +1663,8 @@ class HigherLowerApp(CardGameApp):
         old = self.snap()
         r = g.guess(higher)
         self.set_best(g.best)
+        self.achieve("guesses", 1, True)
+        self.achieve("streak", g.streak)
         if r == "right":
             self.flash = ("#6bff6b", time.perf_counter() + 0.6)
             self.note = "Right!"

@@ -36,9 +36,33 @@ def new_id():
     return uuid.uuid4().hex[:12]
 
 
-def new_card(front, back, hint=""):
-    return {"id": new_id(), "f": str(front).strip(), "b": str(back).strip(), "hint": str(hint).strip(), "state": "new", "step": 0,
+MEDIA_NAME = re.compile(r"^[\w][\w .()\-]{0,119}\.(png|jpe?g|gif|webp|bmp|mp3|wav|ogg|m4a|flac|aac|wma)$", re.I)
+PICTURE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+
+
+def media_name(value):
+    """A picture or sound file name from a file (just the name, never a path), or "" when it is not usable."""
+    name = os.path.basename(str(value or "").replace("\\", "/")).strip()
+    return name if MEDIA_NAME.match(name) else ""
+
+
+def new_card(front, back, hint="", img="", snd="", say=False):
+    """A new card. `img` is a picture shown with the front, `snd` a sound played with the back, `say` speaks the back with the
+    computer's voice (those three are only in the card when they are used)."""
+    card = {"id": new_id(), "f": str(front).strip(), "b": str(back).strip(), "hint": str(hint).strip(), "state": "new", "step": 0,
             "ivl": 0, "ease": START_EASE, "due": 0, "reps": 0, "lapses": 0}
+    if media_name(img):
+        card["img"] = media_name(img)
+    if media_name(snd):
+        card["snd"] = media_name(snd)
+    if say:
+        card["say"] = 1
+    return card
+
+
+def front_text(card):
+    """What to show for the front: its text, or a note when the card is only a picture."""
+    return card["f"] or ("(picture)" if card.get("img") else "")
 
 
 def clean_card(raw):
@@ -46,9 +70,10 @@ def clean_card(raw):
     if not isinstance(raw, dict):
         return None
     f, b = str(raw.get("f", "")).strip(), str(raw.get("b", "")).strip()
-    if not f or not b:
+    img = media_name(raw.get("img"))
+    if not b or (not f and not img):
         return None
-    card = new_card(f, b, raw.get("hint", ""))
+    card = new_card(f, b, raw.get("hint", ""), img, raw.get("snd"), bool(raw.get("say")))
     card["id"] = str(raw.get("id") or card["id"])
     st = raw.get("state")
     card["state"] = st if st in ("new", "learn", "review") else "new"
@@ -136,9 +161,9 @@ class Deck:
         self.dirty = False                 # changed since it was last written (the window sets this)
 
     # ---- cards
-    def add(self, front, back, hint=""):
-        card = new_card(front, back, hint)
-        if not card["f"] or not card["b"]:
+    def add(self, front, back, hint="", img="", snd="", say=False):
+        card = new_card(front, back, hint, img, snd, say)
+        if not card["b"] or (not card["f"] and "img" not in card):
             return None
         self.cards.append(card)
         return card
@@ -476,7 +501,7 @@ def make_quiz(cards, count=10, kind="mixed", direction="front", rng=None, pool=N
     out = []
     for card in chosen:
         back_first = direction == "back" or (direction == "both" and rng.random() < 0.5)
-        q, a = (card["b"], card["f"]) if back_first else (card["f"], card["b"])
+        q, a = (card["b"], front_text(card)) if back_first else (front_text(card), card["b"])
         k = kind if kind in ("choice", "type") else rng.choice(("choice", "type"))
         item = {"id": card["id"], "q": q, "a": a, "kind": k, "hint": "" if back_first else card.get("hint", ""), "back_first": back_first}
         if k == "choice":

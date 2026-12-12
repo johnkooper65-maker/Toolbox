@@ -4,7 +4,7 @@ import tkinter as tk
 from functools import partial
 from tkinter import filedialog, messagebox, ttk
 
-from toolbox_app import dpi, plugin_engine as pe, theme
+from toolbox_app import plugin_engine as pe, theme
 from toolbox_app.core import BaseTool, log_error, open_folder
 
 STATUS_TEXT = {"trusted": "Allowed", "new": "Not allowed yet", "changed": "Changed - asks again"}
@@ -215,7 +215,7 @@ class PluginsWindow(tk.Toplevel):
         for col, text, w in (("name", "Name", 170), ("version", "Version", 60), ("author", "Made by", 110),
                              ("state", "State", 130), ("hash", "Fingerprint", 130)):
             self.tree.heading(col, text=text)
-            self.tree.column(col, width=dpi.px(w), anchor="w")
+            self.tree.column(col, width=w, anchor="w")
         self.tree.pack(fill="both", expand=True)
         self.problem_label = tk.Label(body, text="", anchor="w", justify="left", wraplength=560, fg="#d97706")
         self.problem_label.pack(fill="x", pady=(6, 0))

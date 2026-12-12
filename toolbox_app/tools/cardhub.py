@@ -7,7 +7,7 @@ import math
 import time
 import tkinter as tk
 
-from toolbox_app import access, cards_engine as ce, daily_engine as de, daily_store
+from toolbox_app import access, cards_engine as ce, daily_engine as de, daily_store, dpi
 from toolbox_app.silly_base import App
 from toolbox_app.tools import cardart
 from toolbox_app.tools.cardart import CardArt
@@ -52,6 +52,12 @@ class MiniArt(CardArt):
 
     def rect(self, x, y, w, h, fill, outline=""):
         return self.canvas.create_rectangle(x, y, x + w, y + h, fill=fill, outline=outline)
+
+    def img_k(self):
+        return dpi.SCALE                                 # these canvases are scaled after drawing (dpi.scale_canvas): pictures are made that big
+
+    def image(self, x, y, photo):
+        return self.canvas.create_image(x, y, image=photo, anchor="nw")
 
     def oval(self, cx, cy, r, fill, outline=""):
         return self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill, outline=outline)
@@ -184,7 +190,7 @@ class RewardBar:
 
     def __init__(self, app, parent, height=146):
         self.app = app
-        self.canvas = tk.Canvas(parent, height=height, highlightthickness=0, bg="#0e1c24")
+        self.canvas = tk.Canvas(parent, height=dpi.px(height), highlightthickness=0, bg="#0e1c24")
         self.canvas._own_bg = True
         self.hover = None
         self.offset = None                                 # None = the window follows your progress; a number = the player paged
@@ -253,7 +259,7 @@ class RewardBar:
         except tk.TclError:
             return
         c.delete("all")
-        w = max(c.winfo_width(), 300)
+        w = max(c.winfo_width() / dpi.SCALE, 300)
         today = de.day_of()
         st = daily_store.state()
         now, best = de.streak(st, today), st["best"]
@@ -295,19 +301,21 @@ class RewardBar:
             c.create_text(w / 2, 128, text="Day %d: %s - %s" % (r[0], r[2], r[3]), fill="#cfe3ee", font=(UI, -12), width=w - 20)
         else:
             c.create_text(w / 2, 128, text="Point at a reward to see what it is.", fill="#6f8a99", font=(UI, -12))
+        dpi.scale_canvas(c)
 
     # ---- the mouse
     def moved(self, e):
         idx = None
+        ex, ey = e.x / dpi.SCALE, e.y / dpi.SCALE
         for x, i in self.spots:
-            if abs(e.x - x) <= 24 and 40 <= e.y <= 118:
+            if abs(ex - x) <= 24 and 40 <= ey <= 118:
                 idx = i
                 break
         self.set_hover(idx)
 
     def clicked(self, e):
         for x0, x1, d in self.arrows:
-            if x0 <= e.x <= x1:
+            if x0 <= e.x / dpi.SCALE <= x1:
                 st = daily_store.state()
                 self.offset = max(0, min(self.first(st) + d * (self.VISIBLE // 2), len(de.REWARDS) - self.VISIBLE))
                 self.draw()
@@ -357,14 +365,14 @@ class CardsHubApp(App):
         grid = tk.Frame(f)
         grid.pack(padx=10, pady=(0, 10))
         for n, tile in enumerate(TILES):
-            cv = tk.Canvas(grid, width=TW, height=TH, highlightthickness=0, bd=0, bg=shade(tile[3], 0.6), cursor="hand2")
+            cv = tk.Canvas(grid, width=dpi.px(TW), height=dpi.px(TH), highlightthickness=0, bd=0, bg=shade(tile[3], 0.6), cursor="hand2")
             cv._own_bg = True
             cv.grid(row=n // 4, column=n % 4, padx=6, pady=6)
             cv.bind("<Button-1>", lambda e, t=tile: self.clicked(t, e))
             cv.bind("<Enter>", lambda e, g=tile[0]: self.set_hot(g))
             cv.bind("<Leave>", lambda e, g=tile[0]: self.set_hot(None) if self.hot == g else None)
             self.canvases[tile[0]] = cv
-        self.custom = tk.Canvas(f, width=4 * (TW + 12) - 12, height=58, highlightthickness=0, bd=0, bg="#1b2733", cursor="hand2")
+        self.custom = tk.Canvas(f, width=dpi.px(4 * (TW + 12) - 12), height=dpi.px(58), highlightthickness=0, bd=0, bg="#1b2733", cursor="hand2")
         self.custom._own_bg = True
         self.custom.pack(pady=(0, 14))
         self.custom.bind("<Button-1>", lambda e: self.tool.open_game("customize"))
@@ -380,7 +388,7 @@ class CardsHubApp(App):
             cv.delete("all")
         except tk.TclError:
             return
-        w = int(cv.cget("width"))
+        w = 4 * (TW + 12) - 12
         cv.create_rectangle(0, 0, w, 58, fill="#26384a" if hot else "#1b2733", outline=GOLD if hot else "#34506a", width=2 if hot else 1)
         art = MiniArt(cv, 26)
         for i, key in enumerate(("classic", "crimson", "gold")):
@@ -395,6 +403,7 @@ class CardsHubApp(App):
         total = len(customize_all())
         cv.create_text(150, 40, text="Card backs, table colours, card faces and more   \u2022   %d of %d unlocked" % (have, total), anchor="w", fill="#9fd4e4", font=(UI, -12))
         cv.create_text(w - 16, 29, text="\u25b6", anchor="e", fill=GOLD, font=("Segoe UI Symbol", -20, "bold"))
+        dpi.scale_canvas(cv)
 
     # ---- drawing
     def draw_all(self):
@@ -439,6 +448,7 @@ class CardsHubApp(App):
         else:
             cv.create_text(10, AH + NH + CH_ROW / 2, text=blurb, anchor="w", fill="#cfd8de", font=(UI, -11), width=TW - 16)
         cv.create_rectangle(1, 1, TW - 1, TH - 1, outline=GOLD if hot else shade(color, 0.8), width=3 if hot else 1)
+        dpi.scale_canvas(cv)
 
     def set_hot(self, gid):
         old, self.hot = self.hot, gid
@@ -470,6 +480,11 @@ class CardsHubApp(App):
         self.draw_all()
         self.draw_custom(False)
         self.bar.draw()
+
+
+def cardart_has_custom():
+    from toolbox_app import card_back_engine
+    return card_back_engine.exists()
 
 
 def customize_all():
@@ -544,7 +559,7 @@ class DailyApp(App):
     def build_today(self, parent):
         st = daily_store.state()
         done = de.is_done(st, self.today)
-        cv = tk.Canvas(parent, width=400, height=150, highlightthickness=0, bg="#16303a")
+        cv = tk.Canvas(parent, width=dpi.px(400), height=dpi.px(150), highlightthickness=0, bg="#16303a")
         cv._own_bg = True
         cv.pack(anchor="w")
         art = MiniArt(cv, 56)
@@ -553,6 +568,7 @@ class DailyApp(App):
         cv.create_text(120, 30, text="Today: " + self.ch["name"], anchor="w", fill="#ffffff", font=(UI, -20, "bold"))
         cv.create_text(120, 58, text=self.ch["level"].capitalize() + " level", anchor="w", fill=GOLD, font=(UI, -14, "bold"))
         cv.create_text(120, 96, text=self.ch["text"], anchor="nw", fill="#cfd8de", font=(UI, -12), width=270)
+        dpi.scale_canvas(cv)
         row = tk.Frame(parent)
         row.pack(anchor="w", pady=(8, 0))
         if done:
@@ -574,7 +590,7 @@ class DailyApp(App):
     def build_calendar(self, parent):
         st = daily_store.state()
         tk.Label(parent, text="The last 14 days", font=(UI, 10, "bold")).pack(anchor="w", pady=(10, 2))
-        cv = tk.Canvas(parent, width=400, height=44, highlightthickness=0, bg="#16303a")
+        cv = tk.Canvas(parent, width=dpi.px(400), height=dpi.px(44), highlightthickness=0, bg="#16303a")
         cv._own_bg = True
         cv.pack(anchor="w")
         for i, (day, won) in enumerate(de.calendar(st, self.today, 14)):
@@ -584,6 +600,7 @@ class DailyApp(App):
             if won:
                 cv.create_text(x, 18, text="✓", fill=INK, font=(UI, -13, "bold"))
             cv.create_text(x, 37, text=str(de.to_date(day).day), fill="#8fa6b3", font=(UI, -10))
+        dpi.scale_canvas(cv)
 
     # ---- the rewards: what there is, and what is won (nothing is changed here: card looks are in Card customization, the rest in Settings)
     @staticmethod
@@ -634,7 +651,7 @@ class CustomizeApp(App):
         body.pack(fill="both", expand=True, padx=14, pady=8)
         left = tk.Frame(body)
         left.pack(side="left", anchor="n", padx=(0, 18))
-        self.prev = tk.Canvas(left, width=360, height=250, highlightthickness=0)
+        self.prev = tk.Canvas(left, width=dpi.px(360), height=dpi.px(250), highlightthickness=0)
         self.prev._own_bg = True
         self.prev.pack(anchor="n")
         tk.Button(left, text="Back to the standard look", command=self.reset).pack(anchor="w", pady=(10, 0))
@@ -665,10 +682,11 @@ class CustomizeApp(App):
         if fx != "off":
             import random
             rnd = random.Random(7)
-            cols = de.RAINBOW if fx == "rainbow" else de.GOLDS
+            cols = de.win_colours(fx)
             for _ in range(22):
-                c.create_text(rnd.uniform(130, 350), rnd.uniform(10, 84), text="\u2726", fill=rnd.choice(cols), font=("Segoe UI Symbol", -rnd.choice((10, 14, 18))))
+                c.create_text(rnd.uniform(130, 350), rnd.uniform(10, 84), text=de.win_glyph(fx), fill=rnd.choice(cols), font=("Segoe UI Symbol", -rnd.choice((10, 14, 18))))
         c.create_text(180, 238, text="Preview", fill=line, font=(UI, -11, "bold"))
+        dpi.scale_canvas(c)
         self.count.config(text="%d of %d looks unlocked" % (len(customize_ids(st)), len(customize_all())))
 
     # ---- the pickers
@@ -680,9 +698,15 @@ class CustomizeApp(App):
         style = daily_store.style()
         st = daily_store.state()
         have = de.unlocked_ids(st)
-        self.pick_row(parent, "Card backs", de.BACKS, "back", style, have, self.draw_back)
-        self.pick_row(parent, "Table colour", de.FELTS, "felt", style, have, self.draw_felt)
-        self.pick_row(parent, "Card faces", de.FACES, "face", style, have, self.draw_face)
+        self.pick_row(parent, "Card backs", de.BACKS, "back", style, have, self.draw_back, per_row=6)
+        mine = tk.Frame(parent)
+        mine.pack(anchor="w", pady=(2, 0))
+        ok_mine = "custom_back" in have
+        self.mine_btn = tk.Button(mine, text="Make my own card back from a picture...", command=self.make_mine, state="normal" if ok_mine else "disabled")
+        self.mine_btn.pack(side="left")
+        tk.Label(mine, text="" if ok_mine else "   (locked: %d days in a row)" % self.unlock_day("custom_back"), fg="#888888").pack(side="left")
+        self.pick_row(parent, "Table colour", de.FELTS, "felt", style, have, self.draw_felt, per_row=6)
+        self.pick_row(parent, "Card faces", de.FACES, "face", style, have, self.draw_face, per_row=6)
         # the four-colour deck
         self.four_var = tk.BooleanVar(value=bool(style["four"]))
         ok = "four_colour" in have
@@ -710,14 +734,18 @@ class CustomizeApp(App):
             ok = v[1] is None or v[1] in have
             cell = tk.Frame(grid)
             cell.grid(row=n // per_row, column=n % per_row, padx=2, pady=(0, 4))
-            cv = tk.Canvas(cell, width=44, height=58, highlightthickness=0, bg="#16303a", cursor="hand2" if ok else "")
+            cv = tk.Canvas(cell, width=dpi.px(44), height=dpi.px(58), highlightthickness=0, bg="#16303a", cursor="hand2" if ok else "")
             cv._own_bg = True
             cv.pack()
             painter(cv, k)
+            if key == "back":
+                self.__dict__.setdefault("back_cells", []).append((cv, k))
             if not ok:
                 cv.create_rectangle(0, 0, 44, 58, fill="#16303a", stipple="gray50", outline="")
                 cv.create_text(22, 29, text="%dd" % self.unlock_day(v[1]), fill="#ffffff", font=(UI, -13, "bold"))
+                dpi.scale_canvas(cv)
             else:
+                dpi.scale_canvas(cv)
                 cv.bind("<Button-1>", lambda e, k=k, key=key: self.picked(key, k))
             tk.Radiobutton(cell, text=v[0].split()[0], value=k, variable=var, state="normal" if ok else "disabled",
                            command=lambda k=k, key=key: self.picked(key, k)).pack()
@@ -739,6 +767,32 @@ class CustomizeApp(App):
         art = MiniArt(cv, 36)
         art.FACE = de.FACES[key][2]
         art.card(4, 4, card_n(1, 0))
+
+    def make_mine(self):
+        """The window where a picture is cut into your own card back (the day 125 reward)."""
+        from toolbox_app.tools.cardback_maker import BackMaker
+        maker = BackMaker(self.frame, apply_theme=lambda w: self.tool.theme_it(w))
+        if maker.wait():
+            if cardart_has_custom():
+                self.vars["back"].set("custom")
+                daily_store.set_style(back="custom")
+            elif self.vars["back"].get() == "custom":
+                self.vars["back"].set("classic")
+                daily_store.set_style(back="classic")
+            self.refresh_backs()
+            self.refresh()
+
+    def refresh_backs(self):
+        """Draw the card back cells again (after your own back was made, changed or removed)."""
+        for cv, key in getattr(self, "back_cells", ()):
+            if key != "custom":
+                continue
+            try:
+                cv.delete("all")
+                self.draw_back(cv, key)
+                dpi.scale_canvas(cv)
+            except tk.TclError:
+                pass
 
     def picked(self, key, k):
         self.vars[key].set(k)
