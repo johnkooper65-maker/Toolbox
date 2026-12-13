@@ -507,10 +507,23 @@ def pyr_index(r, c):
     return r * (r + 1) // 2 + c
 
 
+def _pyr_covers():
+    """For every pyramid place: the set of places that lie on top of it (the cards below it that have to go first)."""
+    out = {}
+    for i in range(27, -1, -1):
+        kids = Pyramid.children(i)
+        s = set(kids)
+        for k in kids:
+            s |= out[k]
+        out[i] = s
+    return out
+
+
 class Pyramid:
     """28 cards in a pyramid, a stock of 24. Take away two uncovered cards that add up to 13 (ace 1 ... queen 12), or a king on its own. The top card
-    of the waste counts as uncovered too. `redeals`: how many times the waste may go back under the stock (None = as often as you like).
-    Places: ("p", index) a pyramid card, ("w",) the top of the waste."""
+    of the waste counts as uncovered too, and so does the card turned over before it. `redeals`: how many times the waste may go back under the
+    stock (None = as often as you like).
+    Places: ("p", index) a pyramid card, ("w",) the top of the waste, ("w2",) the card under the top one."""
 
     def __init__(self, seed=1, redeals=None):
         self.new_game(seed, redeals, True)
@@ -549,6 +562,8 @@ class Pyramid:
     def card_at(self, place):
         if place[0] == "p":
             return self.pyr[place[1]] if 0 <= place[1] < 28 and self.free(place[1]) else None
+        if place[0] == "w2":
+            return self.waste[-2] if len(self.waste) >= 2 else None
         return self.waste[-1] if self.waste else None
 
     def can_remove(self, a, b=None):
@@ -586,14 +601,17 @@ class Pyramid:
         if not self.can_remove(a, b):
             return False
         self.history.append(self._snap())
+        out = []                                              # places in the waste that leave (counted from its end)
         for p in (a, b):
             if p is None:
                 continue
             if p[0] == "p":
                 self.gone[p[1]] = True
             else:
-                self.waste.pop()
+                out.append(len(self.waste) - (2 if p[0] == "w2" else 1))
             self.score += 10
+        for k in sorted(out, reverse=True):
+            del self.waste[k]
         self.moves += 1
         if self.won():
             self.score += 100
@@ -617,6 +635,8 @@ class Pyramid:
         out = [("p", i) for i in range(28) if self.free(i)]
         if self.waste:
             out.append(("w",))
+        if len(self.waste) >= 2:
+            out.append(("w2",))
         return out
 
     def all_moves(self):
@@ -631,18 +651,43 @@ class Pyramid:
                     out.append((a, b))
         return out
 
+    def dead_cards(self):
+        """Pyramid cards that can never be taken away any more: no card of the value they need is left that is not on top of them or under them
+        (a card can only go with a card that is free at the same time). A deal that was won from the start never has one; after a wrong
+        order of play it can."""
+        cov = PYR_COVERS
+        loose = {self.value(n) for n in self.stock} | {self.value(n) for n in self.waste}
+        out = []
+        for i in range(28):
+            if self.gone[i]:
+                continue
+            v = self.value(self.pyr[i])
+            if v == 13 or (13 - v) in loose:
+                continue
+            if not any(j != i and not self.gone[j] and self.value(self.pyr[j]) == 13 - v and j not in cov[i] and i not in cov[j]
+                       for j in range(28)):
+                out.append(i)
+        return out
+
     def stuck(self):
-        return not self.won() and not self.can_draw() and not self.all_moves()
+        if self.won():
+            return False
+        if self.dead_cards():
+            return True
+        return not self.can_draw() and not self.all_moves()
 
     def hint(self):
         """(a, b) to remove, or (("s",), None) to draw, or None."""
         moves = self.all_moves()
         if moves:
-            moves.sort(key=lambda m: (m[1] is not None and m[1][0] == "w") + (m[0][0] == "w"))   # pyramid-only pairs first
+            moves.sort(key=lambda m: (m[1] is not None and m[1][0][0] == "w") + (m[0][0][0] == "w"))   # pyramid-only pairs first
             return moves[0]
         if self.can_draw():
             return (("s",), None)
         return None
+
+
+PYR_COVERS = _pyr_covers()
 
 
 # ============================================================================================ TriPeaks

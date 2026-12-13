@@ -347,6 +347,7 @@ class FlapApp(ArcadeGame):
         self.poly([(g.BX + 6, y), (g.BX + 12, y + 1.5 + tilt * 2), (g.BX + 6, y + 3.5)], "#ff7a1a")
         wing = -2 if (int(g.t * 10) % 2 and g.started) else 2
         self.poly([(g.BX - 6, y), (g.BX - 1, y + wing), (g.BX - 2, y + 5)], "#e0ad1f")
+        self.mask_outside()
         if self.state in ("play", "dead"):
             self.text(g.W / 2, 28, str(g.score), 22, "#ffffff")
         if self.state == "ready":
@@ -477,6 +478,7 @@ class HopperApp(ArcadeGame):
             self.line(x + c - 2, y + 2, x + 2, y + c - 2, "#ff5a5a", 2)
         elif not g.over:
             self.frog(g.fx * c, g.row * c, "#6bff6b")
+        self.mask_outside()
         # the time
         frac = max(0.0, g.timer / g.TIME_LIMIT)
         self.rect(4, 13 * c + 5, (g.COLS * c - 8) * frac, 6, "#ffd23a" if frac > 0.3 else "#ff5a5a")

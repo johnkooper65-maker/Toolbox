@@ -289,22 +289,44 @@ def cover_breakout(p, x, y, w, h, t):
     bx = x + w / 2 + math.sin(t * 2.4) * (w / 2 - 14)
     by = y + h - 30 - abs(math.sin(t * 3.1)) * 22
     p.oval(bx, by, 3, "#ffffff")
-    p.rect(bx - 14 + math.sin(t * 2.4) * 3, y + h - 12, 28, 5, "#e8f1ff", "#4ac8ff")
+    p.rect(min(max(bx - 14 + math.sin(t * 2.4) * 3, x + 1), x + w - 29), y + h - 12, 28, 5, "#e8f1ff", "#4ac8ff")
+
+
+def crect(p, rx, ry, rw, rh, fill, x, w, outline=""):
+    """A rectangle that is cut off at the left and right edge of the cover (x .. x + w), so moving things never leave the picture."""
+    x0, x1 = max(rx, x), min(rx + rw, x + w)
+    if x1 - x0 > 0.5:
+        p.rect(x0, ry, x1 - x0, rh, fill, outline)
 
 
 def cover_blocks(p, x, y, w, h, t):
+    """A pile of blocks and a piece that falls onto it: it stops where it fits (it never goes into the pile) and then the next one comes."""
     p.rect(x, y, w, h, "#0a0a1e")
     cell = 9
     ox = x + w / 2 - 5 * cell
     pile = (("#4ac8ff", 0, 0), ("#4ac8ff", 1, 0), ("#4ac8ff", 2, 0), ("#4ac8ff", 3, 0), ("#ffd23a", 4, 0), ("#ffd23a", 5, 0),
             ("#ff5a5a", 6, 0), ("#ff5a5a", 7, 0), ("#6bff6b", 8, 0), ("#6bff6b", 9, 0),
             ("#b06bff", 0, 1), ("#b06bff", 1, 1), ("#ff9f1c", 3, 1), ("#ff9f1c", 4, 1), ("#4a6bff", 6, 1), ("#4a6bff", 7, 1), ("#ffd23a", 9, 1))
+    height = [0] * 10                                                             # how high the pile is in every column
     for col, cx, cy in pile:
         p.rect(ox + cx * cell, y + h - 9 - cy * cell, cell - 1, cell - 1, col)
-    fall = (t * 3) % 6
-    kind = (("#b06bff", ((0, 0), (1, 0), (2, 0), (1, 1))), ("#4ac8ff", ((0, 0), (1, 0), (2, 0), (3, 0))))[int(t / 2) % 2]
-    for dx, dy in kind[1]:
-        p.rect(ox + (3 + dx) * cell, y + 4 + (fall + dy) * cell, cell - 1, cell - 1, kind[0])
+        height[cx] = max(height[cx], cy + 1)
+    levels = int((h - 4) / cell)                                                    # rows from the floor to the top of the cover
+    # (column of the left edge, the blocks as (dx, level above the piece's lowest row))
+    pieces = (("#b06bff", 1, ((0, 1), (1, 1), (2, 1), (1, 0))),                     # the T, its nose down into the gap of the pile
+              ("#4ac8ff", 3, ((0, 0), (1, 0), (2, 0), (3, 0))))                     # the long bar on top of the pile
+    PERIOD = 3.0
+    n = int(t / PERIOD)
+    col, px, cells = pieces[n % 2]
+    rest = max(height[px + dx] - dl for dx, dl in cells)                           # the level the lowest row ends up on
+    start = levels - 2
+    fall = (t % PERIOD) * 5.0                                                       # rows per second
+    base = max(rest, start - fall)
+    for dx, dl in cells:
+        lvl = base + dl
+        top = y + h - 9 - lvl * cell
+        if top >= y + 1:
+            p.rect(ox + (px + dx) * cell, top, cell - 1, cell - 1, col)
 
 
 def cover_flap(p, x, y, w, h, t):
@@ -315,9 +337,8 @@ def cover_flap(p, x, y, w, h, t):
     shift = (t * 20) % 60
     for i, top in enumerate((24, 40, 18)):
         px = x + w - 20 - ((shift + i * 44) % 150) + 40
-        if x < px < x + w - 12:
-            p.rect(px, y, 12, top, "#3fb950", "#1f6e2e")
-            p.rect(px, y + top + 34, 12, h - top - 34 - 8, "#3fb950", "#1f6e2e")
+        crect(p, px, y, 12, top, "#3fb950", x, w, "#1f6e2e")
+        crect(p, px, y + top + 34, 12, h - top - 34 - 8, "#3fb950", x, w, "#1f6e2e")
     p.rect(x, y + h - 8, w, 8, "#d9c27a")
     by = y + h / 2 + math.sin(t * 4) * 12
     p.oval(x + 34, by, 7, "#ffd23a", "#b8860b")
@@ -331,30 +352,38 @@ def cover_hopper(p, x, y, w, h, t):
     p.rect(x, y + h / 3 + 8, w, h - h / 3 - 8, "#2b2b33")
     for i in range(3):                                                                    # logs
         lx = x + ((t * 14 + i * 46) % (w + 30)) - 24
-        p.rect(max(x, lx), y + 5, min(24, x + w - max(x, lx)) if lx > x else max(0, 24 + lx - x), 7, "#8a5a2a")
+        crect(p, lx, y + 5, 24, 7, "#8a5a2a", x, w)
     for i, col in enumerate(("#ff5a5a", "#ffd23a", "#4ac8ff")):                            # cars
-        cx = x + w - ((t * 30 + i * 52) % (w + 20))
-        if cx > x - 4:
-            p.rect(cx, y + h / 3 + 13 + (i % 2) * 14, 16, 8, col, "#000000")
+        cx = x + w - ((t * 30 + i * 52) % (w + 20)) + 4
+        crect(p, cx, y + h / 3 + 13 + (i % 2) * 14, 16, 8, col, x, w, "#000000")
     p.oval(x + w / 2, y + h - 10 - abs(math.sin(t * 3)) * 6, 6, "#6bff6b", "#14501e")
     for ex in (-2.5, 2.5):
         p.oval(x + w / 2 + ex, y + h - 13 - abs(math.sin(t * 3)) * 6, 1.6, "#ffffff", "#000000")
 
 
 def cover_trophies(p, x, y, w, h, t):
-    p.rect(x, y, w, h, "#1a1030")
-    cx, cy = x + w / 2, y + h / 2 - 4
+    """A golden cup with two handles and a few twinkling stars."""
+    bg = "#1a1030"
+    p.rect(x, y, w, h, bg)
+    cx, cy = x + w / 2, y + h / 2 - 2
     glow = 0.5 + 0.5 * math.sin(t * 3)
-    p.oval(cx, cy + 2, 30 + glow * 3, "#2a1d4a")
-    p.poly([(cx - 17, cy - 22), (cx + 17, cy - 22), (cx + 13, cy + 2), (cx - 13, cy + 2)], "#ffd23a", "#b8860b")
-    p.rect(cx - 4, cy + 2, 8, 9, "#e0ad1f")
-    p.rect(cx - 12, cy + 11, 24, 5, "#b8860b")
-    p.text(cx, cy - 9, "\u2605", 14, "#fff6b0")
-    for dx in (-26, 26):
-        p.oval(cx + dx, cy - 14, 6, "#1a1030", "#ffd23a")
+    p.oval(cx, cy + 2, 31 + glow * 3, "#271a47")
+    for sx in (-1, 1):                                                                  # the handles: rings behind the bowl
+        p.oval(cx + sx * 19, cy - 13, 8, "#e0ad1f")
+        p.oval(cx + sx * 19, cy - 13, 4.6, "#271a47")
+    # the bowl: flat on top, round at the bottom
+    pts = [(cx - 17, cy - 22), (cx + 17, cy - 22)] + [(cx + 17 * math.cos(math.pi * i / 12), cy - 22 + 26 * math.sin(math.pi * i / 12)) for i in range(1, 13)]
+    p.poly(pts, "#ffd23a", "#b8860b")
+    p.rect(cx - 17, cy - 24, 34, 3, "#fff1a8", "#b8860b")                              # the rim
+    p.rect(cx - 3.5, cy + 4, 7, 8, "#e0ad1f")                                          # the stem
+    p.rect(cx - 12, cy + 12, 24, 5, "#b8860b")                                         # the foot
+    p.rect(cx - 15, cy + 17, 30, 3, "#8a6410")
+    p.text(cx, cy - 10, "\u2605", 13, "#fff6b0")
     for i in range(5):
         a = t * 1.5 + i * 1.256
-        p.rect(cx + math.cos(a) * 44 - 1, cy - 4 + math.sin(a) * 26 - 1, 3, 3, "#fff1a8" if i % 2 else "#ffffff")
+        sx, sy = cx + math.cos(a) * 46, cy - 2 + math.sin(a) * 26
+        size = 2 + 1.5 * (0.5 + 0.5 * math.sin(t * 5 + i * 2))
+        p.rect(sx - size / 2, sy - size / 2, size, size, "#fff1a8" if i % 2 else "#ffffff")
 
 
 COVERS = {"breakout": cover_breakout, "blocks": cover_blocks, "flap": cover_flap, "hopper": cover_hopper, "trophies": cover_trophies,

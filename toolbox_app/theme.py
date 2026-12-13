@@ -369,8 +369,12 @@ def apply_theme_tree(widget, pal, bgc=None):
             fg = pal["link"] if now in LINK_COLORS else pal["muted"] if now in MUTED_COLORS else pal["fg"]
             fg = getattr(widget, "_fg_override", None) or fg      # e.g. the header clock's own colour
             widget.configure(bg=bg, fg=fg)
-        elif cls == "Button":
-            _style_button(widget, pal)
+        elif cls in ("Button", "Menubutton"):
+            if not getattr(widget, "_own_style", False):
+                _style_button(widget, pal)
+        elif cls == "Menu" and not getattr(widget, "_own_style", False):   # drop-down lists of Menubuttons
+            widget.configure(bg=pal["surface"], fg=pal["fg"], activebackground=pal["select"],
+                             activeforeground=pal["fg"], disabledforeground=pal["muted"], bd=1, relief="flat")
         elif cls in ("Entry", "Spinbox"):
             widget.configure(bg=pal["surface"], fg=pal["fg"], insertbackground=pal["fg"],
                              disabledbackground=pal["button"], disabledforeground=pal["muted"],

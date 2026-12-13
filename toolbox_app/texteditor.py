@@ -220,8 +220,10 @@ class EditorView:
         mb = tk.Menubutton(self.menubar, text=label, bg=V.SURFACE, fg=V.FG, activebackground=V.SELECT, activeforeground=V.FG,
                            relief="flat", bd=0, padx=10, pady=4, font=("Segoe UI", 10))
         mb.pack(side="left")
+        mb._own_style = True                              # coloured by the editor's own palette, not the app theme
         m = tk.Menu(mb, tearoff=0, bg=V.SURFACE, fg=V.FG, activebackground=V.SELECT, activeforeground=V.FG,
                     selectcolor=V.ACCENT, bd=0)
+        m._own_style = True
         mb.configure(menu=m)
         return m
 

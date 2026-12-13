@@ -1021,7 +1021,7 @@ class SpiderApp(TableauApp):
 
 # ============================================================================================ Pyramid
 class PyramidApp(CardGameApp):
-    """Pyramid: click two uncovered cards that add up to 13 (ace 1 ... queen 12) to take them away; a king goes on its own. The top card of the
+    """Pyramid: click two uncovered cards that add up to 13 (ace 1 ... queen 12) to take them away; a king goes on its own. The top two cards of the
     waste can be used too. Clear the whole pyramid."""
     BASE = (720, 540)
     TITLE = "Pyramid"
@@ -1031,7 +1031,7 @@ class PyramidApp(CardGameApp):
     PITCH, ROW = 72, 46
     TOP_Y = 16
     STOCK = (40, 420)
-    FAN = 30                                                  # the waste is a pile: the last cards before the top one show, fanned to the left
+    GAP = 12                                                  # between the two cards on top of the waste (both of them can be played)
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
@@ -1056,7 +1056,7 @@ class PyramidApp(CardGameApp):
         return f"Score {self.game.score}   Redeals {'unlimited' if left is None else left}"
 
     def hint_text(self):
-        return "Click two cards that add up to 13 (a king alone). The waste card counts. U undo, H hint, N new game."
+        return "Click two cards that add up to 13 (a king alone). The two top waste cards count. U undo, H hint, N new game."
 
     def level_text(self):
         return "Level: " + self.level.capitalize() + {"easy": " (any number of redeals)", "normal": " (2 redeals)", "hard": " (no redeals)"}[self.level]
@@ -1082,10 +1082,15 @@ class PyramidApp(CardGameApp):
     def vanish_pos(self, undo=False):                         # the pair goes off to the right
         return self.BASE[0] + 20, 150
 
-    def waste_rect(self):
-        return self.STOCK[0] + 96 + 3 * self.FAN, self.STOCK[1], self.CW, self.CH
+    def waste_rect(self):                                     # the top card of the waste
+        return self.STOCK[0] + 96 + self.CW + self.GAP, self.STOCK[1], self.CW, self.CH
+
+    def waste2_rect(self):                                    # the card that was turned over before it
+        return self.STOCK[0] + 96, self.STOCK[1], self.CW, self.CH
 
     def place_rect(self, p):
+        if p[0] == "w2":
+            return self.waste2_rect()
         if p[0] == "w":
             return self.waste_rect()
         x, y = self.pos(p[1])
@@ -1099,6 +1104,9 @@ class PyramidApp(CardGameApp):
         x, y, w, h = self.waste_rect()
         if g.waste and x <= gx <= x + w and y <= gy <= y + h:
             return ("w",)
+        x, y, w, h = self.waste2_rect()
+        if len(g.waste) >= 2 and x <= gx <= x + w and y <= gy <= y + h:
+            return ("w2",)
         for i in range(27, -1, -1):                                          # the lowest rows are drawn last = on top
             if g.gone[i]:
                 continue
@@ -1182,10 +1190,7 @@ class PyramidApp(CardGameApp):
             if g.gone[i]:
                 continue
             x, y = self.pos(i)
-            if g.free(i):
-                self.card(x, y, g.pyr[i], 100)
-            else:
-                self.back(x, y)
+            self.card(x, y, g.pyr[i], None if g.free(i) else 1)               # covered cards show their rank too: you can plan ahead
         x, y, _w, _h = self.stock_rect()
         if g.stock:
             self.back(x, y)
@@ -1193,13 +1198,18 @@ class PyramidApp(CardGameApp):
         else:
             self.slot(x, y, "↻" if g.can_draw() else "")
         x, y, _w, _h = self.waste_rect()
+        x2, _y2, _w2, _h2 = self.waste2_rect()
         if g.waste:
-            under = g.waste[:-1][-3:]                                         # the cards that were turned over before it stay in sight
-            for j, n in enumerate(under):
-                self.card(x - (len(under) - j) * self.FAN, y, n)
+            for j in range(min(3, len(g.waste) - 2), 0, -1):                  # the rest of the waste is a pile under the second card
+                self.rect(x2 - 3 * j, y, CW, CH, self.FACE, "#2a2a2a")
+            if len(g.waste) >= 2:
+                self.card(x2, y, g.waste[-2])
+            else:
+                self.slot(x2, y)
             self.card(x, y, g.waste[-1])
-            self.text(x + CW / 2, y + CH + 11, str(len(g.waste)), 9, "#9fd4b4")
+            self.text((x2 + x + CW) / 2, y + CH + 11, "%d in the waste" % len(g.waste), 9, "#9fd4b4")
         else:
+            self.slot(x2, y)
             self.slot(x, y)
         if self.sel is not None:
             sx, sy, sw, sh = self.place_rect(self.sel)

@@ -129,6 +129,16 @@ class ArcadeGame(App):
         c.create_rectangle(0, 0, w, h, fill="#000000", outline="")
         c.create_rectangle(self.ox, self.oy, self.ox + bw * self.k, self.oy + bh * self.k, fill=self.BG, outline="")
 
+    def mask_outside(self):
+        """Paint the black border again, over things that were drawn past the edge of the playing field (pipes, cars, logs coming in)."""
+        c = self.canvas
+        w, h = max(40, c.winfo_width()), max(40, c.winfo_height())
+        x0, y0 = self.ox, self.oy
+        x1, y1 = x0 + self.BASE[0] * self.k, y0 + self.BASE[1] * self.k
+        for box in ((0, 0, x0, h), (x1, 0, w, h), (0, 0, w, y0), (0, y1, w, h)):
+            if box[2] > box[0] and box[3] > box[1]:
+                c.create_rectangle(*box, fill="#000000", outline="")
+
     def rect(self, x, y, w, h, fill, outline=""):
         k, ox, oy = self.k, self.ox, self.oy
         return self.canvas.create_rectangle(ox + x * k, oy + y * k, ox + (x + w) * k, oy + (y + h) * k, fill=fill, outline=outline)

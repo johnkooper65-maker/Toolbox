@@ -12,6 +12,10 @@ ADDED
 - E-learning > From text: paste an article or your notes and Toolbox suggests cards (definitions, "Term: meaning" lines, **bold** terms, years and numbers as gaps). Tick the good ones, edit the words, and add them to the deck.
 - E-learning > Typing: timed typing rounds (30 s to 3 min) from your own decks. Type the answer of each card as fast as you can; you see your words per minute, your accuracy and your slowest cards, and Toolbox keeps your best result for each deck.
 CHANGED
+- Pyramid: the two cards on top of the waste can both be played now (alone if a king, with a pyramid card, or with each other), and the waste is shown as a pile under them with a count, so older cards no longer look thrown away. Covered cards in the pyramid show their rank, so you can see where the cards you need are. When a card can never be taken away any more (for example a 9 whose 4s are all buried under it), the game says NO MOVES LEFT instead of letting you cycle the stock for ever. All stored deals of every card game were solved again and are winnable.
+- The Achievements screen opens at once, follows your theme (progress bar, Menu look, list) and has a new trophy picture. The menu themes and title styles are picked from a list.
+- Flap and Hopper no longer show pipes, cars and logs outside the playing field. The Hopper and Blocks pictures in the arcade menu stay inside their frame, and the falling block no longer runs into the pile.
+- The Priority button in the Jobs window (and every other drop-down button in Toolbox) now uses your theme colours.
 - Screens on 4K monitors: the Silly tiles, the card game screens (the hub, daily challenge, customize screen and the rewards bar), Paint (tools, colours, palette), the PDF editor and the column widths of every list now grow with your screen scaling, so they are no longer tiny on a 4K screen.
 - The arcade menu now has three rows of five covers. The arrow keys move between all of them.
 - E-learning quizzes leave out cards that are only a picture.

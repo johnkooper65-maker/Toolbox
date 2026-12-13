@@ -98,7 +98,7 @@ class JobsWindow:
         self.retry_btn = tk.Button(btns, text="Retry", width=9, command=self.retry)
         self.open_btn = tk.Button(btns, text="Open result location", command=self.open_result)
         self.prio_var = tk.StringVar(value="Normal")
-        self.prio_btn = tk.Menubutton(btns, text="Priority", relief="raised", padx=10)
+        self.prio_btn = tk.Menubutton(btns, text="Priority \u25be", relief="raised", width=9)
         self.prio_menu = tk.Menu(self.prio_btn, tearoff=0)
         for p in J.PRIORITIES:
             self.prio_menu.add_command(label=PRIORITY_LABEL[p], command=lambda p=p: self.set_priority(p))
