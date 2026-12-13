@@ -405,9 +405,8 @@ class TicTacToeApp(App):
         self.anim_job = None
         if not self.ok():
             return
-        self.draw()
-        if self.animating() and not access.reduce_motion():
-            self.anim_job = self.later(33, self.anim_tick)
+        self.draw()                                          # (draw() books the next frame itself while something still moves: booking it here too
+                                                             # doubled the number of frame chains every frame, which is what made the end screen lag)
 
     # ---- drawing: the board is built once (items), after that only what changed is touched, so putting a mark down costs next to nothing
     def _rounded(self, x0, y0, x1, y1, rad, **kw):
@@ -482,9 +481,11 @@ class TicTacToeApp(App):
             else:
                 box = (x0 + m, y0 + m, x0 + cell - m, y0 + cell - m)
                 ext = max(1, 359.9 * p)
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#1c4f96", width=w + dpi.px(6), tags=tag)
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#4aa3ff", width=w, tags=tag)
-                c.create_arc(*box, start=90, extent=ext, style="arc", outline="#b8dcff", width=max(1, w // 3), tags=tag)
+                for col, wd in (("#1c4f96", w + dpi.px(6)), ("#4aa3ff", w), ("#b8dcff", max(1, w // 3))):
+                    if p >= 1.0:                                                 # drawn in: a whole circle (an arc of 359.9 degrees leaves a gap)
+                        c.create_oval(*box, outline=col, width=wd, tags=tag)
+                    else:
+                        c.create_arc(*box, start=90, extent=ext, style="arc", outline=col, width=wd, tags=tag)
         c.delete("ghost")
         if self.hover is not None and not self.over and not self.board[self.hover]:        # a ghost of the mark you would place
             i = self.hover

@@ -222,6 +222,14 @@ class ArcadeGame(App):
         if not self.ok():
             return
         now = time.perf_counter()
+        try:
+            showing = bool(self.frame.winfo_viewable())
+        except tk.TclError:
+            showing = True
+        if not showing:                                      # another tool is on screen or the window is minimised: wait, do not run or paint
+            self.last = now
+            self.later(250, self._loop)
+            return
         dt, self.last = min(0.1, now - self.last), now
         self.dts = (self.dts + [dt])[-4:]                    # Tk wakes up unevenly (16 ms, 31 ms, 16 ms ...): moving by the average
         smooth = sum(self.dts) / len(self.dts)               # of the last frames keeps the motion even
@@ -471,7 +479,7 @@ class SnakeApp(ArcadeGame):
                 self.info.config(text=f"Score {self.game.score}")
                 self.sfx("good")
                 self.achieve("apples", 1, True)
-                self.achieve("score", self.game.score)
+                self.achieve("apples_game", self.game.apples)
             if not self.game.alive:
                 self.set_best(self.game.score)
                 if self.game.won:

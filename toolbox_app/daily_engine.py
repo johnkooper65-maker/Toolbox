@@ -25,13 +25,13 @@ REWARDS = (
     (4, "four_colour", "Four-colour deck", "Clubs turn green and diamonds blue, so no suit looks like another. Card customization."),
     (5, "logo_rgb", "Rainbow logo", "Colour every letter of the corner logo, or let it shimmer in every colour (Settings > Appearance, Title colours)."),
     (7, "back_gold", "Golden cards", "Gold and onyx card backs."),
-    (9, "shield", "Streak shield", "A shield that forgives one missed day, so your streak survives. It is used up by itself."),
+    (9, "shield", "Streak shield", "A shield that covers a break: if you miss days (one or many, like a holiday), the streak survives when you come back. One shield per break, used up by itself."),
     (10, "trail_styles", "More trails", "Stars, hearts and rainbow dots for the cursor trail."),
     (12, "back_neon", "Neon cards", "Neon and sunset card backs."),
     (14, "felts", "Table colours", "Blue, burgundy, purple and black tables for the Card games."),
     (17, "trail_more", "Suit trail", "A trail of card suits and one of snowflakes."),
     (21, "skin_joker", "Joker cursor", "A cursor skin: the jester."),
-    (25, "shield2", "Second shield", "Another streak shield. You can keep two at the same time."),
+    (25, "shield2", "Second shield", "Another streak shield. Shields stack: you can keep two at the same time, one for each break."),
     (30, "gold_win", "Golden victory", "Winning a card game showers the table in gold sparkles. Also: the crown cursor."),
     (40, "faces", "Card faces", "Paper white, parchment, mint and rose card faces."),
     (50, "arcade_gold", "Golden arcade", "The Mini arcade's title shines gold. You are a legend."),
@@ -41,13 +41,13 @@ REWARDS = (
     (125, "custom_back", "Your own card back", "Pick any picture and it is cropped into a card back of your own. Card customization, Card backs > Picture."),
     (150, "back_ocean", "Ocean cards", "Ocean and forest card backs."),
     (175, "felts2", "More table colours", "Teal, walnut, slate and rose tables for the Card games."),
-    (200, "shield3", "Third shield", "You can keep three streak shields at the same time (one is added right now)."),
+    (200, "shield3", "Third shield", "You can keep three streak shields at the same time, to save up for three breaks (one is added right now)."),
     (225, "trail_fire", "Fire and ice trails", "Embers, ice crystals and music notes for the cursor trail (Settings > Appearance)."),
     (250, "back_aurora", "Aurora cards", "Aurora and galaxy card backs."),
     (275, "faces2", "More card faces", "Lavender, sky, peach and lemon card faces."),
     (300, "fireworks_win", "Fireworks victory", "Winning a card game sets off a burst of fireworks colours. Pick it in Card customization."),
     (325, "back_obsidian", "Obsidian cards", "Obsidian and pearl card backs."),
-    (350, "shield4", "Fourth shield", "You can keep four streak shields at the same time (one is added right now)."),
+    (350, "shield4", "Fourth shield", "You can keep four streak shields at the same time, to save up for four breaks (one is added right now)."),
     (365, "year", "A whole year!", "Every single day for a year. The Solar card back, a golden sunburst."),
 )
 REWARD_SKINS = {"skin_ace": "ace", "skin_joker": "joker", "gold_win": "crown"}     # the cursor skin each reward gives
@@ -220,19 +220,20 @@ def day_before(day, n):
 
 def streak(state, day=None):
     """The days in a row that count now: the streak goes on until a whole day has been missed (yesterday's win still counts today).
-    One missed day is forgiven when a streak shield is held."""
+    A break of any length is forgiven when a streak shield is held (one shield per break, see complete())."""
     day = day_of(day)
     if state["last"] in (day, yesterday(day)):
         return state["streak"]
-    if state["shields"] > 0 and state["last"] == day_before(day, 2):
-        return state["streak"]                              # yesterday was missed: a shield covers it (it is used when today is won)
+    if shield_saves(state, day):
+        return state["streak"]                              # days were missed: a shield covers the whole break (it is used when today is won)
     return 0
 
 
 def shield_saves(state, day=None):
-    """True when the streak only survives today because of a shield."""
+    """True when the streak only survives because of a shield: the last win is older than yesterday, however many days ago. The shield does not
+    count days: one shield covers the whole break, a day or a fortnight, and is used when the next challenge is won."""
     day = day_of(day)
-    return state["shields"] > 0 and state["last"] == day_before(day, 2)
+    return state["shields"] > 0 and bool(state["last"]) and state["last"] < yesterday(day)
 
 
 def complete(state, day=None):
@@ -244,8 +245,8 @@ def complete(state, day=None):
     before = state["best"]
     if state["last"] == yesterday(day):
         state["streak"] += 1
-    elif state["shields"] > 0 and state["last"] == day_before(day, 2):
-        state["streak"] += 1                                # one missed day, forgiven by a shield
+    elif shield_saves(state, day):
+        state["streak"] += 1                                # a break (one day or many), forgiven by ONE shield
         state["shields"] -= 1
         state["used"] += 1
     else:

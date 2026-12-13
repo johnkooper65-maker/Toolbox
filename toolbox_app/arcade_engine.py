@@ -163,6 +163,7 @@ class Snake:
         self.dir = "R"
         self.queue = []
         self.score = 0
+        self.apples = 0                          # apples eaten in this game (the achievements count these, not the score)
         self.alive = True
         self.won = False
         self.food = None
@@ -210,6 +211,7 @@ class Snake:
         self.body.insert(0, (hx, hy))
         if grows:
             self.score += 10
+            self.apples += 1
             self.place_food()
             return "eat"
         self.body.pop()

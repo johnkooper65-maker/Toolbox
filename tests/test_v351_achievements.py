@@ -65,7 +65,7 @@ def pump(t=.2):
 tool = ar.ArcadeTool(root, lambda: None); tool.pack(fill="both", expand=True); pump(.6)
 tool.fast = True
 check("the arcade starts with nothing earned", not tool.ach["earned"], tool.ach["earned"])
-got = tool.note("snake", "score", 10)
+got = tool.note("snake", "apples_game", 10)
 check("note() earns and returns ids", got == ["snake_10"] and tool.cfg["achv"]["earned"].get("snake_10"))
 pump(.1)
 check("a toast shows", getattr(tool, "toast_label", None) is not None or tool.toasts == [])

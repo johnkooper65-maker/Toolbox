@@ -211,7 +211,7 @@ class RewardBar:
         if nxt is None:
             return "Every reward is unlocked. You are a legend!", None
         if de.shield_saves(st, today):
-            return "A streak shield is covering yesterday. Win today to keep your streak! Next reward: %s" % nxt[2], nxt
+            return "A streak shield is covering your break. Win today to keep your streak! Next reward: %s" % nxt[2], nxt
         if now == 0:
             return "Win today's Daily challenge to start a streak. Next reward: %s (after %d day%s in a row)" % (
                 nxt[2], nxt[0], "" if nxt[0] == 1 else "s"), nxt

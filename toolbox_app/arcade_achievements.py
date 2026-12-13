@@ -16,9 +16,9 @@ ACHIEVEMENTS = (
     ("2048_4096", "2048", "Beyond the limit", "Make a 4096 tile.", "tile", 4096, 3, None),
     ("2048_moves", "2048", "Sliding is cardio", "Slide the tiles 1,000 times (all games together).", "moves", 1000, 1, None),
     # ---- Snake
-    ("snake_10", "snake", "Nibble", "Eat 10 apples in one game.", "score", 10, 1, None),
-    ("snake_30", "snake", "Hungry", "Eat 30 apples in one game.", "score", 30, 2, None),
-    ("snake_60", "snake", "Python", "Eat 60 apples in one game.", "score", 60, 3, "title:neon"),
+    ("snake_10", "snake", "Nibble", "Eat 10 apples in one game.", "apples_game", 10, 1, None),
+    ("snake_30", "snake", "Hungry", "Eat 30 apples in one game.", "apples_game", 30, 2, None),
+    ("snake_60", "snake", "Python", "Eat 60 apples in one game.", "apples_game", 60, 3, "title:neon"),
     ("snake_apples", "snake", "An apple a day", "Eat 150 apples (all games together).", "apples", 150, 2, None),
     # ---- Minesweeper
     ("mines_win", "mines", "Clear!", "Clear a minefield.", "wins", 1, 1, None),
@@ -150,7 +150,7 @@ TITLES = {                                                    # id -> (name, the
     "ice": ("Ice", ("#e6f6ff", "#9fdcff", "#6ab8ff", "#4a8cff")),
     "fire": ("Fire", ("#ff3b1f", "#ff7a1a", "#ffb03a", "#ffe94a")),
     "mono": ("Silver", ("#ffffff", "#c8c8d8", "#9a9ab0")),
-    "rainbow": ("Rainbow", ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")),
+    "rainbow": ("Rainbow", ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")),   # the letters themselves scroll through every hue: title_letter()
 }
 RANKS = ((0, "Rookie"), (5, "Player"), (15, "Gamer"), (30, "Pro"), (50, "Expert"), (80, "Master"), (120, "Champion"), (165, "Legend"))   # (stars, title)
 
@@ -327,3 +327,20 @@ def theme(state, wanted):
 
 def title_colours(state, wanted):
     return TITLES[pick(TITLES, wanted, state, "title")][1]
+
+
+def rainbow_colour(i, t):
+    """The colour of letter number i at time t (seconds) of a scrolling rainbow: the hue moves along the letters and with time."""
+    import colorsys
+    r, g, b = colorsys.hsv_to_rgb((t * 0.3 - i * 0.075) % 1.0, 0.7, 1.0)
+    return "#%02x%02x%02x" % (int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5))
+
+
+def title_letter(state, wanted, i, t):
+    """The colour of letter number i of the arcade's title at time t. Every style is a fixed list of colours handed out letter by letter,
+    except Rainbow, which scrolls."""
+    key = pick(TITLES, wanted, state, "title")
+    if key == "rainbow":
+        return rainbow_colour(i, t)
+    cols = TITLES[key][1]
+    return cols[i % len(cols)]

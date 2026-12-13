@@ -76,20 +76,21 @@ def move_selection(i, key):
 class Pix:
     """Draws squares in the menu's own units, scaled to the canvas."""
 
-    def __init__(self, canvas, k, ox, oy):
+    def __init__(self, canvas, k, ox, oy, tags=()):
         self.c, self.k, self.ox, self.oy = canvas, k, ox, oy
+        self.tags = tags                                              # every item drawn gets these canvas tags (the menu draws two layers)
 
     def rect(self, x, y, w, h, fill, outline=""):
         k = self.k
-        return self.c.create_rectangle(self.ox + x * k, self.oy + y * k, self.ox + (x + w) * k, self.oy + (y + h) * k, fill=fill, outline=outline)
+        return self.c.create_rectangle(self.ox + x * k, self.oy + y * k, self.ox + (x + w) * k, self.oy + (y + h) * k, fill=fill, outline=outline, tags=self.tags)
 
     def text(self, x, y, s, size, fill, anchor="center", bold=True):
         return self.c.create_text(self.ox + x * self.k, self.oy + y * self.k, text=s, fill=fill, anchor=anchor,
-                                  font=(FONT, -max(8, round(size * self.k * 1.333)), "bold" if bold else "normal"))
+                                  font=(FONT, -max(8, round(size * self.k * 1.333)), "bold" if bold else "normal"), tags=self.tags)
 
     def oval(self, cx, cy, r, fill, outline=""):
         k = self.k
-        return self.c.create_oval(self.ox + (cx - r) * k, self.oy + (cy - r) * k, self.ox + (cx + r) * k, self.oy + (cy + r) * k, fill=fill, outline=outline)
+        return self.c.create_oval(self.ox + (cx - r) * k, self.oy + (cy - r) * k, self.ox + (cx + r) * k, self.oy + (cy + r) * k, fill=fill, outline=outline, tags=self.tags)
 
     def sprite(self, x, y, rows, color, px=1.0):
         for r, row in enumerate(rows):
@@ -102,12 +103,12 @@ class Pix:
         flat = []
         for a, b in pts:
             flat += [self.ox + a * k, self.oy + b * k]
-        return self.c.create_polygon(flat, fill=fill, outline=outline)
+        return self.c.create_polygon(flat, fill=fill, outline=outline, tags=self.tags)
 
     def arc(self, cx, cy, r, start, extent, fill):
         k = self.k
         return self.c.create_arc(self.ox + (cx - r) * k, self.oy + (cy - r) * k, self.ox + (cx + r) * k, self.oy + (cy + r) * k,
-                                 start=start, extent=extent, fill=fill, outline="", style="pieslice")
+                                 start=start, extent=extent, fill=fill, outline="", style="pieslice", tags=self.tags)
 
 
 def bands(p, x, y, w, h, colors):
@@ -418,6 +419,8 @@ class ArcadeTool(BaseTool):
         self.sel = 0
         self.t0 = time.perf_counter()
         self.menu_job = None
+        self.menu_hover = False                                          # the pointer is over the game-select picture: only then does it move
+        self.menu_cache = None                                           # what the still layer of the picture was drawn for
         self.menu = None
         self.gold = False                                    # the "Golden arcade" reward (looked up whenever the game list is shown)
         self.stage = tk.Frame(self.body)
@@ -523,6 +526,8 @@ class ArcadeTool(BaseTool):
             self.app = None
             self.app_key = None
         self.menu = None
+        self.menu_cache = None
+        self.menu_hover = False
         for w in self.content.winfo_children():
             try:
                 w.destroy()
@@ -557,9 +562,14 @@ class ArcadeTool(BaseTool):
         c.bind("<Motion>", self.menu_motion)
         c.bind("<Button-1>", self.menu_click)
         c.bind("<Configure>", lambda e: self.draw_menu())
+        c.bind("<Enter>", self.menu_enter)
+        c.bind("<Leave>", self.menu_leave)
+        c.bind("<Map>", lambda e: self.menu_pointer_check())
         c.focus_set()
+        self.menu_cache = None
+        self.menu_hover = False
         self.draw_menu()
-        self.tick_menu()
+        self.menu_pointer_check()
 
     def set_volume(self, value):
         try:
@@ -589,11 +599,41 @@ class ArcadeTool(BaseTool):
             self.menu.focus_set()
 
     def tick_menu(self):
+        """The game-select picture moves only while the pointer is over it (and the window is showing): otherwise it is drawn once and the
+        timer stops, so it costs nothing when it is not looked at. Anything that changes it (a key, the pointer, a resize) draws it again."""
         self.menu_job = None
         if not self.alive or self.menu is None:
             return
         self.draw_menu()
-        self.menu_job = self.after(40, self.tick_menu)
+        if self.menu_hover and self.menu_visible():
+            self.menu_job = self.after(40, self.tick_menu)
+
+    def menu_visible(self):
+        try:
+            return bool(self.menu.winfo_viewable()) and self.winfo_toplevel().state() != "iconic"
+        except tk.TclError:
+            return False
+
+    def menu_wake(self):
+        """Start the movement (if it is not running)."""
+        if self.menu is not None and self.menu_job is None:
+            self.menu_job = self.after(1, self.tick_menu)
+
+    def menu_pointer_check(self):
+        """The pointer may already be over the picture when it appears (no Enter comes then)."""
+        try:
+            px, py = self.menu.winfo_pointerxy()
+            if self.menu.winfo_containing(px, py) is self.menu:
+                self.menu_enter()
+        except (tk.TclError, KeyError, AttributeError):
+            pass
+
+    def menu_enter(self, _e=None):
+        self.menu_hover = True
+        self.menu_wake()
+
+    def menu_leave(self, _e=None):
+        self.menu_hover = False
 
     def layout(self):
         c = self.menu
@@ -602,65 +642,82 @@ class ArcadeTool(BaseTool):
         return k, (w - MENU_W * k) / 2, (h - MENU_H * k) / 2
 
     def draw_menu(self):
+        """Two layers. The STILL one (back, sky, every card that is not chosen, the bottom line) is drawn again only when something it shows
+        changes (size, chosen card, theme, medals, best score); the MOVING one (stars, title, the chosen card, the blinking line) every frame."""
         c = self.menu
         if c is None:
             return
         try:
             k, ox, oy = self.layout()
             t = time.perf_counter() - self.t0
-            c.delete("all")
             w, h = max(80, c.winfo_width()), max(60, c.winfo_height())
-            _name, bands, back, edge = aa.theme(self.ach, self.cfg.get("menu_theme", "classic"))
-            c.create_rectangle(0, 0, w, h, fill=back, outline="")
-            p = Pix(c, k, ox, oy)
-            for band in range(14):                                        # a sky of stripes, like an old title screen
-                p.rect(0, band * MENU_H / 14, MENU_W, MENU_H / 14 + 1, bands[band * 4 // 14])
+            theme = aa.theme(self.ach, self.cfg.get("menu_theme", "classic"))
+            _name, bands, back, edge = theme
+            gid = ORDER[self.sel]
+            best = (self.cfg.get("best") or {}).get(gid)
+            medals = tuple(aa.medal(self.ach, g) for g in ORDER)
+            key = (w, h, self.sel, theme[0], medals, best, aa.stars(self.ach) if gid == "trophies" else 0)
+            if key != self.menu_cache:
+                self.menu_cache = key
+                c.delete("all")
+                q = Pix(c, k, ox, oy, ("still",))
+                c.create_rectangle(0, 0, w, h, fill=back, outline="", tags=("still",))
+                for band in range(14):                                    # a sky of stripes, like an old title screen
+                    q.rect(0, band * MENU_H / 14, MENU_W, MENU_H / 14 + 1, bands[band * 4 // 14])
+                for i, (gid2, (x, y)) in enumerate(zip(ORDER, card_positions())):
+                    if i != self.sel:
+                        self.draw_card(q, i, gid2, x, y, t, medals[i], edge, False)
+                q.rect(30, MENU_H - 42, MENU_W - 60, 32, "#000000", "#ffd23a")      # the bottom line
+                if gid == "trophies":
+                    line = INFO[gid][1][:48] + "   \u2605 %d" % aa.stars(self.ach)
+                else:
+                    line = INFO[gid][1] + (f"   HI {best}" if best else "")
+                q.text(MENU_W / 2, MENU_H - 26, line[:80], 9, "#ffffff")
+                q.text(MENU_W / 2, MENU_H - 54, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
+            else:
+                c.delete("move")
+            p = Pix(c, k, ox, oy, ("move",))
             for (sx, sy, sz) in STARS:
                 if int(t * 2 + sx) % 3 != sz:
                     p.rect(sx, sy, 2, 2, "#c8d0ff" if sz else "#ffffff")
+            c.tag_lower("move", "card")                                   # the stars go behind the cards, in front of the sky (the first card is above the sky)
             # the title
             title = "MINI ARCADE"
-            letters = aa.title_colours(self.ach, self.cfg.get("menu_title", "classic"))
+            style = self.cfg.get("menu_title", "classic")
             step = 24                                                     # a letter is about 18 wide: leave a gap between them
             for i, ch in enumerate(title):
                 x = MENU_W / 2 - len(title) * step / 2 + i * step + step / 2
                 y = 36 + math.sin(t * 3 + i * 0.5) * 3
                 p.text(x + 2, y + 2, ch, 22, "#000000")
-                p.text(x, y, ch, 22, GOLD_COLORS[(i + int(t * 4)) % len(GOLD_COLORS)] if self.gold else letters[i % len(letters)])
+                p.text(x, y, ch, 22, GOLD_COLORS[(i + int(t * 4)) % len(GOLD_COLORS)] if self.gold else aa.title_letter(self.ach, style, i, t))
             if int(t * 2) % 2 == 0:
                 p.text(MENU_W / 2, 78, "SELECT A GAME", 10, "#ffffff")
-            # the cards
-            for i, (gid, (x, y)) in enumerate(zip(ORDER, card_positions())):
-                on = i == self.sel
-                dy = -abs(math.sin(t * 5)) * 4 if on else 0
-                y += dy
-                p.rect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, "#ffd23a" if on else edge)
-                p.rect(x - 2, y - 2, CARD_W + 4, CARD_H + 4, "#000000")
-                COVERS[gid](p, x + 4, y + 4, CARD_W - 8, CARD_H - 38, t)
-                p.rect(x + 4, y + CARD_H - 30, CARD_W - 8, 24, "#e6e6f0" if on else "#9aa0c8")
-                p.text(x + CARD_W / 2, y + CARD_H - 18, INFO[gid][0].upper(), min(11, 112 / (len(INFO[gid][0]) * 0.8)), "#101030")
-                medal = aa.medal(self.ach, gid)
-                if medal:                                                 # the medal of the achievements of this game
-                    mx, my = x + CARD_W - 11, y + 11
-                    p.oval(mx, my, 7.5, "#000000")
-                    p.oval(mx, my, 6, aa.MEDAL_COLOURS[medal])
-                    p.text(mx, my, "\u2605", 7, "#000000")
-                if on:                                                    # the little pointer
-                    px = x + CARD_W / 2
-                    for r in range(4):
-                        p.rect(px - 8 + r * 2, y - 14 + r * 3 + dy / 2, 16 - r * 4, 3, "#ffd23a")
-            # the bottom line
-            gid = ORDER[self.sel]
-            p.rect(30, MENU_H - 42, MENU_W - 60, 32, "#000000", "#ffd23a")
-            best = (self.cfg.get("best") or {}).get(gid)
-            if gid == "trophies":
-                line = INFO[gid][1][:48] + "   \u2605 %d" % aa.stars(self.ach)
-            else:
-                line = INFO[gid][1] + (f"   HI {best}" if best else "")
-            p.text(MENU_W / 2, MENU_H - 26, line[:80], 9, "#ffffff")
-            p.text(MENU_W / 2, MENU_H - 54, "ARROWS: CHOOSE   ENTER: PLAY", 8, "#8f98e8")
+            x, y = card_positions()[self.sel]
+            self.draw_card(p, self.sel, gid, x, y, t, medals[self.sel], edge, True)
         except tk.TclError:
             pass
+
+    def draw_card(self, p, i, gid, x, y, t, medal, edge, on):
+        """One card of the game-select picture. The chosen one jumps and its cover moves; the others are drawn once, standing still."""
+        dy = -abs(math.sin(t * 5)) * 4 if on else 0
+        y += dy
+        was = p.tags
+        p.tags = was + ("card",)
+        p.rect(x - 4, y - 4, CARD_W + 8, CARD_H + 8, "#ffd23a" if on else edge)
+        p.rect(x - 2, y - 2, CARD_W + 4, CARD_H + 4, "#000000")
+        COVERS[gid](p, x + 4, y + 4, CARD_W - 8, CARD_H - 38, t if on else 0.0)
+        p.rect(x + 4, y + CARD_H - 30, CARD_W - 8, 24, "#e6e6f0" if on else "#9aa0c8")
+        p.text(x + CARD_W / 2, y + CARD_H - 18, INFO[gid][0].upper(), min(11, 112 / (len(INFO[gid][0]) * 0.8)), "#101030")
+        if medal:                                                         # the medal of the achievements of this game
+            mx, my = x + CARD_W - 11, y + 11
+            p.oval(mx, my, 7.5, "#000000")
+            p.oval(mx, my, 6, aa.MEDAL_COLOURS[medal])
+            p.text(mx, my, "\u2605", 7, "#000000")
+        if on:                                                            # the little pointer
+            px = x + CARD_W / 2
+            for r in range(4):
+                p.rect(px - 8 + r * 2, y - 14 + r * 3 + dy / 2, 16 - r * 4, 3, "#ffd23a")
+        p.tags = was
 
     def hit(self, x, y):
         """Which card is at this canvas pixel (None when none)."""
@@ -672,10 +729,13 @@ class ArcadeTool(BaseTool):
         return None
 
     def menu_motion(self, e):
+        if not self.menu_hover or self.menu_job is None:                 # (the pointer was over it while the picture was hidden: no Enter came)
+            self.menu_enter()
         i = self.hit(e.x, e.y)
         if i is not None and i != self.sel:
             self.sel = i
             arcade_audio.play("menu_move")
+            self.draw_menu()
 
     def menu_click(self, e):
         self.menu.focus_set()
@@ -690,6 +750,7 @@ class ArcadeTool(BaseTool):
             if now != self.sel:
                 arcade_audio.play("menu_move")
             self.sel = now
+            self.draw_menu()
         elif e.keysym in ("Return", "space", "KP_Enter"):
             if self.code_in_progress(e.keysym):
                 return
