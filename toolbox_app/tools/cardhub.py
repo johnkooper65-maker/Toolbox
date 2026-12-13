@@ -159,7 +159,7 @@ def art_daily(a, today=None):
     a.text(80, 98, today.strftime("%a").upper(), 10, "#666666", font=UI)
     for x in (48, 112):
         a.rect(x, 6, 4, 14, "#444444")
-    ch = de.challenge(de.day_of(today))
+    ch = daily_store.challenge(de.day_of(today))
     if done:
         a.oval(160, 40, 20, "#3ddc6b", "#0c5a26")
         a.text(160, 40, "✓", 26, "#ffffff", font=UI)
@@ -432,7 +432,7 @@ class CardsHubApp(App):
             st = daily_store.state()
             n = de.streak(st, de.day_of())
             done = de.is_done(st, de.day_of())
-            ch = de.challenge()
+            ch = daily_store.challenge()
             cv.create_text(10, AH + NH + CH_ROW / 2, anchor="w", font=(UI, -12), fill="#6bff8a" if done else "#ffe9a8",
                            text=("Done today. Streak: %d" % n) if done else "Today: %s, %s" % (ch["name"], ch["level"]))
         elif lkey:
@@ -519,7 +519,7 @@ class DailyApp(App):
         super().__init__(tool, parent)
         f = self.frame
         self.today = de.day_of()
-        self.ch = de.challenge(self.today)
+        self.ch = daily_store.challenge(self.today)
         head = tk.Frame(f)
         head.pack(fill="x", padx=14, pady=(10, 2))
         tk.Label(head, text="Daily challenge", font=(UI, 20, "bold")).pack(side="left")

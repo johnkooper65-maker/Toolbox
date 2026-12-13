@@ -669,12 +669,12 @@ class Pyramid:
                 out.append(i)
         return out
 
+    def dead_end(self):
+        """True when the deal can no longer be cleared (there is a dead card), even if there are still moves or redeals left."""
+        return not self.won() and bool(self.dead_cards())
+
     def stuck(self):
-        if self.won():
-            return False
-        if self.dead_cards():
-            return True
-        return not self.can_draw() and not self.all_moves()
+        return not self.won() and not self.can_draw() and not self.all_moves()
 
     def hint(self):
         """(a, b) to remove, or (("s",), None) to draw, or None."""

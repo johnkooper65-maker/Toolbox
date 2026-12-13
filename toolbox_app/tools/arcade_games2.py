@@ -374,7 +374,7 @@ class HopperApp(ArcadeGame):
         super().__init__(tool, parent)
         self.game = e2.Hopper()
         self.state = "ready"
-        self.hint.config(text="Arrow keys (or W A S D) hop. Cross the road, ride the logs, and get every frog home. P pauses.")
+        self.hint.config(text="Arrow keys (or W A S D) hop. Cross the road, ride the logs and pads, and hop into a green bay at the top. P pauses.")
         self.set_best(0)
         self.show_info()
         self.start_loop()
@@ -439,10 +439,18 @@ class HopperApp(ArcadeGame):
         self.frame_start()
         g = self.game
         c = self.CELL
-        # the rows
+        # the rows: a hedge along the top with a bright green bay for every home (the frog goes in one of them)
         self.rect(0, 0, g.COLS * c, c, "#0b3d1f")
+        for x in range(0, g.COLS * c, 8):
+            self.rect(x + 1, 3 + (x // 8 % 2) * 5, 5, 3, "#14612f")
         for h in g.HOMES:
-            self.rect(h * c - 2, 1, c + 4, c - 2, "#0a2a66" if h not in g.filled else "#0b3d1f")
+            bx, bw = (h + 0.5 - g.BAY) * c, 2 * g.BAY * c
+            done = h in g.filled
+            self.rect(bx, 1, bw, c - 2, "#16401f" if done else "#2fa84f", "#ffe066")
+            if not done:
+                self.oval(h * c + c / 2, c / 2, c / 2 - 3.5, "#6bff8a", "#14501e")
+                self.line(h * c + c / 2 - 2, c - 5, h * c + c / 2, c - 2, "#ffe066", 1)
+                self.line(h * c + c / 2 + 2, c - 5, h * c + c / 2, c - 2, "#ffe066", 1)
         self.rect(0, c, g.COLS * c, 5 * c, "#0a2a66")
         self.rect(0, 6 * c, g.COLS * c, c, "#3a7d3a")
         self.rect(0, 7 * c, g.COLS * c, 5 * c, "#2b2b33")
@@ -467,9 +475,11 @@ class HopperApp(ArcadeGame):
                     for i in range(1, int(ln)):
                         self.rect(px + i * c - 1, py + 4, 2, c - 8, "#6a4420")
                 else:                                           # turtles
-                    under = g.submerged(r)
-                    for i in range(int(ln)):
-                        self.oval(px + i * c + c / 2, py + c / 2, c / 2 - 2, "#0a2a66" if under else "#3fb950", "#14501e" if not under else "#1d4a99")
+                    for i in range(int(ln)):                       # lily pads: round, with a notch and a flower
+                        cx, cy = px + i * c + c / 2, py + c / 2
+                        self.oval(cx, cy, c / 2 - 2, "#3fb950", "#14501e")
+                        self.poly([(cx, cy), (cx + c / 2 - 2, cy - 3), (cx + c / 2 - 2, cy + 1)], "#0a2a66")
+                        self.oval(cx - 2, cy + 1, 1.8, "#ffb6e0")
         for h in g.filled:                                      # the frogs that are home
             self.frog(h * c, 0, "#6bff6b")
         if g.dead > 0:

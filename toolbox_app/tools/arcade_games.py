@@ -1054,7 +1054,8 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         tk.Button(self.bar, text="Restart" if self.daily else "New game", command=self.new_game).pack(side="left", padx=(8, 2))
         self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
         self.undo_btn.pack(side="left", padx=2)
-        tk.Button(self.bar, text="Hint", command=self.show_hint).pack(side="left", padx=2)
+        self.hint_btn = tk.Button(self.bar, text=self.hint_label(), command=self.show_hint)
+        self.hint_btn.pack(side="left", padx=2)
         self.draw_btn = tk.Button(self.bar, command=self.toggle_level)
         if not self.daily:
             self.draw_btn.pack(side="left", padx=2)
@@ -1442,7 +1443,7 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.marks = []
 
     def show_hint(self):
-        if self.fly is not None:
+        if self.fly is not None or self.hint_refused():
             return
         self.clear_marks()
         h = self.game.hint()
@@ -1450,6 +1451,7 @@ class SolitaireApp(DailyMode, CardAnim, CardArt, ArcadeGame):
             self.sfx("error")
             self.hint.config(text="No moves left. Undo, or start a new game.")
         else:
+            self.hint_spent()
             src, dst = h
             if src[0] == "s":
                 x, y = self.colx(0), self.TOP_Y

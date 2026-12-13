@@ -59,12 +59,14 @@ _HIDDEN = {"7fe0008ee4c5a47ae0ec4745e31e95c5999e490d0ee67e489dd2f6b549b05653": "
            "abde921fe7f7c262f76eec876f5d45d3c9fbedefba27e12c7d14c6f69d9a094b": "spicychat",
            "5c7ea4e0b0b34f9a5e2fb7f38fd7fe02609e1ef7b5e0fac6277b584bf158be03": "cursor",
            "dfcb5bdb132edc91f342fe8f3291c04526de307157b1a039516598d73617d20a": "spawn_cursor"}
+_HIDDEN_ANY_CASE = {"b806648d600984855238edf48e224cf780d28d1e5ea1ba5380a68828b40c3e04": "fixdaily"}           # typed in capitals, small letters or both (the code is hashed upper-case)
 HIDDEN_LISTENERS = []                      # called with the name of a hidden thing when its code was typed in the password prompt
 
 
 def hidden_code(text):
     """The hidden thing a typed code opens ("cyoc", "pickaxe", "spicychat"), or None."""
-    return _HIDDEN.get(_hash(str(text).strip()))
+    text = str(text).strip()
+    return _HIDDEN.get(_hash(text)) or _HIDDEN_ANY_CASE.get(_hash(text.upper()))
 
 
 def run_hidden(action):

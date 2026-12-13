@@ -69,6 +69,22 @@ def solve_pyramid(seed, redeals, limit=400000):
                     r = rec(mask | 1 << i, stock, waste[:-1], passes)
                     if r is not None:
                         return [("rm", ("p", i), ("w",))] + r
+        # the card under the top one of the waste (V35.1: both can be played)
+        if len(waste) >= 2:
+            w2 = card_rank(waste[-2]) + 1
+            if w2 == 13:
+                r = rec(mask, stock, waste[:-2] + waste[-1:], passes)
+                if r is not None:
+                    return [("rm", ("w2",), None)] + r
+            if wv is not None and w2 + wv == 13:
+                r = rec(mask, stock, waste[:-2], passes)
+                if r is not None:
+                    return [("rm", ("w",), ("w2",))] + r
+            for i in fl:
+                if val[i] + w2 == 13:
+                    r = rec(mask | 1 << i, stock, waste[:-2] + waste[-1:], passes)
+                    if r is not None:
+                        return [("rm", ("p", i), ("w2",))] + r
         # draw
         if stock:
             r = rec(mask, stock[:-1], waste + (stock[-1],), passes)

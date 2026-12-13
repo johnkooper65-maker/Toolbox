@@ -428,6 +428,13 @@ class Launcher:
             self.secrets.unlock_cursor_skins(by_code=True)
         elif action == "spawn_cursor":
             self.secrets.spawn_cursor_soon()
+        elif action == "fixdaily":                             # today's daily challenge gets another deal (same game and level)
+            from toolbox_app import daily_store
+            ch = daily_store.reroll()
+            try:
+                self.show_achievement("Daily challenge", "Today's %s (%s) has a new deal. Press Restart in the game, or open it again." % (ch["name"], ch["level"]))
+            except Exception:                                  # noqa: BLE001
+                pass
 
     def refresh_gold(self):
         """The title bar turns gold once every achievement is earned, or the colour picked in Settings (Windows 11 only)."""

@@ -448,6 +448,8 @@ class Hopper:
     ROAD = (7, 8, 9, 10, 11)
     RIVER = (1, 2, 3, 4, 5)
     FRAME = 0.4
+    BAY = 0.75                                 # a home takes the frog when it lands within this many cells of its middle (1.5 cells wide)
+    DIVE = False                               # turtles that dive made the pads vanish under the frog: off (the "turtle" lanes are lily pads)
 
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
@@ -492,7 +494,7 @@ class Hopper:
 
     def submerged(self, row, x=None):
         """Turtles dive now and then: True when the turtles of this row are under water (a frog on them falls in)."""
-        if self.LANES[row][0] != "turtle":
+        if not self.DIVE or self.LANES[row][0] != "turtle":
             return False
         return (self.t + row * 1.7) % 7.0 > 5.0
 
@@ -509,7 +511,7 @@ class Hopper:
         if nrow < 0 or nrow > self.START_ROW:
             return []
         nx = self.fx + dx
-        if nrow not in self.RIVER:                         # on land the frog sits on a whole cell; on a log it keeps where it is
+        if nrow not in self.RIVER and nrow != 0:           # on land the frog sits on a whole cell; on a log (and into a home) it keeps where it is
             nx = float(round(self.fx) + dx) if dx else float(round(self.fx))
         if not -0.0001 <= nx <= self.COLS - 1 + 0.0001:
             return []
@@ -525,7 +527,7 @@ class Hopper:
         """What is under the frog now: a car, the water, a home."""
         if self.row == 0:
             for h in self.HOMES:
-                if abs(self.fx - h) <= 0.6 and h not in self.filled:
+                if abs(self.fx - h) <= self.BAY and h not in self.filled:
                     self.filled.add(h)
                     self.score += 50 + int(self.timer) * 2
                     ev = ["home"]
@@ -536,7 +538,7 @@ class Hopper:
                         ev.append("level")
                     self.respawn()
                     return ev
-            return self.die("wall" if all(abs(self.fx - h) > 0.6 for h in self.HOMES) else "taken")
+            return self.die("wall" if all(abs(self.fx - h) > self.BAY for h in self.HOMES) else "taken")
         if self.row in self.ROAD:
             for x, ln in self.objects(self.row):
                 if x < self.fx + 0.8 and x + ln > self.fx + 0.2:

@@ -10,6 +10,56 @@ STYLE_DEFAULT = {"back": "classic", "felt": "green", "face": "classic", "four": 
                  "logo_rgb": True}
 
 
+REROLL_KEY = "daily_reroll"                                 # {"day": "2026-12-13", "n": how often the FIXDAILY code was used that day}
+
+
+def reroll_count(day=None):
+    day = de.day_of(day)
+    raw = system.get_setting(REROLL_KEY, {})
+    if isinstance(raw, dict) and raw.get("day") == day and isinstance(raw.get("n"), int) and not isinstance(raw.get("n"), bool):
+        return max(0, min(raw["n"], 50))
+    return 0
+
+
+def reroll(day=None):
+    """The FIXDAILY code: today's challenge gets another deal (same game and level). Returns the new challenge."""
+    day = de.day_of(day)
+    system.set_setting(REROLL_KEY, {"day": day, "n": reroll_count(day) + 1})
+    return challenge(day)
+
+
+def challenge(day=None):
+    """The challenge of a day, with the rerolls of that day (use this, not daily_engine.challenge, wherever the deal is played)."""
+    day = de.day_of(day)
+    return de.challenge(day, reroll_count(day))
+
+
+HINT_KEY = "daily_hints"                                    # {"id": "2026-12-13#0" (day and reroll), "n": hints used}
+HINT_LIMIT = 5                                              # hints in one daily challenge (a restart does not give them back)
+
+
+def _hint_id(day):
+    day = de.day_of(day)
+    return "%s#%d" % (day, reroll_count(day))
+
+
+def hints_used(day=None):
+    raw = system.get_setting(HINT_KEY, {})
+    if isinstance(raw, dict) and raw.get("id") == _hint_id(day) and isinstance(raw.get("n"), int) and not isinstance(raw.get("n"), bool):
+        return max(0, min(raw["n"], 1000))
+    return 0
+
+
+def hints_left(day=None):
+    return max(0, HINT_LIMIT - hints_used(day))
+
+
+def use_hint(day=None):
+    """One hint was shown in the daily challenge of `day`; returns how many are left."""
+    system.set_setting(HINT_KEY, {"id": _hint_id(day), "n": hints_used(day) + 1})
+    return hints_left(day)
+
+
 def state():
     return de.clean(system.get_setting(de.KEY, {}))
 

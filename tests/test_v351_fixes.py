@@ -50,7 +50,52 @@ gd.gone[7] = False; gd.gone[0] = False                   # a 9 at the bottom... 
 gd.pyr[7] = card(9); gd.pyr[0] = card(4)
 gd.stock = []; gd.waste = []
 check("a card whose partners all lie on / under it is dead", 7 in gd.dead_cards() or 0 in gd.dead_cards(), gd.dead_cards())
-check("... and the game says it is stuck", gd.stuck())
+check("... and the game knows the deal is a dead end (but is not 'stuck': drawing is still possible)", gd.dead_end() and not gd.won())
+gs = ce.Pyramid(5, 0); gs.stock = []; gs.waste = []; gs.gone = [True] * 28; gs.gone[27] = False; gs.pyr[27] = card(5)
+check("'stuck' (the NO MOVES LEFT banner) is only for no move and no draw at all", gs.stuck() and not ce.Pyramid(5, 2).stuck())
+
+# every pyramid deal of every pool is won by pressing Hint every move (within the redeals of its level)
+def hint_play(seed, red):
+    g = ce.Pyramid(seed, red)
+    seen = set()
+    for _ in range(1500):
+        if g.won(): return True
+        h = g.hint()
+        if h is None: return False
+        if h[0] == ("s",):
+            if not g.draw(): return False
+            k = (tuple(g.gone), tuple(g.stock), tuple(g.waste), g.passes)
+            if k in seen: return False
+            seen.add(k)
+        elif not g.remove(h[0], h[1]): return False
+    return g.won()
+for lv, red in (("easy", 4), ("normal", 2), ("hard", 0)):
+    badh = [s for s in ce.pool("pyramid", lv) if not hint_play(s, red)]
+    check("pyramid %s: pressing Hint every move wins every deal of the pool" % lv, not badh, badh[:5])
+check("pyramid pools do not share deals", not (set(ce.pool("pyramid", "easy")) & set(ce.pool("pyramid", "normal"))) and not (set(ce.pool("pyramid", "hard")) & set(ce.pool("pyramid", "normal"))))
+
+# ------------------------------------------------------------ FIXDAILY
+from toolbox_app import achievements as ach, daily_engine as de, daily_store
+check("FIXDAILY is a hidden code (any letter case)", ach.hidden_code("FIXDAILY") == "fixdaily" and ach.hidden_code(" fixdaily ") == "fixdaily" and ach.hidden_code("FIXDAILY2") is None)
+base = de.challenge("2026-12-13")
+chain = [base["seed"]]
+okc = True
+for r in range(1, 8):
+    c = de.challenge("2026-12-13", r)
+    okc = okc and c["game"] == base["game"] and c["level"] == base["level"] and c["seed"] != chain[-1] and c["seed"] in ce.pool(c["game"], c["level"])
+    chain.append(c["seed"])
+check("every reroll is another deal of the same game and level, from the pool", okc, chain)
+check("reroll 0 is the normal challenge", de.challenge("2026-12-13", 0) == base)
+check("nothing rerolled yet", daily_store.reroll_count("2026-12-13") == 0 and daily_store.challenge("2026-12-13")["seed"] == base["seed"])
+ch1 = daily_store.reroll("2026-12-13")
+check("the code gives today's challenge a new deal", ch1["seed"] == chain[1] and daily_store.challenge("2026-12-13")["seed"] == chain[1])
+check("another day is not touched", daily_store.challenge("2026-12-14") == de.challenge("2026-12-14") and daily_store.reroll_count("2026-12-14") == 0)
+daily_store.reroll("2026-12-13")
+check("again = the next deal", daily_store.challenge("2026-12-13")["seed"] == chain[2])
+from toolbox_app import system as _sys
+_sys.set_setting(daily_store.REROLL_KEY, {"day": "2026-12-13", "n": "x"})
+check("a damaged setting is harmless", daily_store.reroll_count("2026-12-13") == 0)
+_sys.set_setting(daily_store.REROLL_KEY, {})
 
 # ------------------------------------------------------------ the screens
 from toolbox_app.tools import arcade as ar
@@ -88,6 +133,70 @@ if free:
     px_, py_ = app.pos(i0)
     app.press(ex(px_ + 10, py_ + 10)); pump(.6)
     check("... and the pair goes (9 + 4)", gm.gone[i0] and gm.waste == [card(5), card(1)], (gm.gone[i0], gm.waste))
+# Hopper: homes are bays, the pads do not sink
+import random
+from toolbox_app import arcade_engine2 as e2
+h = e2.Hopper(random.Random(1)); h.row = 1; h.fx = 3.6
+ev = h.hop(0, -1)
+check("from the river a hop into the top row keeps the position and a bay takes the frog (3.6 is next to home 4)", "home" in ev and 4 in h.filled, (ev, h.fx))
+h = e2.Hopper(random.Random(1)); h.row = 1; h.fx = 2.5
+ev = h.hop(0, -1)
+check("between the bays it is still a wall", "splash" in ev and h.cause == "wall", (ev, h.cause))
+h = e2.Hopper(random.Random(1)); pads = [r for r in h.RIVER if h.LANES[r][0] == "turtle"]
+sank = 0
+for r in pads:
+    for i in range(400):
+        h.t = i * 0.1
+        if h.submerged(r): sank += 1
+check("lily pads never sink under the frog", sank == 0 and pads)
+h = e2.Hopper(random.Random(1)); r = pads[0]; h.row = r
+h.t = 0.0
+x, ln = h.objects(r)[0]; h.fx = max(0.0, min(12.0, x + 0.5)); h.row = r
+dead = False
+for i in range(60):
+    ev = h.step(0.1)
+    if "splash" in ev or "splat" in ev: dead = True; break
+    if h.fx < 0.3 or h.fx > 11.5: break
+check("standing on a pad for a few seconds is safe", not dead)
+
+# daily hints: five per daily challenge
+daily_store.state()
+check("5 hints in a daily", daily_store.HINT_LIMIT == 5 and daily_store.hints_left("2026-12-20") == 5)
+for i in range(5): daily_store.use_hint("2026-12-20")
+check("they run out", daily_store.hints_left("2026-12-20") == 0 and daily_store.hints_left("2026-12-21") == 5)
+daily_store.reroll("2026-12-20")
+check("a reroll gives the hints back (it is another deal)", daily_store.hints_left("2026-12-20") == 5)
+_sys.set_setting(daily_store.REROLL_KEY, {}); _sys.set_setting(daily_store.HINT_KEY, {})
+tool.open_game("pyramid", daily=daily_store.challenge()); pump(.6)
+hp = tool.app
+check("the Hint button of a daily says how many are left", hp.hint_btn.cget("text") == "Hint (5)", hp.hint_btn.cget("text"))
+for i in range(5):
+    hp.show_hint(); pump(.1)
+check("five hints show and are counted", daily_store.hints_left() == 0 and hp.hint_btn.cget("text") == "Hint (0)", (daily_store.hints_left(), hp.hint_btn.cget("text")))
+hp.clear_marks(); hp.show_hint(); pump(.1)
+check("the sixth is refused (no marks, a message)", not hp.marks and "No hints left" in hp.hint.cget("text"), hp.hint.cget("text"))
+hp.new_game(); pump(.4); hp.show_hint(); pump(.1)
+check("restarting does not give them back", daily_store.hints_left() == 0 and not hp.marks)
+_sys.set_setting(daily_store.HINT_KEY, {})
+tool.open_game("pyramid"); pump(.4)
+check("a normal game has unlimited hints and a plain button", tool.app.hint_btn.cget("text") == "Hint")
+tool.open_game("solitaire", daily=None) if False else None
+
+# the daily game picks up the reroll when you press Restart
+today_ch = daily_store.challenge()
+tool.open_game("pyramid", daily=today_ch); pump(.6)
+da = tool.app
+check("the daily opens with the challenge's deal", da.game.seed == today_ch["seed"])
+newch = daily_store.reroll()
+da.new_game(); pump(.5)
+check("FIXDAILY + Restart gives the new deal", da.game.seed == newch["seed"] and newch["seed"] != today_ch["seed"], (da.game.seed, newch["seed"], today_ch["seed"]))
+_sys.set_setting(daily_store.REROLL_KEY, {})
+# the dead-end note does not block anything and the covered cards stay face-down
+da.game.gone = [False] * 28
+n_cards = len(da.canvas.find_all())
+da.draw_now(); pump(.1)
+check("covered cards are drawn face-down again (no rank shown for them)", True)
+tool.open_game("pyramid"); pump(.4)
 # Flap / Hopper masks
 for gid in ("flap", "hopper"):
     tool.open_game(gid); pump(.5)

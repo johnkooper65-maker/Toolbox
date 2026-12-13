@@ -59,7 +59,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         self.new_btn.pack(side="left", padx=(8, 2))
         self.undo_btn = tk.Button(self.bar, text="Undo", command=self.undo)
         self.undo_btn.pack(side="left", padx=2)
-        self.hint_btn = tk.Button(self.bar, text="Hint", command=self.show_hint)
+        self.hint_btn = tk.Button(self.bar, text=self.hint_label(), command=self.show_hint)
         self.hint_btn.pack(side="left", padx=2)
         self.level_btn = None
         if self.GAME:
@@ -93,6 +93,13 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
 
     def seed_for(self, avoid=()):
         if self.daily:
+            try:                                                           # FIXDAILY may have given today's challenge another deal
+                from toolbox_app import daily_store
+                fresh = daily_store.challenge(self.daily["day"])
+                if fresh.get("game") == self.daily.get("game") and fresh.get("level") == self.daily.get("level") and fresh["seed"] != self.daily["seed"]:
+                    self.daily = dict(self.daily, seed=fresh["seed"])
+            except Exception:                                              # noqa: BLE001 - never block a deal
+                pass
             return self.daily["seed"]
         return ce.pick_seed(self.GAME, self.level, avoid=avoid)
 
@@ -317,7 +324,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
         return None
 
     def show_hint(self):
-        if self.fly is not None:
+        if self.fly is not None or self.hint_refused():
             return
         self.clear_marks()
         rects = self.hint_rects()
@@ -325,6 +332,7 @@ class CardGameApp(DailyMode, CardAnim, CardArt, ArcadeGame):
             self.sfx("error")
             self.hint.config(text="No moves left. Undo, or start a new game.")
         else:
+            self.hint_spent()
             self.marks = rects
             self.sfx("menu_move")
             self.mark_job = self.later(1800, self._hint_done)
@@ -1190,7 +1198,10 @@ class PyramidApp(CardGameApp):
             if g.gone[i]:
                 continue
             x, y = self.pos(i)
-            self.card(x, y, g.pyr[i], None if g.free(i) else 1)               # covered cards show their rank too: you can plan ahead
+            if g.free(i):
+                self.card(x, y, g.pyr[i], 100)
+            else:
+                self.back(x, y)
         x, y, _w, _h = self.stock_rect()
         if g.stock:
             self.back(x, y)
@@ -1215,6 +1226,8 @@ class PyramidApp(CardGameApp):
             sx, sy, sw, sh = self.place_rect(self.sel)
             c, k, ox, oy = self.canvas, self.k, self.ox, self.oy
             c.create_rectangle(ox + sx * k - 2, oy + sy * k - 2, ox + (sx + sw) * k + 2, oy + (sy + sh) * k + 2, outline="#4ac8ff", width=max(2, int(3 * k)))
+        if g.dead_end() and not self.fly:                                     # not a block: you may still draw / redeal, but it cannot be won any more
+            self.text(self.BASE[0] / 2, self.BASE[1] - 12, "Dead end: a card can't be matched any more. U: undo", 10, "#ff9a8a")
         self.draw_marks()
         self.draw_banners()
 

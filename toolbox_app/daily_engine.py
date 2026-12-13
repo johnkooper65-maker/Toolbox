@@ -161,9 +161,10 @@ def _mix(n):
     return z ^ (z >> 31)
 
 
-def challenge(day=None):
+def challenge(day=None, reroll=0):
     """The challenge of a day: {"day", "game" (klondike, ...), "app" (the id of the game window), "name", "level", "seed", "text" (the level's rules)}.
-    The games come round in turn (so every game is played every five days), the level and the deal are drawn from the date."""
+    The games come round in turn (so every game is played every five days), the level and the deal are drawn from the date.
+    `reroll` (the FIXDAILY code, how often it was used for that day): every time another deal of the same pool, never the one before."""
     day = day_of(day)
     n = to_date(day).toordinal()
     game = GAMES[n % len(GAMES)]
@@ -171,6 +172,13 @@ def challenge(day=None):
     level = lvls[_mix(n * 7 + 1) % len(lvls)]
     seeds = ce.pool(game, level)
     seed = seeds[_mix(n * 13 + 5) % len(seeds)] if seeds else 1
+    for k in range(1, max(0, int(reroll)) + 1):
+        if len(seeds) < 2:
+            break
+        pick = _mix(n * 13 + 5 + k * 104729) % len(seeds)
+        if seeds[pick] == seed:
+            pick = (pick + 1) % len(seeds)
+        seed = seeds[pick]
     return {"day": day, "game": game, "app": APP_IDS[game], "name": NAMES[game], "level": level, "seed": int(seed),
             "text": ce.LEVEL_TEXT[game][level]}
 

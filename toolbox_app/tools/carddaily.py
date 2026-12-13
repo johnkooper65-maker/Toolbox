@@ -13,6 +13,36 @@ class DailyMode:
         self.daily_result = None
         return self.daily
 
+    # ---- hints: a daily challenge allows only a few (daily_store.HINT_LIMIT) so it cannot just be solved with the button
+    def hint_label(self):
+        """The text of the Hint button."""
+        if self.daily:
+            return "Hint (%d)" % daily_store.hints_left(self.daily["day"])
+        return "Hint"
+
+    def hint_refused(self):
+        """True (after saying so) when this is a daily challenge and no hints are left."""
+        if not self.daily or daily_store.hints_left(self.daily["day"]) > 0:
+            return False
+        try:
+            self.sfx("error")
+            self.hint.config(text="No hints left: a daily challenge allows %d." % daily_store.HINT_LIMIT)
+        except Exception:                                    # noqa: BLE001
+            pass
+        return True
+
+    def hint_spent(self):
+        """A hint was shown: count it in a daily challenge and update the button."""
+        if not self.daily:
+            return
+        left = daily_store.use_hint(self.daily["day"])
+        btn = getattr(self, "hint_btn", None)
+        if btn is not None:
+            try:
+                btn.config(text="Hint (%d)" % left)
+            except Exception:                                # noqa: BLE001
+                pass
+
     def daily_has_progress(self):
         """True while a daily board has been played a bit and is not won: leaving (or restarting) throws it away."""
         if not self.daily or self.daily_result:
