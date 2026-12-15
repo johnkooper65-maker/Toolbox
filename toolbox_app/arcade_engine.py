@@ -413,11 +413,14 @@ MAZE = ("###################",
 MAZE_W, MAZE_H = len(MAZE[0]), len(MAZE)
 TUNNEL_ROWS = tuple(y for y, row in enumerate(MAZE) if row[0] == " " and row[-1] == " " and row.strip() == "." or (row[0] == " " and row[-1] == " " and "." in row[:6] and y == 9))
 ORDER = ("blinky", "pinky", "inky", "clyde")
+RANDOM_MAZE_FROM = 3                                 # level 1 and 2 are the classic maze, every level from here on has a random one (pacman_maze.py)
 SCATTER = {"blinky": (MAZE_W - 2, -2), "pinky": (1, -2), "inky": (MAZE_W - 1, MAZE_H + 1), "clyde": (0, MAZE_H + 1)}
 
 
 class Pacman:
     SPEED, GHOST_SPEED, FRIGHT_SPEED, EYES_SPEED = 5.2, 4.6, 3.0, 9.0
+    LEVEL_SPEEDUP = 0.005                           # every level the ghosts are this much faster (times their speed), on top of the old +5 % per level up to level 7
+    MOODS = ("direct", "ambush", "flank", "wander")  # what a ghost is up to while it chases (it changes its mind every few seconds)
     FRIGHT_S = 6.0
     FREEZE_S = 0.5                                  # the whole game stops this long when a big dot or a ghost is eaten
     FRUIT_CELL = (9, 11)
@@ -433,15 +436,25 @@ class Pacman:
         self.over = False
         self.won = False
         self.cheat_freeze = False                # the arcade's cheat button: the ghosts stand still and cannot hurt Pac-Man
+        self.set_maze()
         self.parse()
         self.reset_actors()
+
+    def set_maze(self):
+        """The maze of this level: the classic one for the first levels, a random one (with a working tunnel) after that."""
+        if self.level >= RANDOM_MAZE_FROM:
+            from toolbox_app import pacman_maze
+            m = pacman_maze.random_maze(self.rng)
+            self.maze, self.axis, self.lines = m["rows"], m["axis"], tuple(m["lines"])
+        else:
+            self.maze, self.axis, self.lines = MAZE, "h", TUNNEL_ROWS
 
     def parse(self):
         self.walls, self.door = set(), set()
         self.pellets, self.power = set(), set()
         self.house = []
         self.start = (9, 15)
-        for y, row in enumerate(MAZE):
+        for y, row in enumerate(self.maze):
             for x, ch in enumerate(row):
                 if ch == "#":
                     self.walls.add((x, y))
@@ -456,6 +469,7 @@ class Pacman:
                 elif ch == "P":
                     self.start = (x, y)
         self.total = len(self.pellets) + len(self.power)
+        self.fruit_at = (self.FRUIT_AT[0], min(self.FRUIT_AT[1], self.total - 8))      # a smaller maze still shows its second fruit
         self.eaten = 0
         self.fruit = None                               # {"name", "points", "left"} while a fruit waits in the middle
         self.fruits_shown = 0
@@ -478,16 +492,21 @@ class Pacman:
         for i, name in enumerate(ORDER):
             hx, hy = (door[0], door[1] - 1) if i == 0 else self.house[(i - 1) % len(self.house)]
             self.ghosts.append({"name": name, "x": float(hx), "y": float(hy), "dir": "L" if i == 0 else "U", "mode": "house" if i else "scatter",
-                                "release": 0.0 if i == 0 else 2.5 * i, "eaten_combo": 0})
+                                "release": 0.0 if i == 0 else 2.5 * i, "eaten_combo": 0,
+                                "mood": self.rng.choice(self.MOODS), "mood_left": self.rng.uniform(3.0, 7.0), "way": None})
         self.fright = 0.0
         self.mode_clock = 0.0
+        self.schedule = self.new_schedule()
         self.combo = 0
         self.dead_timer = 0.0
         self.ready = 1.5
 
     # ---- cells
     def open(self, cx, cy, ghost=None):
-        if cy in TUNNEL_ROWS and (cx < 0 or cx >= MAZE_W):
+        if self.axis == "h":
+            if cy in self.lines and (cx < 0 or cx >= MAZE_W):
+                return True
+        elif cx in self.lines and (cy < 0 or cy >= MAZE_H):
             return True
         if not (0 <= cx < MAZE_W and 0 <= cy < MAZE_H):
             return False
@@ -502,6 +521,10 @@ class Pacman:
             e["x"] += MAZE_W
         elif e["x"] > MAZE_W - 0.5:
             e["x"] -= MAZE_W
+        if e["y"] < -0.5:
+            e["y"] += MAZE_H
+        elif e["y"] > MAZE_H - 0.5:
+            e["y"] -= MAZE_H
 
     # ---- movement of one actor
     def advance(self, e, dist, chooser, ghost=None):
@@ -516,6 +539,12 @@ class Pacman:
                 elif cx >= MAZE_W:
                     cx -= MAZE_W
                     e["x"] = float(cx)
+                if cy < 0:
+                    cy += MAZE_H
+                    e["y"] = float(cy)
+                elif cy >= MAZE_H:
+                    cy -= MAZE_H
+                    e["y"] = float(cy)
                 e["dir"] = chooser(e, cx, cy)
                 if e["dir"] is None:
                     return
@@ -562,6 +591,49 @@ class Pacman:
                 p["dir"] = d
 
     # ---- the ghosts
+    # The classic ghosts walk the same corner-to-corner loop in "scatter" and then all home in on Pac-Man at once, which makes them easy to
+    # read. These are less predictable: the phases between scattering and chasing have random lengths, a scattering ghost wanders to random
+    # places (not its corner), a chasing ghost keeps changing its mind (head for Pac-Man / cut him off / come at him from the other side /
+    # wander off for a few seconds), and now and then it takes a random turn at a crossing.
+    def new_schedule(self):
+        """The ends of the scatter / chase phases, in seconds: [(end time, "scatter" or "chase"), ...] (random, a bit more chasing every level)."""
+        t, out = 0.0, []
+        shorter = max(0.5, 1.0 - 0.05 * (self.level - 1))
+        for _ in range(40):
+            t += self.rng.uniform(3.5, 7.5) * shorter
+            out.append((t, "scatter"))
+            t += self.rng.uniform(12.0, 24.0) + 0.8 * min(10, self.level - 1)
+            out.append((t, "chase"))
+        return out
+
+    def floor_cells(self):
+        if getattr(self, "_floor", None) is None or self._floor_for is not self.maze:
+            self._floor = [c for c in ((x, y) for y in range(MAZE_H) for x in range(MAZE_W)) if c not in self.walls and c not in self.door
+                           and not (6 <= c[0] <= 12 and 8 <= c[1] <= 10)]
+            self._floor_for = self.maze
+        return self._floor
+
+    def pick_way(self, g):
+        """A random place for a ghost to walk to (when it is scattering or wandering)."""
+        g["way"] = self.rng.choice(self.floor_cells())
+        g["way_left"] = self.rng.uniform(4.0, 8.0)
+        return g["way"]
+
+    def new_mood(self, g):
+        w = {"blinky": (5, 1.5, 1.5, 2), "pinky": (2.5, 4, 1.5, 2), "inky": (2, 2, 4, 2), "clyde": (3, 1.5, 2, 3.5)}[g["name"]]
+        wander = max(0.8, w[3] - 0.1 * (self.level - 1))
+        g["mood"] = self.rng.choices(self.MOODS, weights=(w[0], w[1], w[2], wander))[0]
+        g["mood_left"] = self.rng.uniform(2.0, 4.0) if g["mood"] == "wander" else self.rng.uniform(3.0, 7.0)
+        g["ahead"] = self.rng.randint(3, 6)
+        if g["mood"] == "wander":
+            self.pick_way(g)
+
+    def wander_target(self, g):
+        way = g.get("way")
+        if way is None or g.get("way_left", 0) <= 0 or math.hypot(way[0] - g["x"], way[1] - g["y"]) < 1.5:
+            way = self.pick_way(g)
+        return way
+
     def ghost_target(self, g):
         px, py = self.pac["x"], self.pac["y"]
         pd = self.pac["dir"] or "L"
@@ -571,21 +643,22 @@ class Pacman:
         if mode == "leaving":
             return self.door_cell[0], self.door_cell[1] - 1
         if mode == "scatter":
-            return SCATTER[g["name"]]
-        name = g["name"]
-        if name == "blinky":
-            return px, py
-        if name == "pinky":
+            return self.wander_target(g)
+        name, mood = g["name"], g.get("mood", "direct")
+        if mood == "wander":
+            return self.wander_target(g)
+        if name == "clyde" and mood == "direct" and math.hypot(px - g["x"], py - g["y"]) <= 8:
+            return self.wander_target(g)                  # the shy one: too close to Pac-Man, so it looks away for a moment
+        if mood == "ambush":
             dx, dy = DIRS[pd]
-            return px + dx * 4, py + dy * 4
-        if name == "inky":
-            b = self.ghosts[0]
+            n = g.get("ahead", 4)
+            return px + dx * n, py + dy * n
+        if mood == "flank":
+            b = self.ghosts[0] if name != "blinky" else g
             dx, dy = DIRS[pd]
             ax, ay = px + dx * 2, py + dy * 2
             return ax + (ax - b["x"]), ay + (ay - b["y"])
-        if math.hypot(px - g["x"], py - g["y"]) > 8:
-            return px, py
-        return SCATTER["clyde"]
+        return px, py
 
     def ghost_chooser(self, g):
         def choose(e, cx, cy):
@@ -608,13 +681,19 @@ class Pacman:
                     return None
             if g["mode"] == "fright":
                 return self.rng.choice(options)
+            if len(options) > 1 and g["mode"] in ("scatter", "chase") and self.rng.random() < self.RANDOM_TURN + 0.01 * min(8, self.level - 1):
+                return self.rng.choice(options)               # now and then a ghost simply takes any turn
             tx, ty = self.ghost_target(g)
-            return min(options, key=lambda d: (cx + DIRS[d][0] - tx) ** 2 + (cy + DIRS[d][1] - ty) ** 2)
+            return min(options, key=lambda d: ((cx + DIRS[d][0] - tx) ** 2 + (cy + DIRS[d][1] - ty) ** 2, self.rng.random()))
         return choose
 
+    RANDOM_TURN = 0.08
+
     def base_mode(self):
-        phase = self.mode_clock % 27.0
-        return "scatter" if phase < 7.0 else "chase"
+        for end, mode in self.schedule:
+            if self.mode_clock < end:
+                return mode
+        return "chase"
 
     # ---- a step
     def step(self, dt):
@@ -642,7 +721,7 @@ class Pacman:
         if self.ready > 0:
             self.ready -= dt
             return events
-        speed_up = 1.0 + 0.05 * min(6, self.level - 1)
+        speed_up = 1.0 + 0.05 * min(6, self.level - 1) + self.LEVEL_SPEEDUP * (self.level - 1)
         self.mode_clock += dt
         base = self.base_mode()
         if self.fright > 0:
@@ -681,7 +760,7 @@ class Pacman:
             self.fruit["left"] -= dt
             if self.fruit["left"] <= 0:
                 self.fruit = None
-        elif self.fruits_shown < len(self.FRUIT_AT) and self.eaten >= self.FRUIT_AT[self.fruits_shown]:
+        elif self.fruits_shown < len(self.fruit_at) and self.eaten >= self.fruit_at[self.fruits_shown]:
             name, points = self.fruit_kind()
             self.fruit = {"name": name, "points": points, "left": self.FRUIT_S}
             self.fruits_shown += 1
@@ -702,8 +781,12 @@ class Pacman:
             if g["mode"] == "fright" and self.fright <= 0:
                 g["mode"] = base
             sp = {"fright": self.FRIGHT_SPEED, "eyes": self.EYES_SPEED}.get(g["mode"], self.GHOST_SPEED * speed_up)
-            if cell_in_tunnel(g):
+            if self.in_tunnel(g):
                 sp *= 0.6
+            g["mood_left"] = g.get("mood_left", 0) - dt
+            g["way_left"] = g.get("way_left", 0) - dt
+            if g["mood_left"] <= 0:
+                self.new_mood(g)
             self.advance(g, sp * dt, self.ghost_chooser(g), g)
         # meetings
         for g in self.ghosts:
@@ -733,9 +816,16 @@ class Pacman:
     def next_level(self):
         self.level += 1
         lives, score, level = self.lives, self.score, self.level
+        self.set_maze()
         self.parse()
         self.reset_actors()
         self.lives, self.score, self.level, self.won = lives, score, level, False
+
+    def in_tunnel(self, g):
+        """Is this actor in a tunnel mouth (ghosts slow down there)?"""
+        if self.axis == "h":
+            return round(g["y"]) in self.lines and (g["x"] < 3 or g["x"] > MAZE_W - 4)
+        return round(g["x"]) in self.lines and (g["y"] < 3 or g["y"] > MAZE_H - 4)
 
 
 def cell_in_tunnel(g):

@@ -11,7 +11,7 @@ from toolbox_app.core import save_config
 save_config({"keys_prompt_done": True})
 from toolbox_app.tools import arcade as ar
 
-check("version is 35.2", about.VERSION == "35.2", about.VERSION)
+check("version is 35.2 or newer", tuple(int(x) for x in about.VERSION.split(".")) >= (35, 2), about.VERSION)
 # engine: apples counted, restart resets
 g = ae.Snake(random.Random(3))
 for n in range(4):

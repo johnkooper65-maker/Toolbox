@@ -45,8 +45,9 @@ check("next reward + days left from the running streak", nxt[1] == "four_colour"
 st = de.clean(None)
 for i in range(100):
     st, new, _ = de.complete(st, d0 + datetime.timedelta(days=i))
-check("100 days: the first 19 rewards unlocked (V35.1: more come up to day 365)", len([r for r in de.REWARDS if r[0] <= 100]) == 19 and
-      len(de.unlocked_ids(st)) == 19 and de.next_reward(st, d0 + datetime.timedelta(days=99))[0][0] == 125)
+n100 = len([r for r in de.REWARDS if r[0] <= 100])
+check("100 days: every reward up to day 100 unlocked (V36 has in-between ones, and more come up to day 365)", n100 == 29 and
+      len(de.unlocked_ids(st)) == n100 and de.next_reward(st, d0 + datetime.timedelta(days=99))[0][0] == 110)
 for i in range(100, 365):
     st, new, _ = de.complete(st, d0 + datetime.timedelta(days=i))
 check("365 days: all rewards unlocked", len(de.unlocked_ids(st)) == len(de.REWARDS) and de.next_reward(st, d0 + datetime.timedelta(days=364))[0] is None)

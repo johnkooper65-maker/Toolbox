@@ -330,6 +330,27 @@ def _glyph_dice(d, S, c):
     d.ellipse([.60 * S, .62 * S, .80 * S, .82 * S], outline=c, width=max(2, int(.025 * S)))
 
 
+def _glyph_calculator(d, S, c):
+    # a pocket calculator: a screen and a grid of keys
+    d.rounded_rectangle([.20 * S, .08 * S, .80 * S, .92 * S], radius=int(.08 * S), fill=WHITE)
+    d.rounded_rectangle([.28 * S, .16 * S, .72 * S, .34 * S], radius=int(.03 * S), fill=c)
+    for row in range(4):
+        for col in range(3):
+            x0, y0 = (.29 + col * .15) * S, (.42 + row * .12) * S
+            d.rounded_rectangle([x0, y0, x0 + .11 * S, y0 + .08 * S], radius=int(.02 * S), fill=c)
+
+
+def _glyph_wiki(d, S, c):
+    # an open book with a bookmark ribbon
+    d.polygon([(.08 * S, .24 * S), (.48 * S, .30 * S), (.48 * S, .84 * S), (.08 * S, .78 * S)], fill=WHITE)
+    d.polygon([(.92 * S, .24 * S), (.52 * S, .30 * S), (.52 * S, .84 * S), (.92 * S, .78 * S)], fill=WHITE)
+    for k in range(3):
+        y = (.40 + k * .12) * S
+        d.line([.15 * S, y, .42 * S, y + .03 * S], fill=c, width=max(1, int(.025 * S)))
+        d.line([.58 * S, y + .03 * S, .85 * S, y], fill=c, width=max(1, int(.025 * S)))
+    d.polygon([(.66 * S, .10 * S), (.78 * S, .10 * S), (.78 * S, .40 * S), (.72 * S, .34 * S), (.66 * S, .40 * S)], fill=c)
+
+
 def _glyph_coin(d, S, c):
     # a coin: rim, inner ring and a star in the middle
     d.ellipse([.14 * S, .14 * S, .86 * S, .86 * S], fill=WHITE)
@@ -589,7 +610,7 @@ ICON_GLYPHS = {"cards": _glyph_cards, "book": _glyph_book, "bug": _glyph_bug, "c
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "arcade": _glyph_arcade, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
+               "calculator": _glyph_calculator, "wiki": _glyph_wiki, "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "arcade": _glyph_arcade, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
                "cutout": _glyph_cutout, "exif": _glyph_exif, "imgbatch": _glyph_imgbatch, "collage": _glyph_collage}
 
 

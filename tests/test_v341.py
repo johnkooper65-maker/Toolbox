@@ -212,7 +212,7 @@ check("night messages only in the small hours", B2.night_message(3) and not B2.n
 B2.count = 5
 check("not on a press that already has its own message", B2.night_message(3) == "")
 check("more milestones", all(n in se.MILESTONES for n in (7, 20, 111, 365, 666, 1337, 5000)) and len(se.MILESTONES) >= 28)
-check("each milestone has a known action", all(m[0] in ("confetti", "toast", "loading", "dodge", "selfdestruct", "rain", "rainbow", "text", "spin", "flip", "blink") for m in se.MILESTONES.values()))
+check("each milestone has a known action", all(m[0] in ("confetti", "toast", "loading", "dodge", "selfdestruct", "rain", "rainbow", "text", "spin", "flip", "blink", "orbit", "bounce", "tiny", "balloon", "ring", "countdown") for m in se.MILESTONES.values()))
 tool2 = S(root, lambda: None); tool2.pack(fill="both", expand=True); pump(.3)
 tool2.open_app("useless"); u = tool2.app; pump(.4)
 check("no double click binding any more", "Double" not in u.btn.bind())

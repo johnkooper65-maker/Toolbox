@@ -25,12 +25,68 @@ def reroll(day=None):
     """The FIXDAILY code: today's challenge gets another deal (same game and level). Returns the new challenge."""
     day = de.day_of(day)
     system.set_setting(REROLL_KEY, {"day": day, "n": reroll_count(day) + 1})
+    rolled = dice_roll_of(day)
+    if rolled is not None:                                  # a die changed the challenge: another deal of that game and level
+        seeds = de.ce.pool(rolled["game"], rolled["level"])
+        others = [x for x in seeds if x != rolled["seed"]]
+        if others:
+            seed = others[de._mix(de.to_date(day).toordinal() * 31 + reroll_count(day) * 7919) % len(others)]
+            system.set_setting(DICE_KEY, {"day": day, "k": dice_thrown(day), "game": rolled["game"], "level": rolled["level"], "seed": seed})
     return challenge(day)
+
+
+DICE_KEY = "daily_dice_roll"                                # {"day", "k": dice thrown that day, "game", "level", "seed"} while a die changed that day's challenge
+
+
+def dice_roll_of(day=None):
+    """The challenge a die turned the day into, or None."""
+    day = de.day_of(day)
+    raw = system.get_setting(DICE_KEY, {})
+    if not (isinstance(raw, dict) and raw.get("day") == day):
+        return None
+    k, game, level, seed = raw.get("k"), raw.get("game"), raw.get("level"), raw.get("seed")
+    if not (isinstance(k, int) and not isinstance(k, bool) and k > 0 and game in de.GAMES and level in de.ce.levels(game)
+            and isinstance(seed, int) and not isinstance(seed, bool)):
+        return None
+    return de.build(day, game, level, seed)
+
+
+def dice_thrown(day=None):
+    """How many dice were thrown on that day."""
+    day = de.day_of(day)
+    raw = system.get_setting(DICE_KEY, {})
+    if isinstance(raw, dict) and raw.get("day") == day and isinstance(raw.get("k"), int) and not isinstance(raw.get("k"), bool):
+        return max(0, min(raw["k"], 50))
+    return 0
+
+
+def can_throw(day=None):
+    """A die can be thrown when one is held and the day's challenge has not been won yet."""
+    day = de.day_of(day)
+    st = state()
+    return st["dice"] > 0 and not de.is_done(st, day)
+
+
+def throw_die(day=None, rng=None):
+    """Use one die: the day's challenge turns into another game or level (at random). Returns the new challenge, or None when it cannot be thrown."""
+    day = de.day_of(day)
+    if not can_throw(day):
+        return None
+    st = de.use_die(state())
+    if st is None:
+        return None
+    new = de.dice_roll(challenge(day), rng)
+    save(st)
+    system.set_setting(DICE_KEY, {"day": day, "k": dice_thrown(day) + 1, "game": new["game"], "level": new["level"], "seed": new["seed"]})
+    return new
 
 
 def challenge(day=None):
     """The challenge of a day, with the rerolls of that day (use this, not daily_engine.challenge, wherever the deal is played)."""
     day = de.day_of(day)
+    rolled = dice_roll_of(day)
+    if rolled is not None:
+        return rolled
     return de.challenge(day, reroll_count(day))
 
 
@@ -40,7 +96,7 @@ HINT_LIMIT = 5                                              # hints in one daily
 
 def _hint_id(day):
     day = de.day_of(day)
-    return "%s#%d" % (day, reroll_count(day))
+    return "%s#%d#%d" % (day, reroll_count(day), dice_thrown(day))
 
 
 def hints_used(day=None):

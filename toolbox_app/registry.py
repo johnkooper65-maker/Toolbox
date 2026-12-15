@@ -211,6 +211,18 @@ TOOLS = [
      "desc": "Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or "
              "advantage) and flip a coin or several, with a history of every result",
      "icon": "dice", "colors": ("#f0abfc", "#a21caf")},
+    {"name": "Calculator", "short": "Calculator", "cls": lazy("toolbox_app.tools.calculator", "CalculatorTool"),
+     "desc": "A calculator that understands maths (brackets, powers, percent, functions), a unit converter for lengths, weights, "
+             "temperatures and more with live exchange rates for money, and a distance measurer: open a picture, give it a scale "
+             "and measure lines, areas and angles on it",
+     "icon": "calculator", "colors": ("#7dd3fc", "#0369a1"),
+     "keywords": "calculator calc maths math convert converter units currency euro dollar exchange rate kg pounds measure distance scale map ruler percent"},
+    {"name": "Wiki", "short": "Wiki", "cls": lazy("toolbox_app.tools.wikitool", "WikiTool"),
+     "desc": "Your own wikis in a grid (Wikipedia, the Terraria, Stardew Valley and Abiotic Factor wikis come with it, and you can add any link with "
+             "your own picture or the website's) that open in a built-in browser, with a shelf of bookmarks shaped like little books you can move, "
+             "resize and colour",
+     "icon": "wiki", "colors": ("#fcd34d", "#92400e"),
+     "keywords": "wiki wikipedia terraria stardew valley abiotic factor fandom gamepedia browser bookmarks books shelf web pages"},
     {"name": "Malware Checker", "short": "Malware Checker", "cls": lazy("toolbox_app.tools.malwarechecker", "MalwareCheckerTool"),
      "desc": "Check files for trojans, viruses and other malware: scans with Windows Defender, can look the file up "
              "on VirusTotal, and runs its own checks for disguised programs, hidden scripts, macros and ZIP tricks. "
@@ -545,6 +557,14 @@ TAB_ENTRIES = {
         "macros": {"name": "Macros", "short": "Macros", "icon": "mouse", "colors": ("#22d3ee", "#0e7490"),
                    "desc": "Record and replay your own sequences of key presses and mouse clicks"},
     },
+    "Calculator": {
+        "calc": {"name": "Calculator", "short": "Calculator", "icon": "calculator", "colors": ("#7dd3fc", "#0369a1"),
+                 "desc": "A calculator that understands maths: brackets, powers, percent, functions like sin and sqrt, and your last answer"},
+        "units": {"name": "Unit converter", "short": "Unit converter", "icon": "convert", "colors": ("#7dd3fc", "#0369a1"),
+                  "desc": "Convert kilograms to pounds, euros to dollars and many more lengths, weights, temperatures and speeds, with live exchange rates"},
+        "distance": {"name": "Distance measurer", "short": "Distance measurer", "icon": "gauge", "colors": ("#7dd3fc", "#0369a1"),
+                     "desc": "Open a picture or a map, give it a scale and measure lines, areas and angles on it"},
+    },
 }
 
 def _adult_tab_entries():
@@ -605,6 +625,8 @@ TOOL_SETTINGS = {
     "Network Tools": ("nettools", "speedtest"),
     "Explorer Tools": ("explorertools", "cleanup"),
     "Silly": ("silly",),
+    "Calculator": ("calc_prefs",),
+    "Wiki": (),
     "Webcam Filters": ("webcam",),
     "Barcode & QR Scanner": ("qrscanner",),
     "Event Scheduler": ("scheduler",),

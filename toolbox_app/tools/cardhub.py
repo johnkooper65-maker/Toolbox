@@ -224,6 +224,8 @@ class RewardBar:
         out = "%s   \u2022   Streak %d   \u2022   %d of %d rewards" % (de.rank(st), de.streak(st, today), won, len(de.REWARDS))
         if st["shields"]:
             out += "   \u2022   %d shield%s" % (st["shields"], "" if st["shields"] == 1 else "s")
+        if st.get("dice"):
+            out += "   \u2022   %d dice" % st["dice"] if st["dice"] != 1 else "   \u2022   1 die"
         return out
 
     @staticmethod
@@ -530,14 +532,34 @@ class DailyApp(App):
         self.bar.canvas.pack(fill="x", padx=14, pady=(2, 8))
         body = tk.Frame(f)
         body.pack(fill="both", expand=True, padx=14, pady=(0, 10))
-        left = tk.Frame(body)
+        left = self.left = tk.Frame(body)
         left.pack(side="left", anchor="n", padx=(0, 20))
         right = tk.Frame(body)
         right.pack(side="left", anchor="n", fill="x", expand=True)
-        self.build_today(left)
-        self.build_calendar(left)
+        self.fill_left()
         self.build_rewards(right)
         self.show_flash()
+
+    def fill_left(self):
+        self.build_today(self.left)
+        self.build_calendar(self.left)
+
+    def throw(self):
+        """The reroll die: today's challenge turns into another game or level, at random."""
+        from tkinter import messagebox
+        if not daily_store.can_throw(self.today):
+            return
+        if not messagebox.askyesno("Reroll dice", "Throw a die? Today's challenge turns into another game or level, picked at random. "
+                                   "The die is used up and you cannot go back.", parent=self.frame):
+            return
+        new = daily_store.throw_die(self.today)
+        if new is None:
+            return
+        self.ch = new
+        for w in self.left.winfo_children():
+            w.destroy()
+        self.fill_left()
+        self.bar.draw()
 
     # ---- the result of a challenge that was just won
     def show_flash(self):
@@ -576,10 +598,14 @@ class DailyApp(App):
             tk.Button(row, text="Play it again for fun", command=self.play).pack(side="left", padx=10)
         else:
             tk.Button(row, text="Play today's challenge", font=(UI, 11, "bold"), padx=14, pady=4, command=self.play).pack(side="left")
+            if st["dice"] > 0:
+                self.dice_btn = tk.Button(row, text="\u2684 Reroll dice (%d)" % st["dice"], command=self.throw)
+                self.dice_btn.pack(side="left", padx=10)
         n, best, total = de.streak(st, self.today), st["best"], st["total"]
         tk.Label(parent, text="Streak: %d day%s     Best: %d     Challenges won: %d" % (n, "" if n == 1 else "s", best, total),
                  font=(UI, 11, "bold")).pack(anchor="w", pady=(8, 2))
-        tk.Label(parent, text="Rank: %s" % de.rank(st) + ("     Streak shields: %d" % st["shields"] if "shield" in de.unlocked_ids(st) else ""),
+        tk.Label(parent, text="Rank: %s" % de.rank(st) + ("     Streak shields: %d" % st["shields"] if "shield" in de.unlocked_ids(st) else "")
+                 + ("     Reroll dice: %d" % st["dice"] if "dice1" in de.unlocked_ids(st) else ""),
                  fg="#c28a00").pack(anchor="w")
         tk.Label(parent, text="Everyone gets the same deal today, and every deal can be won. The cheat buttons are off in a daily challenge, "
                               "and leaving one does not save it: you start it again.", fg="#888888", justify="left", wraplength=400).pack(anchor="w")

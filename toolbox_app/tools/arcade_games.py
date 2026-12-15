@@ -638,7 +638,7 @@ class PacmanApp(ArcadeGame):
         self.game = ae.Pacman()
         self.state = "ready"
         self.chomp = False
-        self.hint.config(text="Arrow keys or W A S D steer Pac-Man. Eat every dot. Big dots make the ghosts scared. P pauses.")
+        self.hint.config(text="Arrow keys or W A S D steer Pac-Man. Eat every dot. Big dots make the ghosts scared. From level 3 every maze is new. P pauses.")
         self.set_best(0)
         self.show_info()
         self.start_loop()

@@ -161,33 +161,36 @@ check("standing on a pad for a few seconds is safe", not dead)
 
 # daily hints: five per daily challenge
 daily_store.state()
+import datetime as _dt
+from toolbox_app import daily_engine as _de
+PD = next(_de.day_of(_dt.date.today() + _dt.timedelta(days=i)) for i in range(0, 40) if _de.challenge(_dt.date.today() + _dt.timedelta(days=i))["game"] == "pyramid")   # a day whose challenge is Pyramid
 check("5 hints in a daily", daily_store.HINT_LIMIT == 5 and daily_store.hints_left("2026-12-20") == 5)
 for i in range(5): daily_store.use_hint("2026-12-20")
 check("they run out", daily_store.hints_left("2026-12-20") == 0 and daily_store.hints_left("2026-12-21") == 5)
 daily_store.reroll("2026-12-20")
 check("a reroll gives the hints back (it is another deal)", daily_store.hints_left("2026-12-20") == 5)
 _sys.set_setting(daily_store.REROLL_KEY, {}); _sys.set_setting(daily_store.HINT_KEY, {})
-tool.open_game("pyramid", daily=daily_store.challenge()); pump(.6)
+tool.open_game("pyramid", daily=daily_store.challenge(PD)); pump(.6)
 hp = tool.app
 check("the Hint button of a daily says how many are left", hp.hint_btn.cget("text") == "Hint (5)", hp.hint_btn.cget("text"))
 for i in range(5):
     hp.show_hint(); pump(.1)
-check("five hints show and are counted", daily_store.hints_left() == 0 and hp.hint_btn.cget("text") == "Hint (0)", (daily_store.hints_left(), hp.hint_btn.cget("text")))
+check("five hints show and are counted", daily_store.hints_left(PD) == 0 and hp.hint_btn.cget("text") == "Hint (0)", (daily_store.hints_left(PD), hp.hint_btn.cget("text")))
 hp.clear_marks(); hp.show_hint(); pump(.1)
 check("the sixth is refused (no marks, a message)", not hp.marks and "No hints left" in hp.hint.cget("text"), hp.hint.cget("text"))
 hp.new_game(); pump(.4); hp.show_hint(); pump(.1)
-check("restarting does not give them back", daily_store.hints_left() == 0 and not hp.marks)
+check("restarting does not give them back", daily_store.hints_left(PD) == 0 and not hp.marks)
 _sys.set_setting(daily_store.HINT_KEY, {})
 tool.open_game("pyramid"); pump(.4)
 check("a normal game has unlimited hints and a plain button", tool.app.hint_btn.cget("text") == "Hint")
 tool.open_game("solitaire", daily=None) if False else None
 
 # the daily game picks up the reroll when you press Restart
-today_ch = daily_store.challenge()
+today_ch = daily_store.challenge(PD)
 tool.open_game("pyramid", daily=today_ch); pump(.6)
 da = tool.app
 check("the daily opens with the challenge's deal", da.game.seed == today_ch["seed"])
-newch = daily_store.reroll()
+newch = daily_store.reroll(PD)
 da.new_game(); pump(.5)
 check("FIXDAILY + Restart gives the new deal", da.game.seed == newch["seed"] and newch["seed"] != today_ch["seed"], (da.game.seed, newch["seed"], today_ch["seed"]))
 _sys.set_setting(daily_store.REROLL_KEY, {})

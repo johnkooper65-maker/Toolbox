@@ -241,7 +241,30 @@ MILESTONES = {10: ("confetti", ""), 25: ("loading", ""), 42: ("text", "42. The a
               666: ("blink", "666. The button flickers. Nothing sinister, just nothing."), 750: ("rain", "750. More emoji. The rest of the app has been told to look away."),
               900: ("text", "900. Close to 1000. Close to something. Not very close."), 999: ("text", "999. One more and the button has seen the light."),
               1337: ("rainbow", "1337. You're elite. At pressing a button that does nothing."), 2000: ("toast", "2000 presses. Please see a doctor. Or go outside. Or both."),
-              5000: ("rainbow", "5000. The button has retired. It just keeps working.")}
+              5000: ("rainbow", "5000. The button has retired. It just keeps working."),
+              # V36
+              15: ("orbit", "15 presses. The button is doing laps around nothing."), 55: ("bounce", "55! The button is bouncing off the walls. Not because of you. Probably."),
+              175: ("tiny", "175. The button is hiding. Look closely."), 275: ("balloon", "275 and the button is full of hot air."),
+              450: ("ring", "450. Ring ring. It's the button. It wants nothing."), 850: ("countdown", "")}
+KEY_MESSAGES = ("The keyboard works here too. The result is the same: none.", "You pressed a key. The button saw it and shrugged.",
+                "Space, Enter, any key. Zero difference.", "A key press. Another way of getting nothing.")
+ESCAPE_MESSAGES = ("There's no escape. There's also nothing to escape from.", "Escape pressed. Nothing was closed. Nothing was open.")
+MISS_MESSAGES = ("You missed. The button is right there.", "Not the button. That was just empty space.", "Clicking next to a button that does nothing. Bold.",
+                 "That's the background. It does even less than the button.")
+MISS_STREAK = 5                      # this many missed clicks in a row and the button comments on it
+MISS_STREAK_MESSAGES = ("Five clicks next to the button. Are you OK?", "You keep missing on purpose. I can tell.")
+RIGHT_STREAK = 5
+RIGHT_STREAK_MESSAGES = ("Five right clicks. That's a lot of looking for a menu that doesn't exist.",)
+PEEKABOO_MESSAGES = ("Hover, leave, hover, leave. Make up your mind.", "Peek-a-boo. I see you.", "In and out. In and out. Commit to something.")
+PEEKABOO_COUNT = 3                   # this many quick visits (mouse comes and goes within PEEKABOO_SECONDS) and the button says something
+PEEKABOO_SECONDS = 1.2
+SCROLL_GROW = ("Scroll up and the button grows. Scroll down and it shrinks. Still does nothing.", "A bigger button. Equally useless.")
+SCROLL_SHRINK = ("A smaller button. Equally useless.", "The button is shrinking. Its uselessness stays the same size.")
+WEEKDAY_MESSAGES = {0: "It's Monday. The button doesn't want to work either.", 4: "It's Friday. The button has been doing nothing all week, and is proud of it.",
+                    5: "It's the weekend. The button is off. (Not that it's ever on.)", 6: "It's Sunday. A day of rest for a button that never works."}
+COUNTDOWN_STEPS = ("5", "4", "3", "2", "1", "NOTHING!")
+BUTTON_SCALE = (12, 14, 16, 18, 20, 24, 28, 32, 36)   # the label sizes the mouse wheel steps through
+BUTTON_SCALE_DEFAULT = 20
 QUICK_EFFECTS = ("shake", "grow", "shrink", "wiggle")          # tiny reactions that now and then happen on any press
 RIGHT_CLICK = ("Right-clicking does nothing either.", "There's no secret menu. I checked.", "Left-click was already useless, why try the other one?",
                "Context menu not found. Context not found either.")
@@ -433,6 +456,57 @@ class UselessButton:
 
     def long_hold_message(self):
         return self._pick(LONG_HOLD_MESSAGES)
+
+    def key_message(self, keysym=""):
+        """A comment on a key pressed while the button has the keyboard."""
+        if keysym == "Escape":
+            return self._pick(ESCAPE_MESSAGES)
+        return self._pick(KEY_MESSAGES)
+
+    def miss(self):
+        """A click next to the button. Returns the comment (a longer one after MISS_STREAK misses in a row)."""
+        self.misses = getattr(self, "misses", 0) + 1
+        if self.misses % MISS_STREAK == 0:
+            return self._pick(MISS_STREAK_MESSAGES)
+        return self._pick(MISS_MESSAGES)
+
+    def right_clicked(self):
+        """A right click (counted: the comment after RIGHT_STREAK of them in a row is a longer one)."""
+        self.rights = getattr(self, "rights", 0) + 1
+        if self.rights % RIGHT_STREAK == 0:
+            return self._pick(RIGHT_STREAK_MESSAGES)
+        return self.right_click()
+
+    def reset_streaks(self):
+        """A real press: missed clicks and right clicks in a row start again."""
+        self.misses = 0
+        self.rights = 0
+
+    def peekaboo(self, now=None):
+        """The mouse came onto the button. After PEEKABOO_COUNT quick visits in a row: a comment, else ''."""
+        now = time.time() if now is None else now
+        visits = [t for t in getattr(self, "visits", []) if now - t <= PEEKABOO_SECONDS * PEEKABOO_COUNT] + [now]
+        self.visits = visits
+        if len(visits) >= PEEKABOO_COUNT and all(b - a <= PEEKABOO_SECONDS for a, b in zip(visits, visits[1:])):
+            self.visits = []
+            return self._pick(PEEKABOO_MESSAGES)
+        return ""
+
+    def wheel_scale(self, size, up):
+        """The label size after one wheel step (up = bigger) and the comment when it first gets there."""
+        sizes = list(BUTTON_SCALE)
+        if size not in sizes:
+            size = min(sizes, key=lambda x: abs(x - size))
+        i = sizes.index(size) + (1 if up else -1)
+        i = max(0, min(len(sizes) - 1, i))
+        return sizes[i]
+
+    def scale_message(self, up):
+        return self._pick(SCROLL_GROW if up else SCROLL_SHRINK)
+
+    def weekday_message(self, weekday):
+        """A comment for Monday, Friday and the weekend (once in a while, by the caller); '' on other days."""
+        return WEEKDAY_MESSAGES.get(int(weekday), "")
 
     def night_message(self, hour):
         """A comment when it is pressed in the small hours (1 to 4 o'clock), now and then; '' otherwise."""

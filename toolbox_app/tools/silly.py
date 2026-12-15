@@ -2613,6 +2613,11 @@ class UselessApp(App):
         self.btn.bind("<Leave>", self.hover_leave)
         self.btn.bind("<Button-2>", self.middle_click)
         self.btn.bind("<B1-Motion>", self.drag_motion)
+        self.btn.bind("<Key>", self.key_pressed)
+        self.btn.bind("<ButtonPress-1>", lambda e: self.btn.focus_set(), add="+")
+        self.arena.bind("<Button-1>", self.missed)
+        self.font_size = se.BUTTON_SCALE_DEFAULT
+        self.last_key = 0.0
         for w in (self.btn, self.arena):
             w.bind("<MouseWheel>", self.wheel, add="+")
             w.bind("<Button-4>", self.wheel, add="+")
@@ -2671,12 +2676,15 @@ class UselessApp(App):
             self.sleeping = False
         text = self.logic.press()
         n = self.logic.count
+        self.logic.reset_streaks()
         self.count.config(text=f"Pressed {n} time{'s' if n != 1 else ''}")
         if not text:
             shift, ctrl, alt = self._mods
             text = (self.logic.wake_message() if woke else "") or self.logic.modifier_message(shift, ctrl, alt) \
                 or self.logic.night_message(time.localtime().tm_hour)
         self._mods = (False, False, False)
+        if not text and n == 3:
+            text = self.logic.weekday_message(time.localtime().tm_wday)
         if not text and n > 4:                                   # the first few presses stay quiet
             text = self.logic.maybe_hint(self.found_secrets())          # now and then it lets something slip
         if text:
@@ -2713,7 +2721,8 @@ class UselessApp(App):
                 self.msg.config(text=text)
             action = {"confetti": self.confetti, "toast": self.confetti, "loading": self.loading, "dodge": self.start_dodge,
                       "selfdestruct": self.selfdestruct, "rain": self.rain, "rainbow": self.rainbow, "spin": self.dizzy,
-                      "flip": self.flip, "blink": self.blink}.get(name)
+                      "flip": self.flip, "blink": self.blink, "orbit": self.orbit, "bounce": self.bounce, "tiny": self.tiny,
+                      "balloon": self.balloon, "ring": self.ring, "countdown": self.countdown}.get(name)
             if action is not None:
                 action()
         elif extras["quick"]:
@@ -2734,13 +2743,31 @@ class UselessApp(App):
         elif name == "wiggle":
             self.nudge([(0, -7), (0, 7), (0, -5), (0, 5), (0, -2), (0, 2), (0, 0)])
         elif name in ("grow", "shrink"):
-            self.btn.config(font=("Segoe UI", 27 if name == "grow" else 14, "bold"))
-            self.later(260, lambda: self.btn.config(font=("Segoe UI", 20, "bold")))
+            self.btn.config(font=("Segoe UI", self.font_size + 7 if name == "grow" else max(8, self.font_size - 6), "bold"))
+            self.later(260, lambda: self.btn.config(font=("Segoe UI", self.font_size, "bold")))
 
     def right_click(self, event=None):
         self.touch()
-        self.msg.config(text=self.logic.right_click())
+        self.msg.config(text=self.logic.right_clicked())
         return "break"
+
+    def key_pressed(self, event):
+        """A key while the button has the keyboard. (Space presses it, so that is a press, not a key comment.)"""
+        if getattr(event, "keysym", "") in ("space", "Return", "KP_Enter", "Tab", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R"):
+            return
+        now = time.time()
+        if now - self.last_key < 1.5:
+            return
+        self.last_key = now
+        self.touch()
+        self.msg.config(text=self.logic.key_message(getattr(event, "keysym", "")))
+
+    def missed(self, event=None):
+        """A click on the empty box around the button."""
+        if self.strike_left > 0 or self._loading:
+            return
+        self.touch()
+        self.msg.config(text=self.logic.miss())
 
     def touch(self):
         """Something happened with the button: it is not asleep and not waiting for anyone."""
@@ -2752,6 +2779,17 @@ class UselessApp(App):
         return "break"
 
     def wheel(self, event=None):
+        if event is not None and event.widget is self.btn and self.strike_left <= 0 and self.rainbow_left <= 0:
+            up = getattr(event, "delta", 0) > 0 or getattr(event, "num", 0) == 4
+            new = self.logic.wheel_scale(self.font_size, up)
+            if new != self.font_size:
+                self.font_size = new
+                self.btn.config(font=("Segoe UI", new, "bold"))
+                self.touch()
+                if time.time() - self.last_wheel > 2.0:
+                    self.last_wheel = time.time()
+                    self.msg.config(text=self.logic.scale_message(up))
+            return "break"
         now = time.time()
         if now - self.last_wheel < 2.0:
             return
@@ -2774,6 +2812,10 @@ class UselessApp(App):
         if self.strike_left > 0 or self._loading or self.dodges > 0:
             return
         now = time.time()
+        quick = self.logic.peekaboo(now)
+        if quick:
+            self.msg.config(text=quick)
+            return
         if now - self.last_shy > 4.0:
             said = self.logic.shy()
             if said:
@@ -2857,6 +2899,79 @@ class UselessApp(App):
         for i in range(8):
             self.later(110 * i, lambda k=i: self.btn.config(bg="#8b0000" if k % 2 == 0 else "#000000"))
         self.later(110 * 8 + 60, self.refresh_look)
+
+    # ---- more shows (V36)
+    def orbit(self):
+        """The button runs a lap around the middle of the box."""
+        steps = 40
+        def go(i):
+            if i > steps:
+                self.pos = (0.5, 0.5)
+                self.place_button()
+                return
+            a = 2 * math.pi * i / steps
+            self.pos = (0.5 + 0.3 * math.cos(a), 0.5 + 0.28 * math.sin(a))
+            self.place_button()
+            self.later(45, lambda: go(i + 1))
+        go(0)
+
+    def bounce(self):
+        """The button bounces off the walls of the box for a few seconds, like a screensaver."""
+        state = {"x": self.pos[0], "y": self.pos[1], "vx": 0.022, "vy": 0.017}
+        def go(i):
+            if i > 90:
+                self.pos = (0.5, 0.5)
+                self.place_button()
+                return
+            state["x"] += state["vx"]
+            state["y"] += state["vy"]
+            if not 0.1 <= state["x"] <= 0.9:
+                state["vx"] = -state["vx"]
+                state["x"] = min(0.9, max(0.1, state["x"]))
+            if not 0.2 <= state["y"] <= 0.8:
+                state["vy"] = -state["vy"]
+                state["y"] = min(0.8, max(0.2, state["y"]))
+            self.pos = (state["x"], state["y"])
+            self.place_button()
+            self.later(40, lambda: go(i + 1))
+        go(0)
+
+    def tiny(self):
+        """The button shrinks to a speck and hides somewhere."""
+        self.btn.config(font=("Segoe UI", 6, "bold"), padx=4, pady=2, bd=2)
+        self.jump()
+        def back():
+            self.btn.config(font=("Segoe UI", self.font_size, "bold"), padx=36, pady=22, bd=6)
+            self.pos = (0.5, 0.5)
+            self.place_button()
+        self.later(3200, back)
+
+    def balloon(self):
+        """The label swells up bit by bit, then pops."""
+        sizes = [self.font_size + 2 * k for k in range(1, 9)]
+        for i, sz in enumerate(sizes):
+            self.later(150 * i, lambda z=sz: self.btn.config(font=("Segoe UI", z, "bold")))
+        def pop():
+            self.btn.config(font=("Segoe UI", self.font_size, "bold"))
+            self.msg.config(text="Pop! That was all it had.")
+            self.confetti()
+        self.later(150 * len(sizes) + 100, pop)
+
+    def ring(self):
+        """The button rings like an old phone."""
+        for i in range(14):
+            self.later(110 * i, lambda k=i: (self.btn.config(text="\u260e RING \u260e" if k % 2 == 0 else "RING RING"), self.set_shift((-7, 0) if k % 2 == 0 else (7, 0))))
+        self.later(110 * 14 + 40, lambda: (self.set_shift((0, 0)), self.refresh_look()))
+
+    def countdown(self):
+        """A countdown that ends in nothing."""
+        self.msg.config(text="Something is about to happen...")
+        for i, step in enumerate(se.COUNTDOWN_STEPS):
+            self.later(750 * i, lambda t=step: self.btn.config(text=t))
+        def end():
+            self.msg.config(text="It wasn't anything. It never is.")
+            self.refresh_look()
+        self.later(750 * len(se.COUNTDOWN_STEPS) + 500, end)
 
     # ---- holding the button
     def hold_start(self, event=None):
