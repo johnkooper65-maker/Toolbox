@@ -4,7 +4,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/johnkooper65-maker/Toolbox?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases/latest) [![Downloads](https://img.shields.io/github/downloads/johnkooper65-maker/Toolbox/total?style=for-the-badge)](https://github.com/johnkooper65-maker/Toolbox/releases)
 
-**[Download Toolbox 35.1 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
+**[Download Toolbox 36.0 for Windows](https://github.com/johnkooper65-maker/Toolbox/releases/latest)** (run `Toolbox Setup.exe`)
 
 ![The main menu: every tool one click away, with search, favorites and your own background](docs/screenshots/menu.png)
 
@@ -50,9 +50,9 @@
 | **Converter** | Convert documents (PDF, Word, text), pictures, spreadsheets, audio and video into other formats |
 | **AI Upscaler** | Make pictures bigger and sharper with AI (Real-ESRGAN): up to 4x, runs on your graphics card, single pictures or whole folders |
 | **MP3 Player** | Add music folders or files and browse them with cover art, build your own albums, and play with shuffle, repeat, skip and rewind |
-| **Mic tools** | Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, played into any output or into your microphone through a virtual cable, and a transcriber that turns speech in a sound file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC |
+| **Mic tools** | Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, played into any output or into your microphone through a virtual cable, and a transcriber that turns speech in a sound file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC, and a recorder to record and edit sound like Audacity (with right-click voice changing, autotune and RVC) |
 | **Capture Tool** | Screenshots and screen recordings in one place. Capture an area (or scroll a whole page) and draw arrows, boxes, blur and text on it, or copy the text out of it. Record the screen as an MP4 with the computer's sound and your microphone, pause it, trim it, or record a GIF. Save as PNG, MP4 or GIF, or make it small enough for a Discord upload |
-| **Video trimmer** | Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the sound, or turn the piece into a GIF |
+| **Video tools** | Trim: cut a piece out of a video or a GIF with two handles over a preview (fast no-quality-loss cutting or exact cutting, remove the sound, or turn the piece into a GIF). Edit: a small video editor like Premiere Pro with a timeline, split, move and trim clips, speed, volume, fades, cross-fades, colour, text, music and an export to MP4, MKV or WebM |
 | **Audio splitter** | Pick one sound output and have everything it plays come out of a second output too, so two speakers or headphones play at the same time |
 | **Webcam Filters** | Your webcam with 30 fun effects (like the old QuickCam software), brightness / contrast / colour sliders and a save-picture button. The camera stays off until you turn it on |
 
@@ -94,7 +94,7 @@
 | **Steam VS Keys** | Compare your Steam wishlist prices with the lowest key prices |
 | **Game launcher** | Keep your games (RPG Maker, Ren'Py, Unity, Unreal, Godot, Wolf RPG) in one place and launch them, and edit the saves of RPG Maker (MV/MZ) and Ren'Py games, or search a Wolf RPG save, like saveeditonline.com but offline. Pick a game and its newest save opens |
 | **EmuTool** | Add your emulators (Yuzu, Dolphin, VisualBoyAdvance, melonDS, Snes9x or any other) once, point each at your games, and launch a game straight into its emulator from one hub |
-| **Dice & Coin** | Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or advantage) and flip a coin or several, with a history of every result |
+| **Dice & Coin** | Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or advantage), throw real 3D dice across a table, and flip a coin or several, with a history of every result |
 | **Silly** | A grid of little fun apps: a virtual fireplace, desktop snow, an earthquake simulator, random facts, a magic 8 ball, a fidget spinner, a fake Windows update, random Wikipedia, a useless button and a confetti cannon |
 
 ### Security and system
@@ -113,9 +113,11 @@
 | Tool | What it does |
 | --- | --- |
 | **Mini arcade** | A little arcade with a game-select screen: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, a slot machine, Tic-tac-toe and the Card games with a daily challenge |
-| **Mod manager** | Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the Installed list |
 | **Browser extension** | Add Toolbox to Firefox, Floorp, Chrome, Brave, Opera, Edge and more: a popup with your tools, one-click video download (MP4 / MP3) of the page you are on, and a volume slider for any page (up to 600%) |
+| **Clipper** | A replay buffer like Medal: switch it on, play, and press a key to keep the last 30 seconds (or a minute, or five) of your screen as a clip. Start and stop normal recordings with another key. Your clips are cards with pictures you can favourite, rename, play and cut down with the Video trimmer in one click. Pick the encoder (NVIDIA, AMD, Intel or the processor), the sound, the keys and how it looks; restart Toolbox as administrator for games that run as administrator |
 | **E-learning** | Learn anything with flash cards: spaced repetition that asks again just before you'd forget, cram mode, quizzes (multiple choice or typed) with the ones you missed to practise again, a card editor with paste and import from CSV / tab-separated text / JSON (also what Anki exports as text), and your progress |
+| **Calculator** | A calculator that understands maths (brackets, powers, percent, functions), a unit converter for lengths, weights, temperatures and more with live exchange rates for money, and a distance measurer: open a picture, give it a scale and measure lines, areas and angles on it |
+| **Wiki** | Your own wikis in a grid (Wikipedia, the Terraria, Stardew Valley and Abiotic Factor wikis come with it, and you can add any link with your own picture or the website's) that open in a built-in browser, with a shelf of bookmarks shaped like little books you can move, resize and colour |
 
 ## Install
 
