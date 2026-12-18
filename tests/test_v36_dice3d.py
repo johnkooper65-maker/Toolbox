@@ -44,7 +44,7 @@ for s in d.SIDES_AVAILABLE:
         w.throw([b], side=rng.choice(["left", "right", "top", "bottom", None]))
         t = w.run(9.0)
         up = b.up_face()
-        if not (w.done() and b.shape.values[up] == val and abs(d.qrotate(b.q, b.shape.faces[b.target][1])[2] - 1) < 1e-6 and t < 6.5):
+        if not (w.done() and b.shape.values[up] == val and abs(abs(d.qrotate(b.q, b.shape.faces[b.target][1])[2]) - 1) < 1e-6 and t < 6.5):
             bad.append((s, seed, val, round(t, 2)))
 check("240 throws all end done, face up = the rolled number, within 6.5 s", not bad, bad[:5])
 w = d.World(800, 420, random.Random(3)); bs = [d.Body(6, 30, k % 6 + 1) for k in range(8)]
@@ -70,6 +70,28 @@ check("shadow is sane", rx > 0 and ry > 0 and 0 < st <= 1)
 w = d.World(800, 420, random.Random(9)); b = d.Body(20, 40, 12); w.throw([b]); w.run(9)
 top = [f for f in d.project(b, 400, 210) if f["face"] == b.target][0]
 check("the rolled face looks straight at us and its number is 12", top["label"] == "12" and top["view"] > 0.99)
+
+
+# ---- real tumbling: no sudden switch at the end, never rolls like a ball
+jumps = []; spin = []
+for s_ in (6, 8, 12, 20):
+    for seed in range(8):
+        rng = random.Random(seed + s_ * 31)
+        w = d.World(800, 420, random.Random(seed)); b = d.Body(s_, 40, rng.randint(1, s_)); w.throw([b], side="left")
+        last = b.q; worst = 0.0
+        while not w.done():
+            w.step(1 / 60)
+            dot = abs(sum(x * y for x, y in zip(last, b.q))); worst = max(worst, 2 * math.acos(min(1.0, dot)))
+            last = b.q
+        jumps.append(worst)
+check("the die never turns more than ~2 rad between two frames (no snap to the result)", max(jumps) < 2.0, max(jumps))
+w = d.World(800, 420, random.Random(2)); b = d.Body(20, 40, 7); w.throw([b], side="left")
+t0 = time.perf_counter(); w2 = d.World(800, 420, random.Random(3)); bs2 = [d.Body(20, 40, k + 1) for k in range(6)]; w2.throw(bs2)
+check("working out a throw of six d20 takes well under a second", time.perf_counter() - t0 < 1.0, time.perf_counter() - t0)
+low = 1e9
+while not w.done():
+    w.step(1 / 60); low = min(low, b.z)
+check("a die never sinks into the table", low >= b.rest_height * 0.97, (low, b.rest_height))
 
 # ---- the tab
 from tkinter import messagebox

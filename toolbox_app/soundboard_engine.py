@@ -387,6 +387,7 @@ class Mixer:
         self.peak = 0.0
         self.mic_processor = None             # the voice changer: a function (n, 2) frames -> (n, 2) frames for the microphone
         self.monitor_voice = False            # also play the (changed) microphone on the monitor output
+        self.monitor_sounds = True            # the sounds go to the monitor output (False: only the voice does, when monitor_voice is on)
         self.mic_hold = False                 # while recording for the character voices the microphone is kept out of the mix
         self._tap = None                      # the live character voice: gets every block the microphone delivers (48 kHz stereo int16 bytes)
         self._cap = None                      # the recording (bytearray of 48 kHz stereo int16) while one is running
@@ -631,7 +632,7 @@ class Mixer:
             while not self._stop.is_set():
                 sounds = self._mix_sounds()
                 mix = sounds
-                heard = sounds
+                heard = sounds if self.monitor_sounds else sounds * 0.0
                 try:
                     if self.mic_hold and self._hold_since and time.time() - self._hold_since > self.CAPTURE_LIMIT / (RATE * CHANNELS * 2) + 10:
                         with self._lock:                   # a recording that was never ended: the microphone must not stay muted
@@ -643,7 +644,7 @@ class Mixer:
                             self.mic_passed += 1
                             mix = sounds if self.mic_hold else sounds + mic * self.mic_volume
                             if self.monitor_voice:
-                                heard = mix
+                                heard = mix if self.monitor_sounds else (mix - sounds)
                 except Exception:  # noqa: BLE001 - one bad block must not end the sound: the sounds go on without it
                     self.mix_errors += 1
                     mix = heard = sounds

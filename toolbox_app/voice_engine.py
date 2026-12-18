@@ -575,27 +575,48 @@ SCALES = {
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 
+_WIN_AC = {}
+
+
+def _window_autocorr(n, size):
+    """The autocorrelation of the Hann window itself (the window makes far lags look weaker: dividing by this puts them back)."""
+    k = (n, size)
+    w = _WIN_AC.get(k)
+    if w is None:
+        win = np.hanning(n)
+        f = np.fft.rfft(win, size)
+        w = np.fft.irfft(f * np.conj(f), size)[:n]
+        w = np.maximum(w / w[0], 0.05)
+        _WIN_AC[k] = w
+        if len(_WIN_AC) > 16:
+            _WIN_AC.pop(next(iter(_WIN_AC)))
+    return w
+
+
 def detect_pitch(x, rate=RATE, lo=70.0, hi=800.0):
     """The pitch of a short piece of mono sound in Hz, or 0.0 when there is no clear one (silence, noise, a breath).
-    Normalised autocorrelation through an FFT: fast enough to run every 10 ms."""
+    Normalised autocorrelation through an FFT (the rumble and the hiss outside the voice are cut first, and the weakening
+    that the window gives to the far lags is put back): fast enough to run every 10 ms, and it copes with a quiet laptop microphone."""
     x = np.asarray(x, dtype=np.float64)
     n = len(x)
-    if n < int(rate / lo) * 2 or float(np.sqrt(np.mean(x * x))) < 0.004:
+    if n < int(rate / lo) * 2 or float(np.sqrt(np.mean(x * x))) < 0.0008:
         return 0.0
     x = x - x.mean()
     size = 1 << (2 * n - 1).bit_length()
     f = np.fft.rfft(x * np.hanning(n), size)
+    freqs = np.fft.rfftfreq(size, 1.0 / rate)
+    f = f * ((freqs >= 60.0) & (freqs <= 2200.0))                  # only where a voice is
     ac = np.fft.irfft(f * np.conj(f), size)[:n]
-    if ac[0] <= 1e-9:
+    if ac[0] <= 1e-12:
         return 0.0
-    ac = ac / ac[0]
+    ac = ac / ac[0] / _window_autocorr(n, size)
     lag_lo, lag_hi = int(rate / hi), min(int(rate / lo), n - 2)
     if lag_hi <= lag_lo + 2:
         return 0.0
     seg = ac[lag_lo:lag_hi]
     # the first strong peak (not just the highest: that is often a whole number of periods away)
     best = float(seg.max())
-    if best < 0.45:
+    if best < 0.4:
         return 0.0
     thresh = best * 0.9
     k = int(np.argmax(seg >= thresh))
@@ -889,7 +910,7 @@ class VoiceState:
         spec = saved.get("chain")
         self.chain = VoiceChain(spec if isinstance(spec, list) else [])
         self.enabled = bool(saved.get("enabled", False))
-        self.monitor = bool(saved.get("monitor", False))
+        self.monitor = False                  # hearing yourself is never switched on by itself (on a laptop the microphone would hear the speakers)
         self.preset = saved.get("preset") if isinstance(saved.get("preset"), str) else "Normal (no change)"
         self.eq_preset = saved.get("eq_preset") if saved.get("eq_preset") in EQ_PRESETS else "Flat"
         user = saved.get("user")

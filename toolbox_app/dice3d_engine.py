@@ -1,10 +1,14 @@
 """Physical dice for the Dice & Coin tool: real 3D shapes (d4, d6, d8, d10, d12, d20), a small physics world where they are thrown across a table,
 bounce off the walls and each other and tumble to a stop, and the maths that turns them into flat polygons for a canvas. No windows in here.
 
-The result is decided first (by dice_engine, the fair random numbers); the physics only decides how the die gets there: when a die is nearly
-at rest it is turned by the shortest tilt onto the face that has to be up, so what you see always matches the number that was rolled."""
+The result is decided first (by dice_engine, the fair random numbers). Every throw is then played through a real rigid-body simulation
+(a solid with flat faces and sharp corners: it tips over its edges and corners, bounces and falls flat, it does not roll like a ball), and
+because a die is symmetric the finished motion is simply turned (a symmetry of the die) so that the rolled number is the one that lands up.
+Nothing jumps or switches at the end: what you see is one honest tumble."""
 import math
 import random
+
+import numpy as np
 
 PHI = (1 + 5 ** 0.5) / 2
 
@@ -165,6 +169,13 @@ class Shape:
         if len(faces) != sides:
             raise ValueError("a d%d came out with %d faces" % (sides, len(faces)))
         self.values = self._numbers()
+        # a d4 lies flat and is read at its top corner (like a real one): every corner carries the number of the face opposite to it
+        self.vertex_values = None
+        if sides == 4:
+            self.vertex_values = []
+            for k in range(len(self.verts)):
+                fi = next(i for i, (idxs, _n, _c) in enumerate(faces) if k not in idxs)
+                self.vertex_values.append(self.values[fi])
         self.inradius = min(vdot(f[1], f[2]) for f in faces)
         # how big a number can be on each face (distance from the centre of the face to its nearest edge)
         self.label_room = []
@@ -261,20 +272,167 @@ class Body:
         return math.hypot(self.vx, self.vy)
 
     def up_face(self):
-        """Which face points at the viewer right now."""
-        best, bi = -2.0, 0
-        for i, (_idx, n, _c) in enumerate(self.shape.faces):
-            d = qrotate(self.q, n)[2]
-            if d > best:
-                best, bi = d, i
-        return bi
+        """The face whose number is the result right now (the one looking up; for a d4 the one it lies on)."""
+        return result_face(self.shape, self.q)
 
 
 GRAVITY = 2600.0
-RESTITUTION = 0.42
-WALL_BOUNCE = 0.62
-SETTLE_TIME = 0.42
-MAX_FLIGHT = 3.4
+RESTITUTION = 0.36
+WALL_BOUNCE = 0.5
+FLOOR_FRICTION = 0.55
+WALL_FRICTION = 0.15
+SIM_DT = 1 / 240
+SIM_MAX = 4.6                              # seconds of tumbling at the most
+_SYMMETRY = {}
+
+
+def _qmat(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                     [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                     [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
+def result_face(shape, q):
+    """The face that counts when the die lies still with orientation q: the one looking up (a d4 is read at its top corner, which is the number of the face it lies on)."""
+    sign = -1.0 if shape.sides == 4 else 1.0
+    best, bi = -9.0, 0
+    for i, (_idx, n, _c) in enumerate(shape.faces):
+        d = sign * qrotate(q, n)[2]
+        if d > best:
+            best, bi = d, i
+    return bi
+
+
+def symmetry(shape, face_to, face_from):
+    """A turn S of the die onto itself (a rotation that maps the die's corners onto its corners) with S(normal of face_to) = normal of face_from.
+    Turning a finished tumble by it makes the die end on face_to instead of face_from while it looks exactly the same all the way."""
+    key = (shape.sides, face_to, face_from)
+    if key in _SYMMETRY:
+        return _SYMMETRY[key]
+    n_to, n_from = shape.faces[face_to][1], shape.faces[face_from][1]
+    r0 = qbetween(n_to, n_from)
+    found = IDENTITY if face_to == face_from else None
+    if found is None:
+        vs = shape.verts
+        angles = []
+        for a in shape.faces[face_to][0]:
+            ra = qrotate(r0, vs[a])
+            pa = vsub(ra, vmul(n_from, vdot(ra, n_from)))
+            for b in shape.faces[face_from][0]:
+                pb = vsub(vs[b], vmul(n_from, vdot(vs[b], n_from)))
+                if vlen(pa) < 1e-9 or vlen(pb) < 1e-9:
+                    continue
+                ang = math.atan2(vdot(n_from, vcross(pa, pb)), vdot(pa, pb))
+                angles.append(ang)
+        for ang in angles:
+            cand = qmul(qaxis(n_from, ang), r0)
+            if all(min(vlen(vsub(qrotate(cand, v), w)) for w in vs) < 1e-5 for v in vs):
+                found = cand
+                break
+    if found is None:                                  # cannot happen for the six dice; the die then just shows the face it landed on
+        found = IDENTITY
+    _SYMMETRY[key] = found
+    return found
+
+
+def _cross(a, b):
+    return np.array((a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]))
+
+
+def simulate(shape, size, pos, vel, q, om, wall_x, wall_y, rng):
+    """One die thrown into the table: a rigid body (gravity, floor and four walls, bouncing with friction, only the corners touch).
+    Returns (positions (N, 3), orientations (N, 4), the face that ended up)."""
+    verts = np.array(shape.verts, dtype=np.float64) * size
+    inertia = 0.4 * (0.5 * (1 + shape.inradius) * size) ** 2               # per unit of mass, like a ball of the die's size
+    p = np.array(pos, dtype=np.float64)
+    v = np.array(vel, dtype=np.float64)
+    w = np.array(om, dtype=np.float64)
+    q = tuple(q)
+    planes = ((np.array((0.0, 0.0, 1.0)), 0.0, FLOOR_FRICTION, RESTITUTION),
+              (np.array((1.0, 0.0, 0.0)), -wall_x, WALL_FRICTION, WALL_BOUNCE),
+              (np.array((-1.0, 0.0, 0.0)), -wall_x, WALL_FRICTION, WALL_BOUNCE),
+              (np.array((0.0, 1.0, 0.0)), -wall_y, WALL_FRICTION, WALL_BOUNCE),
+              (np.array((0.0, -1.0, 0.0)), -wall_y, WALL_FRICTION, WALL_BOUNCE))
+    dt = SIM_DT
+    P, Q = [p.copy()], [q]
+    still = 0.0
+    sign = -1.0 if shape.sides == 4 else 1.0
+    normals = np.array([f[1] for f in shape.faces])
+    for step in range(int(SIM_MAX / dt)):
+        t = step * dt
+        v[2] -= GRAVITY * dt
+        p = p + v * dt
+        q = qintegrate(q, (w[0], w[1], w[2]), dt)
+        r = verts @ _qmat(q).T
+        on_floor = False
+        for pi, (nrm, off, mu, e_n) in enumerate(planes):
+            pen = off - (r + p) @ nrm
+            hit = np.nonzero(pen > 0)[0]
+            if not len(hit):
+                continue
+            if pi == 0:
+                on_floor = True
+            for _ in range(2):
+                for k in hit:
+                    rk = r[k]
+                    u = v + _cross(w, rk)
+                    un = float(u @ nrm)
+                    if un >= 0:
+                        continue
+                    rxn = _cross(rk, nrm)
+                    j = -(1 + (e_n if -un > 90 else 0.0)) * un / (1 + float(rxn @ rxn) / inertia)
+                    v = v + j * nrm
+                    w = w + _cross(rk, nrm * j) / inertia
+                    u = v + _cross(w, rk)
+                    ut = u - float(u @ nrm) * nrm
+                    ul = float(np.linalg.norm(ut))
+                    if ul > 1e-6:
+                        tt = ut / ul
+                        rxt = _cross(rk, tt)
+                        jt = min(mu * j, ul / (1 + float(rxt @ rxt) / inertia))
+                        v = v - jt * tt
+                        w = w - _cross(rk, tt * jt) / inertia
+            p = p + nrm * float(pen.max())
+        if on_floor:
+            w = w * math.exp(-2.2 * dt)                         # the felt takes some of the spin and the sliding
+            v[0] *= math.exp(-0.7 * dt)
+            v[1] *= math.exp(-0.7 * dt)
+        else:
+            w = w * math.exp(-0.05 * dt)
+        if t > SIM_MAX * 0.7:                                  # nearly out of time: it has to come to rest now (it still falls flat by itself)
+            k = math.exp(-6.0 * dt)
+            v = v * k
+            w = w * k
+        P.append(p.copy())
+        Q.append(q)
+        if on_floor and float(np.linalg.norm(v)) < 18 and float(np.linalg.norm(w)) < 1.2:
+            still += dt
+            if still > 0.12:
+                d = float((normals @ (_qmat(q).T @ np.array((0.0, 0.0, sign)))).max())      # how flat it lies (1 = a face exactly down / up)
+                if d > math.cos(math.radians(3.0)):
+                    break
+                w = w + np.array((rng.gauss(0, 1.0), rng.gauss(0, 1.0), 0.0))             # balanced on an edge or a corner: a tiny nudge
+                still = 0.0
+        else:
+            still = 0.0
+    face = result_face(shape, q)
+    # the last few hundredths of a second: turn it to lie exactly flat (a fraction of a degree, nobody sees it)
+    n_world = qrotate(q, shape.faces[face][1])
+    c = qbetween(n_world, (0.0, 0.0, sign))
+    q_flat = qnormalize(qmul(c, q))
+    ramp = min(len(Q) - 1, 30)
+    for i in range(ramp):
+        idx = len(Q) - 1 - i
+        f = 1.0 - i / ramp
+        Q[idx] = qslerp(Q[idx], qnormalize(qmul(qslerp(IDENTITY, c, f), Q[idx])), 1.0) if i else q_flat
+    Q[-1] = q_flat
+    P[-1][2] = shape.inradius * size
+    for i in range(ramp):                                    # and the height settles onto the table too
+        idx = len(P) - 1 - i
+        f = 1.0 - i / ramp
+        P[idx][2] = P[idx][2] * (1 - f) + shape.inradius * size * f if i else shape.inradius * size
+    return np.array(P), Q, face
 
 
 class World:
@@ -316,6 +474,7 @@ class World:
             axis = (rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))
             b.w = vmul(vnorm(axis), rng.uniform(14, 28))
             b.phase, b.age = "fly", 0.0
+        self._play()
         return self.bodies
 
     def throw_from(self, bodies, x, y, vx, vy):
@@ -331,7 +490,73 @@ class World:
             b.q = qnormalize((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)))
             b.w = vmul(vnorm((rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1))), rng.uniform(14, 28))
             b.phase, b.age = "fly", 0.0
+        self._play()
         return self.bodies
+
+    def _play(self):
+        """Work out every die's whole tumble now (it takes a few milliseconds), so the animation only has to play it back."""
+        for b in self.bodies:
+            hw, hh = self._limits(b)
+            wall_x, wall_y = hw + b.radius, hh + b.radius
+            # a flick may start anywhere: keep the start inside the walls
+            start = (max(-wall_x + b.radius, min(wall_x - b.radius, b.x)), max(-wall_y + b.radius, min(wall_y - b.radius, b.y)), b.z)
+            P, Q, face = simulate(b.shape, b.size, start, (b.vx, b.vy, b.vz), b.q, b.w, wall_x, wall_y, self.rng)
+            b.traj_p, b.traj_q = P, Q
+            b.S = symmetry(b.shape, b.target, face)
+            b.t_end = (len(Q) - 1) * SIM_DT
+            b.off = (0.0, 0.0)
+        # two dice never end up inside each other: they are slid apart, a little more all the time
+        ends = [[float(b.traj_p[-1][0]), float(b.traj_p[-1][1])] for b in self.bodies]
+        for _ in range(40):
+            moved = False
+            for i in range(len(ends)):
+                for j in range(i + 1, len(ends)):
+                    dx, dy = ends[j][0] - ends[i][0], ends[j][1] - ends[i][1]
+                    dist = math.hypot(dx, dy)
+                    gap = (self.bodies[i].radius + self.bodies[j].radius) * 1.02
+                    if dist < gap:
+                        if dist < 1e-6:
+                            dx, dy, dist = 1.0, 0.0, 1.0
+                        push = (gap - dist) / 2
+                        ends[i][0] -= dx / dist * push
+                        ends[i][1] -= dy / dist * push
+                        ends[j][0] += dx / dist * push
+                        ends[j][1] += dy / dist * push
+                        moved = True
+            if not moved:
+                break
+        for b, e in zip(self.bodies, ends):
+            hw, hh = self._limits(b)
+            ex, ey = max(-hw, min(hw, e[0])), max(-hh, min(hh, e[1]))
+            b.off = (ex - float(b.traj_p[-1][0]), ey - float(b.traj_p[-1][1]))
+        self._pose(0.0)
+
+    def _pose(self, dt_total):
+        for b in self.bodies:
+            self._place(b, b.age)
+
+    @staticmethod
+    def _place(b, t):
+        n = len(b.traj_q) - 1
+        f = max(0.0, min(float(n), t / SIM_DT))
+        i = min(n - 1, int(f)) if n > 0 else 0
+        k = f - i
+        if n == 0:
+            p, q = b.traj_p[0], b.traj_q[0]
+        else:
+            p = b.traj_p[i] * (1 - k) + b.traj_p[i + 1] * k
+            qa, qb = b.traj_q[i], b.traj_q[i + 1]
+            if sum(x * y for x, y in zip(qa, qb)) < 0:
+                qb = tuple(-c for c in qb)
+            q = qnormalize(tuple(x + (y - x) * k for x, y in zip(qa, qb)))
+        s = min(1.0, t / b.t_end) if b.t_end > 0 else 1.0
+        s = s * s * s
+        b.x, b.y, b.z = float(p[0]) + b.off[0] * s, float(p[1]) + b.off[1] * s, float(p[2])
+        b.q = qnormalize(qmul(q, b.S))
+        if n > 0 and i + 1 < n:
+            b.vx, b.vy, b.vz = [(float(b.traj_p[i + 1][c]) - float(b.traj_p[i][c])) / SIM_DT for c in range(3)]
+        else:
+            b.vx = b.vy = b.vz = 0.0
 
     # -- the step
     def done(self):
@@ -344,119 +569,23 @@ class World:
             if b.phase == "done":
                 continue
             b.age += dt
-            if b.phase == "fly":
-                self._fly(b, dt)
+            if b.age >= b.t_end:
+                b.age = b.t_end
+                self._place(b, b.age)
+                b.vx = b.vy = b.vz = 0.0
+                b.phase = "done"
             else:
-                self._settle(b, dt)
-        self._collide()
+                self._place(b, b.age)
+                if b.age > b.t_end - 0.25:
+                    b.phase = "settle"
         return self.done()
 
     def _limits(self, b):
         """How far the middle of a die may get from the middle of the table (the walls, allowing for the bit of perspective and the border)."""
         return ((self.width / 2 - 16) / 1.05 - b.radius * 1.12, (self.height / 2 - 16) / 1.05 - b.radius * 1.12)
 
-    def _kick(self, b, strength):
-        rng = self.rng
-        b.w = vadd(b.w, (rng.gauss(0, strength), rng.gauss(0, strength), rng.gauss(0, strength * 0.4)))
-
-    def _fly(self, b, dt):
-        hw, hh = self._limits(b)
-        b.vz -= GRAVITY * dt
-        b.x += b.vx * dt
-        b.y += b.vy * dt
-        b.z += b.vz * dt
-        floor = b.bounce_height
-        grounded = False
-        if b.z <= floor:
-            b.z = floor
-            if b.vz < -160:
-                impact = -b.vz
-                b.vz = impact * RESTITUTION
-                b.vx *= 0.86
-                b.vy *= 0.86
-                self._kick(b, min(9.0, impact / 120))
-            else:
-                b.vz = 0.0
-                grounded = True
-        if b.x < -hw:
-            b.x, b.vx = -hw, abs(b.vx) * WALL_BOUNCE
-            self._kick(b, 3.5)
-        elif b.x > hw:
-            b.x, b.vx = hw, -abs(b.vx) * WALL_BOUNCE
-            self._kick(b, 3.5)
-        if b.y < -hh:
-            b.y, b.vy = -hh, abs(b.vy) * WALL_BOUNCE
-            self._kick(b, 3.5)
-        elif b.y > hh:
-            b.y, b.vy = hh, -abs(b.vy) * WALL_BOUNCE
-            self._kick(b, 3.5)
-        if grounded:
-            drag = 1.3 + max(0.0, b.age - 1.6) * 5.0              # it slows down more and more, so it always comes to rest
-            k = math.exp(-drag * dt)
-            b.vx *= k
-            b.vy *= k
-            roll = (-b.vy / b.size * 0.9, b.vx / b.size * 0.9, b.w[2] * 0.9)     # on the table it rolls the way it travels
-            blend = 1 - math.exp(-5 * dt)
-            b.w = (b.w[0] + (roll[0] - b.w[0]) * blend, b.w[1] + (roll[1] - b.w[1]) * blend, b.w[2] * math.exp(-2.5 * dt))
-        else:
-            b.w = vmul(b.w, math.exp(-0.25 * dt))
-        b.q = qintegrate(b.q, b.w, dt)
-        if (grounded and b.speed() < 40) or b.age > MAX_FLIGHT:
-            self._start_settle(b)
-
-    def _start_settle(self, b):
-        n = b.shape.faces[b.target][1]
-        world_n = qrotate(b.q, n)
-        b.q_from = b.q
-        b.q_to = qnormalize(qmul(qbetween(world_n, (0.0, 0.0, 1.0)), b.q))
-        b.z_from = b.z
-        b.settle_t = 0.0
-        b.phase = "settle"
-
-    def _settle(self, b, dt):
-        b.settle_t += dt
-        t = min(1.0, b.settle_t / SETTLE_TIME)
-        e = 1 - (1 - t) ** 3
-        b.q = qslerp(b.q_from, b.q_to, e)
-        b.z = b.z_from + (b.rest_height - b.z_from) * e
-        k = math.exp(-9 * dt)
-        b.vx *= k
-        b.vy *= k
-        b.x += b.vx * dt
-        b.y += b.vy * dt
-        hw, hh = self._limits(b)
-        b.x, b.y = max(-hw, min(hw, b.x)), max(-hh, min(hh, b.y))
-        b.w = (0.0, 0.0, 0.0)
-        if t >= 1.0:
-            b.q, b.z, b.vx, b.vy, b.vz = b.q_to, b.rest_height, 0.0, 0.0, 0.0
-            b.phase = "done"
-
-    def _collide(self):
-        bs = self.bodies
-        for i in range(len(bs)):
-            for j in range(i + 1, len(bs)):
-                a, c = bs[i], bs[j]
-                dx, dy = c.x - a.x, c.y - a.y
-                dist = math.hypot(dx, dy)
-                gap = a.radius + c.radius
-                if dist >= gap or abs(a.z - c.z) > gap:
-                    continue
-                if dist < 1e-6:
-                    dx, dy, dist = 1.0, 0.0, 1.0
-                nx, ny = dx / dist, dy / dist
-                push = (gap - dist) / 2
-                a.x, a.y, c.x, c.y = a.x - nx * push, a.y - ny * push, c.x + nx * push, c.y + ny * push
-                rel = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny
-                if rel < 0:
-                    imp = -rel * 0.8
-                    a.vx, a.vy, c.vx, c.vy = a.vx - nx * imp, a.vy - ny * imp, c.vx + nx * imp, c.vy + ny * imp
-                    if a.phase == "fly":
-                        self._kick(a, 2.0)
-                    if c.phase == "fly":
-                        self._kick(c, 2.0)
-
     def run(self, seconds=6.0, dt=1 / 60):
-        """Runs the physics without drawing (used by the tests): returns the time it took until everything lay still."""
+        """Plays everything through without drawing (used by the tests and by reduced motion): returns the time it took until everything lay still."""
         t = 0.0
         while t < seconds and not self.step(dt):
             t += dt
@@ -511,7 +640,19 @@ def project(body, cx, cy):
         view = vdot(wn, vnorm(to_cam))
         shade = 0.55 + 0.45 * max(0.0, vdot(wn, LIGHT))
         label = label_for(body.sides, sh.values[i], body.part)
-        out.append({"pts": pts, "shade": shade, "label": label, "lx": lx, "ly": ly, "angle": angle, "view": view,
+        corners = None
+        if sh.vertex_values:                                      # d4: the numbers sit by the corners of each face, the top corner's number counts
+            corners = []
+            for k in idxs:
+                vp = vnorm(vsub(sh.verts[k], c))
+                pos = vadd(wc, vmul(qrotate(body.q, vsub(sh.verts[k], c)), body.size * 0.58))
+                tip2 = vadd(pos, vmul(qrotate(body.q, vp), body.size * 0.3))
+                s_p, s_t2 = _scale(pos[2]), _scale(tip2[2])
+                px, py = cx + pos[0] * s_p, cy - pos[1] * s_p
+                dx2, dy2 = (cx + tip2[0] * s_t2) - px, (cy - tip2[1] * s_t2) - py
+                corners.append((px, py, math.degrees(math.atan2(-dx2, -dy2)) if (dx2 or dy2) else 0.0, str(sh.vertex_values[k])))
+            label = ""
+        out.append({"corners": corners, "pts": pts, "shade": shade, "label": label, "lx": lx, "ly": ly, "angle": angle, "view": view,
                     "room": sh.label_room[i] * body.size * _scale(wc[2]), "depth": vlen(to_cam), "face": i, "top": i == body.target and body.phase == "done"})
     out.sort(key=lambda f: -f["depth"])
     return out

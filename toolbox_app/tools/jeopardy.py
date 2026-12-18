@@ -12,7 +12,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from toolbox_app import jeopardy_engine as je
+from toolbox_app import jeopardy_engine as je, theme
 from toolbox_app.core import BaseTool, log_error
 
 PICTURE_TYPES = [("Pictures", "*.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("All files", "*.*")]
@@ -556,6 +556,18 @@ class JeopardyTool(BaseTool):
         self._loading = was
         self._build_team_rows()
 
+    def _retheme(self, widget):
+        """Widgets made after the tool was painted (the team rows, the board) get the theme's colours too."""
+        pal = self.pal or theme.LAST_PAL
+        if not pal:
+            return
+        if self.pal is None:
+            self.pal = pal
+        try:
+            theme.apply_theme_tree(widget, pal, widget.master.cget("bg") if widget.master is not None else None)
+        except tk.TclError:
+            pass
+
     def _build_team_rows(self):
         for w in self.team_row.winfo_children():
             w.destroy()
@@ -571,6 +583,7 @@ class JeopardyTool(BaseTool):
             e.pack(side="left")
             var.trace_add("write", lambda *a, i=i, v=var: self._team_renamed(i, v.get()))
             self.team_widgets.append((sw, var))
+        self._retheme(self.team_row)
 
     def _teams_changed(self):
         if self._loading or self.game is None:
@@ -695,6 +708,7 @@ class JeopardyTool(BaseTool):
                 b.grid(row=k + 1, column=c, sticky="ew", padx=2, pady=2)
                 self.cell_buttons[(c, k)] = b
         _ = n
+        self._retheme(self.grid_frame)
         self._refresh_cells()
 
     def _cat_renamed(self, c, name):

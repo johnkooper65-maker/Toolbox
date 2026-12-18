@@ -494,6 +494,13 @@ class Project:
         t = self.tracks[i]
         self.checkpoint()
         new = Track(f"{t.name} ({label})", np.asarray(new_data, dtype=np.float32), t.offset + lo / RATE, t.gain, False, False, self.next_color())
+        # the old sound must not play together with the new one (two versions of the same voice at once sound like a smeared echo and
+        # make a conversion seem to do nothing): the whole track is muted, a converted piece is silenced in the original (Undo brings it back)
+        if lo <= 0 and hi >= len(t.data):
+            t.mute = True
+        else:
+            t.data = t.data.copy()
+            t.data[lo:hi] = 0.0
         self.tracks.insert(i + 1, new)
         return i + 1
 

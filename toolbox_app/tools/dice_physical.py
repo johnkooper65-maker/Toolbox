@@ -312,7 +312,11 @@ class PhysicalDice(tk.Frame):
                 lit = d3.blend(d3.blend(fill, "#000000", 0.55), fill, f["shade"])
                 pts = [v for p in f["pts"] for v in p]
                 c.create_polygon(pts, fill=lit, outline=d3.blend(fill, "#000000", 0.62), width=1.4, joinstyle="round")
-                if f["view"] > 0.22:
+                if f.get("corners"):                                  # a d4: the numbers sit by the corners, the top one counts
+                    px = max(6, int(f["room"] * 1.0))
+                    for cx2, cy2, ang2, txt in f["corners"]:
+                        c.create_text(cx2, cy2, text=txt, fill=text, angle=ang2, font=(UI, -px, "bold"))
+                elif f["view"] > 0.22:
                     px = max(6, int(f["room"] * 1.05 * max(0.4, f["view"])))
                     label = f["label"]
                     if len(label) > 2:

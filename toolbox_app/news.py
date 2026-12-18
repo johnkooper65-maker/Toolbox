@@ -30,6 +30,32 @@ NEWS = {
 }
 
 
+# key -> what exactly is new there (shown under the usual line when you hover over the star); keep each to one or two short sentences
+CHANGES = {
+    "Calculator": "New tool: a calculator that understands real maths, a unit and money converter, and a Distance tab for measuring on pictures and maps.",
+    "Calculator::calc": "A real calculator: brackets, powers, percent, roots, sin/cos/tan, logs, your own variables and a history.",
+    "Calculator::units": "Convert lengths, weights, temperatures, speeds, data sizes, money (48 currencies, works offline) and more.",
+    "Calculator::distance": "Open a picture or a map, tell it what one line is worth, then measure distances, areas and angles on it.",
+    "Wiki": "New tool: a grid of wikis in a built-in browser, with a bookmark shelf you can arrange by dragging. Add your own wikis.",
+    "Clipper": "New tool: keep the last 30 seconds of your screen with a hotkey, like Medal. Clips are cards you can search, rename, play and trim.",
+    "Jeopardy": "Build your own game board and play it with teams on a big animated screen. Boards can be exported and imported.",
+    "Video trimmer": "Now called Video tools. It has a new Edit tab: a video editor with a timeline, like Premiere Pro.",
+    "Video trimmer::edit": "New: a video editor with a media bin, timeline, cuts, fades, text, music, transitions and mp4 export.",
+    "Mic tools": "New Recorder tab (record and edit sound like Audacity) and an Autotune voice. Playback of your voice now has its own button in Voice changer.",
+    "Mic tools::recorder": "New: record your mic, edit it on several tracks, and right-click a track to convert it with a voice or Autotune. The original is muted so you only hear the new one.",
+    "Paint": "New Extend canvas tab: make a picture bigger and let an AI imagine the new edges.",
+    "Paint::extend": "New: drag the edges out or pick a shape like 16:9, then choose from a few AI versions of the new edges.",
+    "Dice & Coin": "New Physical dice tab: real 3D dice that tumble over their edges across a table.",
+    "Dice & Coin::physical": "New: throw d4 to d20 and d100 across a table. They tip over their edges, bounce off the walls and you can flick them with the mouse.",
+    "Silly": "New aim trainer game, and the useless button has lots more tricks.",
+    "Silly/aim": "New: an osu!-like aim trainer. Click each circle when its ring closes in. Set the speed, size and length yourself.",
+    "Silly/useless": "Lots more to find: try keys, the mouse wheel, right-click, different days of the week and keep pressing.",
+    "Mini arcade": "Four new games (Breakout, Blocks, Flap, Hopper), 93 achievements with medals, and new menu looks.",
+    "Mini arcade/pacman": "From level 3 every level is a new random maze, and the ghosts hunt in different ways and get faster each level.",
+    "Mini arcade/cards": "More streak rewards in the Daily challenge (up to a 365 day streak), Reroll dice, new card backs, table colours and trails, and your own card back.",
+}
+
+
 def pretty(version):
     """"36.0" -> "36", "36.1" -> "36.1"."""
     v = str(version)
@@ -74,9 +100,19 @@ def is_new(key):
     return v is not None and f"{v}:{key}" not in _seen()
 
 
+def change_for(key):
+    """What is new for this key (a short sentence), or ""."""
+    return CHANGES.get(key, "")
+
+
 def tip_for(key):
+    """The hover note of a star: the usual line, then what changed with that thing in particular."""
     v = version_of(key)
-    return TIP % pretty(v) if v else ""
+    if not v:
+        return ""
+    text = TIP % pretty(v)
+    extra = change_for(key)
+    return text + ("\n" + extra if extra else "")
 
 
 def mark_seen(key):
@@ -124,7 +160,7 @@ class Tip:
             self.win = tk.Toplevel(self.widget)
             self.win.overrideredirect(True)
             self.win.attributes("-topmost", True)
-            tk.Label(self.win, text=text, bg="#1e293b", fg="#ffffff", font=("Segoe UI", 9), padx=8, pady=4, bd=1, relief="solid").pack()
+            tk.Label(self.win, text=text, bg="#1e293b", fg="#ffffff", font=("Segoe UI", 9), padx=8, pady=4, bd=1, relief="solid", justify="left", wraplength=340).pack()
             self.win.geometry(f"+{int(x_root) + 12}+{int(y_root) + 16}")
         except tk.TclError:
             self.win = None

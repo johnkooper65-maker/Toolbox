@@ -529,17 +529,17 @@ def _glyph_clipper(d, S, c):
 
 
 def _glyph_jeopardy(d, S, c):
-    # a little game board: a row of headers over two rows of tiles, with a "?" on the first tile
+    # the game board as a screen with a big "?" on it (the clue), and a row of small bars on top (the categories)
     w = max(2, int(.04 * S))
-    d.rounded_rectangle([.10 * S, .14 * S, .90 * S, .86 * S], radius=int(.05 * S), outline=WHITE, width=w)
+    d.rounded_rectangle([.10 * S, .12 * S, .90 * S, .88 * S], radius=int(.07 * S), outline=WHITE, width=w)
     for i in range(3):
-        x = .16 * S + i * .24 * S
-        d.rectangle([x, .20 * S, x + .20 * S, .32 * S], fill=WHITE)
-        for j in range(2):
-            y = .38 * S + j * .22 * S
-            d.rectangle([x, y, x + .20 * S, y + .16 * S], outline=WHITE, width=max(1, w // 2))
-    d.line([(.20 * S, .46 * S), (.30 * S, .46 * S)], fill=WHITE, width=w)
-    d.line([(.30 * S, .46 * S), (.30 * S, .52 * S)], fill=WHITE, width=w)
+        x = .18 * S + i * .22 * S
+        d.rounded_rectangle([x, .19 * S, x + .18 * S, .26 * S], radius=int(.02 * S), fill=WHITE)
+    q = max(3, int(.085 * S))
+    d.arc([.35 * S, .34 * S, .65 * S, .62 * S], start=180, end=70, fill=WHITE, width=q)
+    d.line([(.57 * S, .56 * S), (.50 * S, .64 * S), (.50 * S, .70 * S)], fill=WHITE, width=q, joint="curve")
+    r = .05 * S
+    d.ellipse([.50 * S - r, .78 * S - r, .50 * S + r, .78 * S + r], fill=WHITE)
 
 
 def _glyph_diskmap(d, S, c):

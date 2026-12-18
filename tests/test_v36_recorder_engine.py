@@ -204,4 +204,15 @@ class BadRvc:
     def change(self, vid, wav): raise ce.CharError("No engine installed")
 check("an RVC problem is explained", raises(lambda: re_.rvc_convert(sine(220, 1.0), "v.pth", BadRvc())))
 check("too short for RVC", raises(lambda: re_.rvc_convert(sine(220, 0.05), "v.pth", FakeRvc())))
+
+# a converted version silences the old sound, so only one voice plays
+w = re_.Project(); w.add_track("V", sine(220, 3.0))
+j = w.add_converted(0, None, None, sine(330, 3.0), "Autotune")
+check("converting a whole track mutes the original", w.tracks[0].mute and not w.tracks[j].mute and j == 1)
+mx = w.mixdown(); seg = mx[48000:48000 + 4800]
+check("the mix then holds only the new version", abs(float(np.sqrt(np.mean(seg ** 2))) - float(np.sqrt(np.mean(sine(330, 3.0)[48000:48000 + 4800] ** 2)))) < 0.01)
+w.undo(); check("undo brings back the original unmuted and removes the new track", len(w.tracks) == 1 and not w.tracks[0].mute)
+w = re_.Project(); w.add_track("V", sine(220, 3.0))
+w.add_converted(0, 1.0, 2.0, sine(330, 1.0), "x")
+check("converting a piece silences that piece in the original", np.abs(w.tracks[0].data[48000 + 100:96000 - 100]).max() == 0 and np.abs(w.tracks[0].data[:40000]).max() > 0 and not w.tracks[0].mute)
 print("FAILS:", FAILS)

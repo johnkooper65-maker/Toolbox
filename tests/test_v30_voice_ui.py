@@ -164,8 +164,9 @@ vp.preset_var.set("★ My test chain"); vp.pick_preset(); check("the saved chain
 vp.delete_chain(); check("delete removes it", "★ My test chain" not in vp.preset_box.cget("values"))
 # monitor + discord setup
 vp.mon_var.set(True); vp._monitor_toggled(); pump(.2)
-check("hearing yourself turns the speakers output on", t.mon_on.get() and t.voice.monitor)
-check("the mixer monitors the voice", t.mixer is not None and t.mixer.monitor_voice is True, getattr(t.mixer, "monitor_voice", None))
+check("the playback button is its own switch: the Soundboard tick stays off", (not t.mon_on.get()) and t.voice.monitor and "Playback on" in vp.mon_check.cget("text"))
+pump(1.0)
+check("the mixer monitors the voice (and only the voice)", t.mixer is not None and t.mixer.monitor_voice is True and t.mixer.monitor_sounds is False, (getattr(t.mixer, "monitor_voice", None), getattr(t.mixer, "monitor_sounds", None)))
 t.out_var.set("Speakers"); msg = t.setup_for_discord(); pump(.8)
 check("set up for Discord picks the cable and says what to choose in Discord", t.out_var.get().startswith("CABLE Input") and "CABLE Output" in msg and msg.startswith("Done"), msg)
 # saved to config
@@ -176,6 +177,7 @@ pump(.3); check("level meter draws when on", True)
 t.go_back(); pump(.3)
 app.open_entry(e); pump(.9); t2 = app.tool
 check("reopening restores the chain and the switch", t2.voice.enabled and len(t2.voice.chain.nodes) >= 1 and t2.voice_page.on_var.get())
+check("... but playback of my own voice is off again (no howling at start-up)", t2.voice.monitor is False and not t2.voice_page.mon_var.get())
 # refreshing the lists while the voice changer is running must close the sound streams first (it crashed otherwise)
 open_during = []
 fake.refresh = lambda: open_during.append(not (fake.mic_h.closed and all(h.closed for h in fake.handles.values())) )

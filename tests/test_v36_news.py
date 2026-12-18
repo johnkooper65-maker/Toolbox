@@ -13,7 +13,7 @@ def check(n, c, x=""):
 
 # ---- the rules
 check("versions are shown short", news.pretty("36.0") == "36" and news.pretty("36.1") == "36.1")
-check("the note says what was asked for", news.tip_for("Calculator") == "Has been updated in V36. Take a look and see!")
+check("the note says what was asked for", news.tip_for("Calculator").startswith("Has been updated in V36. Take a look and see!") and news.CHANGES["Calculator"] in news.tip_for("Calculator"))
 check("a thing without news has no note", news.tip_for("Paint x") == "" and not news.is_new("Nope"))
 news.init(fresh=True)
 check("a fresh install starts with everything seen", not news.is_new("Calculator") and not news.is_new("Wiki"))
@@ -60,7 +60,7 @@ g.tip.schedule = lambda title, desc, rect: shown.append((title, desc))
 ev = types.SimpleNamespace(x=int(cx), y=int(cy - g.canvas.canvasy(0)), x_root=0, y_root=0)
 g._on_motion(ev)
 check("hovering the tile shows its description", shown and shown[0][0] == "Calculator" and "Take a look" not in shown[0][1])
-check("and over the star the note", shown[-1][1] == "Has been updated in V36. Take a look and see!", shown)
+check("and over the star the note", shown[-1][1].startswith("Has been updated in V36. Take a look and see!") and len(shown[-1][1]) > 60, shown)
 # folder star
 tools = [e for e in app.tool_entries() if launcher.entry_id(e) in ("Auto Clicker", "Calculator")]
 ka, kb = launcher.entry_id(tools[0]), launcher.entry_id(tools[1])
@@ -106,6 +106,9 @@ AT.star_tip(i_pac, types.SimpleNamespace(x=ox + (cx + 80) * k, y=oy + (cy + 60) 
 check("pointer off the star: no note", AT._star_key is None and AT._star_tip.job is None)
 AT.open_game("pacman"); pump(.3)
 check("opening Pac-Man takes its star", not news.is_new("Mini arcade/pacman") and news.is_new("Mini arcade/cards"))
+check("every key with news says what is new", all(news.change_for(k) and news.tip_for(k).count("\n") == 1 for k in news.all_keys()), [k for k in news.all_keys() if not news.change_for(k)])
+check("the specific texts differ per tool", len({news.change_for(k) for k in news.all_keys()}) == len(news.all_keys()))
+check("no change text without a key", set(news.CHANGES) <= news.all_keys(), set(news.CHANGES) - news.all_keys())
 root2.destroy()
 root.destroy()
 print("FAILS:", FAILS)

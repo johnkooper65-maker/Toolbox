@@ -864,7 +864,8 @@ class RecorderPage(tk.Frame):
             else:
                 j = self.project.add_converted(ti, a, b, result, label)
                 self.cur_track = j
-                msg = f"Done: the new version is on its own track (\"{self.project.tracks[j].name}\"). Press Play to hear it."
+                msg = (f"Done: the new version is on its own track (\"{self.project.tracks[j].name}\"), and the old sound is muted so you "
+                       f"only hear the new one. Press Play. Undo (Ctrl+Z) takes it all back.")
             self.sel = None
             self._after_edit(msg)
         self.tool.background(work, done)

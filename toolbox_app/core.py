@@ -418,7 +418,10 @@ class PreviewCanvas(tk.Canvas):
     up as a white box in the dark themes)."""
 
     def recolor(self, pal):
-        pass
+        try:
+            self.configure(bg=pal["surface"], highlightbackground=pal["border"], highlightcolor=pal["border"])
+        except tk.TclError:
+            pass
 
 
 def widget_bg_hex(widget, fallback="#202020"):

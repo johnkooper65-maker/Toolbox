@@ -240,6 +240,8 @@ class SoundboardTool(BaseTool):
         self._save_id = None
         self._tick_id = None
         self._mon_touched = False
+        self._default_out = ""                   # the name of the output Windows uses for the speakers
+        self._loop_checked = False
         cfg = load_config().get(CONFIG_KEY)
         self.cfg = cfg if isinstance(cfg, dict) else {}
         self.problem = ""
@@ -323,6 +325,7 @@ class SoundboardTool(BaseTool):
         page = RecorderPage(self.tab_rec, self)
         page.pack(fill="both", expand=True)
         if theme.LAST_PAL:
+            theme.apply_theme_tree(page, theme.LAST_PAL)
             page.apply_theme(theme.LAST_PAL)
         self.recorder_page = page
         return page
@@ -387,9 +390,9 @@ class SoundboardTool(BaseTool):
         return ("Problem: " + problem + "\n\n" if problem else "Nothing wrong found.\n\n") + "\n".join(lines)
 
     def voice_monitor_changed(self):
-        if self.voice.monitor and not self.mon_on.get():
-            self.mon_on.set(True)                           # to hear yourself the speakers output has to be on
-            self.audio_changed()
+        """The Voice changer's own "hear my changed voice" button: it has its own switch and does not touch the Soundboard's
+        "also play the sounds on my speakers" tick (the speakers output is opened for the voice alone)."""
+        self.audio_changed()
         self.apply_voice()
 
     def apply_voice(self):
@@ -585,6 +588,11 @@ class SoundboardTool(BaseTool):
         out = out if out in names else default_name
         mic = self.mic_var.get() or self.cfg.get("mic") or NONE_MIC
         mic = mic if mic in in_names else NONE_MIC
+        self._default_out = default_name
+        if not self._loop_checked:
+            self._loop_checked = True
+            if mic != NONE_MIC and out == default_name and "cable" not in out.lower():
+                mic = NONE_MIC                            # the microphone into the speakers of a laptop = howling: never at start-up
         mon = self.mon_var.get() or self.cfg.get("monitor")
         mon = mon if mon in names else default_name
         if "monitor_on" not in self.cfg and not self._mon_touched:
@@ -632,14 +640,19 @@ class SoundboardTool(BaseTool):
         mic = None if self.mic_var.get() == NONE_MIC else self._device(self.inputs, self.mic_var.get())
         if mic is not None and self.voice.enabled:
             self.raise_mic_volume()                      # a voice changer that is on with the microphone at 0% would be silent
-        mon = self._device(self.outputs, self.mon_var.get()) if self.mon_on.get() else None
+        voice_heard = bool(self.voice.enabled and self.voice.monitor and mic is not None)
+        mon = self._device(self.outputs, self.mon_var.get()) if (self.mon_on.get() or voice_heard) else None
         if mon is not None and mon.key == out.key:
             mon = None                                   # the same output twice would only play everything doubled
+        if mic is not None and out.name == self._default_out and "cable" not in out.name.lower():
+            self.audio_msg.config(text="Your microphone is mixed into your own speakers: you will hear yourself. "
+                                       "Pick the virtual cable as the output for Discord, or set the microphone to \"none\".", fg="#b42318")
         mixer = se.Mixer(self.backend, out, mic=mic, monitor=mon, volume=self.vol.get() / 100.0,
                          mic_volume=self.mic_vol.get() / 100.0)
         if self.voice.enabled:
             mixer.mic_processor = self.voice.chain.mic_processor()
             mixer.monitor_voice = bool(self.voice.monitor)
+        mixer.monitor_sounds = bool(self.mon_on.get())
         self._gen += 1
         gen = self._gen
         self._starting = True

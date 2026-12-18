@@ -186,9 +186,12 @@ class VoicePage(tk.Frame):
         self.check_btn = tk.Button(row, text="Check the way of my voice", command=self.check_path)
         self.check_btn.pack(side="left", padx=(8, 0))
         self.mon_var = tk.BooleanVar(value=self.state.monitor)
-        self.mon_check = tk.Checkbutton(row, text="Let me hear my changed voice (use headphones)", variable=self.mon_var,
-                                        command=self._monitor_toggled)
+        # its own playback button (not the Soundboard's speakers tick); it is always off when Toolbox starts, because on a laptop the
+        # microphone would hear the speakers and the voice would howl
+        self.mon_check = tk.Checkbutton(row, text="", variable=self.mon_var, indicatoron=False, command=self._monitor_toggled,
+                                        padx=10, pady=4, cursor="hand2")
         self.mon_check.pack(side="left", padx=(16, 0))
+        self._monitor_label()
         self.progress = ttk.Progressbar(di, mode="determinate", maximum=100)
         self.how = tk.Label(di, anchor="w", justify="left", wraplength=620, fg=MUTED, font=("Segoe UI", 9),
                             text="The changed voice goes out through the output you chose at the top of this tool, together with the "
@@ -350,8 +353,14 @@ class VoicePage(tk.Frame):
         from tkinter import messagebox
         messagebox.showinfo("The way of my voice", self.tool.voice_path_text(), parent=self)
 
+    def _monitor_label(self):
+        on = bool(self.mon_var.get())
+        self.mon_check.config(text="\u25b6 Playback on: I hear my changed voice (use headphones)" if on
+                              else "\u25b6 Playback off: press to hear my changed voice (use headphones)")
+
     def _monitor_toggled(self):
         self.state.monitor = bool(self.mon_var.get())
+        self._monitor_label()
         self.tool.voice_monitor_changed()
         self.changed()
 
