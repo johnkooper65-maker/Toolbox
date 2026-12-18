@@ -219,7 +219,7 @@ class TileGrid(tk.Canvas):
 # ================================================================ the tool
 class SoundboardTool(BaseTool):
     TITLE = "Mic tools"
-    TABS = [("sounds", "Soundboard"), ("voice", "Voice changer"), ("transcribe", "Transcriber")]
+    TABS = [("sounds", "Soundboard"), ("voice", "Voice changer"), ("transcribe", "Transcriber"), ("recorder", "Recorder")]
     # Tests (and nothing else) replace these three:
     backend_factory = staticmethod(lambda: ae.PawBackend())
     problem_check = staticmethod(ae.library_problem)
@@ -274,18 +274,23 @@ class SoundboardTool(BaseTool):
 
     def apply_theme_extras(self, pal):
         self.pal = pal
+        r = getattr(self, "recorder_page", None)
+        if r is not None:
+            r.apply_theme(pal)
 
     # ------------------------------------------------------------------ the two main tabs: Soundboard / Voice changer
     def _build_tabs(self):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=4, pady=(4, 0))
-        self.tab_sounds, self.tab_voice, self.tab_trans = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
+        self.tab_sounds, self.tab_voice, self.tab_trans, self.tab_rec = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
         nb.add(self.tab_sounds, text="  Soundboard  ")
         nb.add(self.tab_voice, text="  Voice changer  ")
         nb.add(self.tab_trans, text="  Transcriber  ")
+        nb.add(self.tab_rec, text="  Recorder  ")
         self.notebook = nb
         self.transcriber = None
-        self.register_tabs(nb, [("sounds", self.tab_sounds), ("voice", self.tab_voice), ("transcribe", self.tab_trans)])
+        self.recorder_page = None
+        self.register_tabs(nb, [("sounds", self.tab_sounds), ("voice", self.tab_voice), ("transcribe", self.tab_trans), ("recorder", self.tab_rec)])
         nb.bind("<<NotebookTabChanged>>", lambda e: self._tab_shown(), add="+")
         self.after_idle(self._tab_shown)
 
@@ -294,6 +299,8 @@ class SoundboardTool(BaseTool):
         try:
             if self.notebook.select() == str(self.tab_trans):
                 self.ensure_transcriber()
+            elif self.notebook.select() == str(self.tab_rec):
+                self.ensure_recorder().shown()
         except tk.TclError:
             pass
 
@@ -309,13 +316,32 @@ class SoundboardTool(BaseTool):
         self.transcriber = t
         return t
 
+    def ensure_recorder(self):
+        if self.recorder_page is not None:
+            return self.recorder_page
+        from toolbox_app.tools.recorder import RecorderPage
+        page = RecorderPage(self.tab_rec, self)
+        page.pack(fill="both", expand=True)
+        if theme.LAST_PAL:
+            page.apply_theme(theme.LAST_PAL)
+        self.recorder_page = page
+        return page
+
     def is_working(self):
         t = getattr(self, "transcriber", None)
-        return super().is_working() or bool(t is not None and t.is_working())
+        r = getattr(self, "recorder_page", None)
+        return super().is_working() or bool(t is not None and t.is_working()) or bool(r is not None and r.is_working())
 
     def needs_saving(self):
         t = getattr(self, "transcriber", None)
-        return bool(t is not None and t.needs_saving())
+        r = getattr(self, "recorder_page", None)
+        return bool(t is not None and t.needs_saving()) or bool(r is not None and r.needs_saving())
+
+    def save_for_close(self):
+        r = getattr(self, "recorder_page", None)
+        if r is not None and r.needs_saving() and not r.save_for_close():
+            return False
+        return super().save_for_close()
 
     def _build_voice_tab(self):
         from toolbox_app.tools.voicepage import VoicePage
@@ -1244,7 +1270,17 @@ class SoundboardTool(BaseTool):
         self.shutdown()
         super().go_back()
 
+    def open_file_in_tab(self, path, tab):
+        """Explorer / another tool sends a sound: to the Recorder tab it opens as a track, anywhere else it is added as a sound."""
+        if tab == "recorder" and os.path.isfile(str(path)):
+            self.notebook.select(self.tab_rec)
+            return self.ensure_recorder().open_sound(str(path))
+        return self.open_file(path)
+
     def shutdown(self):
+        r = getattr(self, "recorder_page", None)
+        if r is not None:
+            r.shutdown()
         self.stop_keys()
         for attr in ("_apply_id", "_save_id", "_capture_job"):
             job = getattr(self, attr, None)

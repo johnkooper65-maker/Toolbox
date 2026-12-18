@@ -243,7 +243,7 @@ tool.go_back(); pump(.5)
 check("... and leaves when told to", app.tool is not tool)
 
 # ------------------------------------------------------------ merging the Video trimmer
-vt = [t for t in registry.TOOLS if t["name"] == "Video trimmer"][0]
+vt = [t for t in registry.TOOLS if launcher.entry_id(t) == "Video trimmer"][0]
 check("not merged: the Video trimmer has its own tile", app.adult_allowed(vt) and not app.capture_merged())
 system.set_setting("capture_merge", True); app.capture_merge_changed(); pump(.2)
 check("merged: the Video trimmer tile is gone", not app.adult_allowed(vt) and not any(launcher.entry_id(e) == "Video trimmer" for e in app.visible_pool()) if hasattr(app, "visible_pool") else not app.adult_allowed(vt))

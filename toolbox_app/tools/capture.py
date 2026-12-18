@@ -1285,7 +1285,7 @@ class VideoPanel(tk.Frame):
 # =============================================================================================== the tool
 class CaptureTool(BaseTool):
     TITLE = "Capture Tool"
-    TABS = [("shot", "Screenshot"), ("video", "Video"), ("gif", "GIF"), ("trim", "Trim video")]
+    TABS = [("shot", "Screenshot"), ("video", "Video"), ("gif", "GIF"), ("trim", "Video tools")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -1306,7 +1306,7 @@ class CaptureTool(BaseTool):
         self.nb.add(self.gif, text="  GIF  ")
         tabs = [("shot", self.shot), ("video", self.video), ("gif", self.gif)]
         if self.trim is not None:
-            self.nb.add(self.trim, text="  Trim video  ")
+            self.nb.add(self.trim, text="  Video tools  ")
             tabs.append(("trim", self.trim))
         self.register_tabs(self.nb, tabs)
         self.start_polling()

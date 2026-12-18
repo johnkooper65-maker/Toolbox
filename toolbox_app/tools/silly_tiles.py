@@ -3,7 +3,7 @@
 import math
 import tkinter as tk
 
-from toolbox_app import dpi
+from toolbox_app import dpi, news
 
 UI = "Segoe UI"
 W, PIC_H, NAME_H, DESC_H = 184, 92, 26, 54
@@ -129,6 +129,14 @@ def _typing(c, cx, cy):
     c.create_rectangle(cx - 30, cy + 32, cx + 30, cy + 44, fill="#e8ecef", outline="#9aa4ad")
 
 
+def _aim(c, cx, cy):
+    c.create_oval(cx - 22, cy - 22, cx + 22, cy + 22, fill="#0c4a6e", outline="#38bdf8", width=4)
+    c.create_oval(cx - 40, cy - 40, cx + 40, cy + 40, outline="#ffffff", width=2)
+    c.create_text(cx, cy, text="1", fill="#ffffff", font=(UI, -22, "bold"))
+    for dx, dy in ((-62, -22), (58, 20)):
+        c.create_oval(cx + dx - 9, cy + dy - 9, cx + dx + 9, cy + dy + 9, outline="#7dd3fc", width=2)
+
+
 def _dualsense(c, cx, cy):
     c.create_polygon(cx - 50, cy + 6, cx - 38, cy - 24, cx + 38, cy - 24, cx + 50, cy + 6, cx + 40, cy + 30, cx + 16, cy + 10, cx - 16, cy + 10, cx - 40, cy + 30, fill="#f2f2f5", outline="#9aa4ad", width=2, smooth=False)
     c.create_rectangle(cx - 18, cy - 20, cx + 18, cy - 2, fill="#2b2b36", outline="#6a6a80")
@@ -158,7 +166,7 @@ def _fallback(c, cx, cy):
 ICONS = {"fireplace": (_fireplace, "#7a2a14"), "snow": (_snow, "#2a4f86"), "quake": (_quake, "#4a3a2a"), "fact": (_fact, "#3a2a6b"),
          "ball": (_ball, "#2b2f6b"), "spinner": (_spinner, "#17666b"), "update": (_update, "#0f4f9a"), "wiki": (_wiki, "#33414f"),
          "useless": (_useless, "#5a2a2a"), "confetti": (_confetti, "#6b2a6b"), "gif": (_gif, "#26303a"), "wheel": (_wheel, "#3a2a55"),
-         "r34": (_r34, "#4a1a22"), "hacker": (_hacker, "#0a1f10"), "typing": (_typing, "#34414f"), "dualsense": (_dualsense, "#27386b"),
+         "r34": (_r34, "#4a1a22"), "hacker": (_hacker, "#0a1f10"), "typing": (_typing, "#34414f"), "aim": (_aim, "#0c2a44"), "dualsense": (_dualsense, "#27386b"),
          "achievements": (_achievements, "#5a4a1a"), "hammer": (_hammer, "#3f3a36")}
 
 
@@ -209,4 +217,16 @@ class Tile(tk.Canvas):
         self.create_text(8, PIC_H + NAME_H / 2, text=self.name, anchor="w", fill="#ffffff", font=(UI, -14, "bold"), width=W - 12)
         self.create_text(8, PIC_H + NAME_H + 2, text=self.desc, anchor="nw", fill="#cfd8de", font=(UI, -11), width=W - 14)
         self.create_rectangle(1, 1, W - 1, H - 1, outline="#ffd23a" if self.hot else shade(self.color, 0.85), width=3 if self.hot else 1)
+        self.draw_news()
         dpi.scale_canvas(self)
+
+    def draw_news(self):
+        """The blue star of a thing that is new in this update, until it has been opened once (see news.py)."""
+        key = "Silly/" + self.key
+        if not news.is_new(key):
+            return
+        news.draw_star(self, 17, 17, 22, tags=("newstar",))
+        if getattr(self, "_news_tip", None) is None:
+            self._news_tip = news.Tip(self, lambda k=key: news.tip_for(k) if news.is_new(k) else "")
+            self.tag_bind("newstar", "<Enter>", lambda e: self._news_tip.schedule(e.x_root, e.y_root))
+            self.tag_bind("newstar", "<Leave>", lambda e: self._news_tip.cancel())

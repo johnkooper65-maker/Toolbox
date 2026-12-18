@@ -147,7 +147,11 @@ TOOLS = [
      "keywords": "games game arcade 2048 snake minesweeper pong pinball pacman space invaders cards solitaire blackjack daily challenge",
      "desc": "A little arcade with a game-select screen: 2048, Snake, Minesweeper, Pong, Pinball, Pac-Man, Space Invaders, a slot machine, Tic-tac-toe and the Card games with a daily challenge",
      "icon": "arcade", "colors": ("#ff6b6b", "#3b1d6e")},
-    {"name": "Mod manager", "short": "Mod manager", "cls": lazy("toolbox_app.tools.modmanager", "ModManagerTool"),
+    {"name": "Jeopardy", "short": "Jeopardy", "cls": lazy("toolbox_app.tools.jeopardy", "JeopardyTool"), "secret": "secret_jeopardy",
+     "desc": "Make your own Jeopardy board with your own categories, clues, pictures, daily doubles, teams, timers and a final round, "
+             "then play it with a host on a big animated board. Boards can be exported to one file and imported on another PC",
+     "icon": "jeopardy", "colors": ("#3b82f6", "#1e1b8c"), "keywords": "quiz game show trivia questions teams board host"},
+    {"name": "Mod manager", "short": "Mod manager", "cls": lazy("toolbox_app.tools.modmanager", "ModManagerTool"), "secret": "secret_modmanager",
      "desc": "Browse, download, install and manage mods without leaving Toolbox: Deadlock (GameBanana), the games r2modman "
              "handles (Thunderstore: Risk of Rain 2, Lethal Company, Valheim and the rest, with the mods they need and into your "
              "r2modman profiles) and Sonic Racing: CrossWorlds (GameBanana). Switch mods off and on or remove them again from the "
@@ -168,11 +172,19 @@ TOOLS = [
              "or make it small enough for a Discord upload",
      "icon": "gif", "colors": ("#fda4af", "#e11d48"),
      "keywords": "screenshot screen capture record recording gif mp4 snip snipping ocr blur annotate scrolling discord"},
-    {"name": "Video trimmer", "short": "Video trimmer", "cls": lazy("toolbox_app.tools.videotrim", "VideoTrimTool"),
-     "desc": "Cut a piece out of a video or a GIF: drag two handles over a preview, then save the part you want as a "
-             "new file (the original stays as it is). Fast no-quality-loss cutting or exact cutting, remove the "
-             "sound, or turn the piece into a GIF",
-     "icon": "trim", "colors": ("#7dd3fc", "#2563eb")},
+    {"name": "Clipper", "short": "Clipper", "cls": lazy("toolbox_app.tools.clipper", "ClipperTool"),
+     "desc": "A replay buffer like Medal: switch it on, play, and press a key to keep the last 30 seconds (or a minute, or five) of your screen "
+             "as a clip. Start and stop normal recordings with another key. Your clips are cards with pictures you can favourite, rename, "
+             "play and cut down with the Video trimmer in one click. Pick the encoder (NVIDIA, AMD, Intel or the processor), the sound, "
+             "the keys and how it looks; restart Toolbox as administrator for games that run as administrator",
+     "icon": "clipper", "colors": ("#c4b5fd", "#6d28d9"),
+     "keywords": "clip clipper medal replay buffer record recording game gaming capture highlight instant replay hotkey fraps shadowplay"},
+    {"name": "Video tools", "id": "Video trimmer", "short": "Video tools", "cls": lazy("toolbox_app.tools.videotrim", "VideoTrimTool"),
+     "desc": "Trim: cut a piece out of a video or a GIF with two handles over a preview (fast no-quality-loss cutting or exact cutting, "
+             "remove the sound, or turn the piece into a GIF). Edit: a small video editor like Premiere Pro with a timeline, split, "
+             "move and trim clips, speed, volume, fades, cross-fades, colour, text, music and an export to MP4, MKV or WebM",
+     "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
+     "keywords": "video trimmer trim cut edit editor premiere timeline split clip movie render export text music"},
     {"name": "Audio splitter", "short": "Audio splitter", "cls": lazy("toolbox_app.tools.audiosplit", "AudioSplitTool"),
      "desc": "Pick one sound output and have everything it plays come out of a second output too, "
              "so two speakers or headphones play at the same time",
@@ -181,9 +193,10 @@ TOOLS = [
      "desc": "Everything for your microphone: a soundboard like myinstants (a grid of sounds you play with one click - add them from a "
              "YouTube or SoundCloud link, an mp3 or an online library of sound effects) and a voice changer with effects and character voices, "
              "played into any output or into your microphone through a virtual cable, and a transcriber that turns speech in a sound "
-             "file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC",
+             "file, a video or a YouTube link into text and .srt / .vtt subtitles with a Whisper model on your own PC, and a recorder to record and "
+             "edit sound like Audacity (with right-click voice changing, autotune and RVC)",
      "icon": "microphone", "colors": ("#fb923c", "#db2777"),
-     "keywords": "transcribe transcription subtitles srt vtt whisper speech to text captions youtube audio soundboard voice changer"},
+     "keywords": "transcribe transcription subtitles srt vtt whisper speech to text captions youtube audio soundboard voice changer recorder record audacity autotune edit sound"},
     {"name": "Reminders", "short": "Reminders", "cls": lazy("toolbox_app.tools.reminders_tool", "RemindersTool"),
      "desc": "Set a date (and time) with a subject and/or a link. When it's due Toolbox shows a notification and can "
              "open the link in your browser. Reminders you haven't read have a red dot",
@@ -209,7 +222,7 @@ TOOLS = [
      "icon": "gamepad", "colors": ("#60a5fa", "#1e3a8a")},
     {"name": "Dice & Coin", "short": "Dice & Coin", "cls": lazy("toolbox_app.tools.dicetool", "DiceTool"),
      "desc": "Roll one die or a handful (d4 up to d100, or any number of sides, with a modifier or "
-             "advantage) and flip a coin or several, with a history of every result",
+             "advantage), throw real 3D dice across a table, and flip a coin or several, with a history of every result",
      "icon": "dice", "colors": ("#f0abfc", "#a21caf")},
     {"name": "Calculator", "short": "Calculator", "cls": lazy("toolbox_app.tools.calculator", "CalculatorTool"),
      "desc": "A calculator that understands maths (brackets, powers, percent, functions), a unit converter for lengths, weights, "
@@ -325,8 +338,8 @@ TAB_ENTRIES = {
         "gif": {"name": "GIF creator", "short": "GIF creator", "icon": "gif", "colors": ("#fda4af", "#e11d48"),
                 "desc": "Record part of your screen as a GIF: drag a box around the area, choose how long to record and a "
                         "start delay, then trim, speed up or shrink it and save it"},
-        "trim": {"name": "Video trimmer", "short": "Video trimmer", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
-                 "desc": "Cut a piece out of a video or a GIF and save the part you want as a new file"},
+        "trim": {"name": "Video tools", "short": "Video tools", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
+                 "desc": "Cut a piece out of a video or a GIF, or edit videos on a timeline like Premiere Pro"},
     },
     "Image tools": {
         "bgremove": {"name": "Background remover", "short": "Background remover", "icon": "cutout", "colors": ("#34d399", "#047857"),
@@ -361,6 +374,9 @@ TAB_ENTRIES = {
         "dice": {"name": "Dice roller", "short": "Dice roller", "icon": "dice", "colors": ("#f0abfc", "#a21caf"),
                  "desc": "Roll one die or a handful (d4 up to d100, or any number of sides), with a modifier "
                          "or advantage, and keep a history of every roll"},
+        "physical": {"name": "Physical dice", "short": "Physical dice", "icon": "dice", "colors": ("#fb7185", "#9f1239"),
+                     "desc": "Throw real 3D dice (d4 to d20 and d100) across a table: they bounce, tumble and settle like the dice in D&D Beyond, "
+                             "or flick them yourself with the mouse"},
         "coin": {"name": "Coin flipper", "short": "Coin flipper", "icon": "coin", "colors": ("#fde047", "#b45309"),
                  "desc": "Flip one coin or several, with a running count of heads and tails"},
     },
@@ -400,16 +416,22 @@ TAB_ENTRIES = {
                     "desc": "Cut a sprite sheet into frames or collect frames, tidy them, preview the animation and export a sheet (with an atlas file), a GIF or one picture per frame"},
         "anim": {"name": "Animation maker", "short": "Animation", "icon": "gif", "colors": ("#c4b5fd", "#5b21b6"),
                  "desc": "Frame-by-frame animation with layers: each new frame shows the last one as a faint guide"},
+        "extend": {"name": "Extend canvas", "short": "Extend canvas", "icon": "paint", "colors": ("#a5b4fc", "#4338ca"),
+                   "desc": "Make a picture bigger and let an AI imagine what the new edges could look like: drag the edges outward or pick a shape like 16:9, "
+                           "and choose from a few versions"},
     },
     "Soundboard": {
         "sounds": {"name": "Soundboard", "short": "Soundboard", "icon": "soundboard", "colors": ("#fb923c", "#db2777"),
                    "desc": "A grid of sounds you play with one click, like myinstants. Add them from a YouTube or "
                            "SoundCloud link or an mp3, favorite and search them, and play them into any output"},
         "voice": {"name": "Voice changer", "short": "Voice changer", "icon": "headphones", "colors": ("#fdba74", "#be123c"),
-                  "desc": "Change your voice live through your microphone with effects like pitch, robot, radio, echo and an equalizer"},
+                  "desc": "Change your voice live through your microphone with effects like pitch, autotune, robot, radio, echo and an equalizer"},
         "transcribe": {"name": "Transcriber", "short": "Transcriber", "icon": "microphone", "colors": ("#f9a8d4", "#be185d"),
                        "desc": "Turn speech into text and subtitles: open a sound file, a video or a YouTube link and get the words as "
                                "text and as an .srt / .vtt file, made on your own PC with a Whisper speech model (downloaded once)"},
+        "recorder": {"name": "Recorder", "short": "Recorder", "icon": "microphone", "colors": ("#fda4af", "#9f1239"),
+                     "desc": "Record your microphone and edit the sound like in Audacity: tracks, cut / copy / paste, fades, noise reduction, "
+                             "and right-click to change a recording with the voice changer (like Autotune) or an RVC voice"},
     },
     "SFTP": {
         "sftp": {"name": "SFTP", "short": "SFTP", "icon": "sftp", "colors": ("#6ee7b7", "#0e7c66"),
@@ -609,6 +631,7 @@ TOOL_SETTINGS = {
     "Paint": ("paint",),
     "GIF creator": ("gifcreator", "capture"),
     "Audio splitter": ("audiosplit",),
+    "Clipper": ("clipper",),
     "Video trimmer": ("videotrim",),
     "Soundboard": ("soundboard", "transcriber"),
     "Reminders": ("reminders_ui",),

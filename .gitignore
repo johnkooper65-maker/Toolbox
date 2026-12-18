@@ -6,3 +6,4 @@ staging/
 *.spec
 tests/shots/
 tests/report.json
+toolbox_app/_discord_default.py

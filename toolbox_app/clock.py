@@ -255,13 +255,33 @@ class Stopwatch:
             self._since = None
         return self.running
 
+    def reset(self):
+        """Stop and go back to zero."""
+        self._base = 0.0
+        self._since = None
+
+
+def is_perfect(seconds):
+    """The secret: the stopwatch was stopped on exactly .00 (the hundredths show 00) after at least a second."""
+    return seconds >= 1.0 and stopwatch_text(seconds).endswith(".00")
+
+
+# the looks that the "Perfect timing" secret unlocks: id -> (name, text colour, background)
+LOOKS = {"classic": ("Classic", "", ""), "neon": ("Neon", "#39ff14", "#0a0f0a"), "gold": ("Gold", "#ffd700", "#1c1608"),
+         "retro": ("Retro", "#ff9f1a", "#1a0f00")}
+LOOK_KEY = "stopwatch_look"
+DRAWER_H = 44                       # how tall the strip behind the clock is when it has slid out
+
 
 class StopwatchWindow:
-    """A small window with a big counter. Click it (or press Space) to start and stop; close and reopen to reset."""
+    """A small window with a big counter. Click it (or press Space) to start and stop; close and reopen to reset.
+    Hidden behind the clock: Reset and Timestamp buttons slide out when the mouse rests on the window (or press R and T)."""
 
     def __init__(self, root, apply_theme=None):
         self.root = root
+        self.apply_theme = apply_theme
         self.watch = Stopwatch()
+        self.stamps = []
         self.win = tk.Toplevel(root)
         self.win.title("Stopwatch")
         self.win.resizable(False, False)
@@ -270,14 +290,34 @@ class StopwatchWindow:
                              cursor="hand2")
         self.face.pack()
         self.hint = tk.Label(self.win, text="", font=("Segoe UI", 9), fg="#666666")
-        self.hint.pack(pady=(0, 12))
-        self.win.bind("<Button-1>", lambda e: self.toggle())      # the labels pass their clicks on to the window
+        self.hint.pack(pady=(0, 6))
+        # the strip that is hidden behind the clock: it has no height until the mouse rests on the window
+        self.drawer = tk.Frame(self.win, height=0)
+        self.drawer.pack(fill="x")
+        self.drawer.pack_propagate(False)
+        self.reset_btn = tk.Button(self.drawer, text="Reset", width=10, command=self.reset)
+        self.stamp_btn = tk.Button(self.drawer, text="Timestamp", width=10, command=self.stamp)
+        self.reset_btn.pack(side="left", padx=(36, 6), pady=6)
+        self.stamp_btn.pack(side="right", padx=(6, 36), pady=6)
+        self.list = tk.Label(self.win, text="", font=("Consolas", 10), justify="left", anchor="w")
+        self.drawer_h = 0
+        self._slide = None
+        self._leave = None
+        self.perfect = False
+        self.win.bind("<Button-1>", lambda e: self.click(e))      # the labels pass their clicks on to the window
         self.win.bind("<space>", lambda e: self.toggle())
         self.win.bind("<Escape>", lambda e: self.close())
+        self.win.bind("<r>", lambda e: self.reset())
+        self.win.bind("<t>", lambda e: self.stamp())
+        self.win.bind("<Enter>", lambda e: self.hover(True))
+        self.win.bind("<Leave>", lambda e: self.hover(False))
+        self.win.bind("<Button-3>", self.right_click)
         self._after = None
         self._refresh()
+        self.look(load_config().get(LOOK_KEY, "classic"), save=False)
         if apply_theme:
             apply_theme(self.win)
+            self.look(load_config().get(LOOK_KEY, "classic"), save=False)
         self.win.update_idletasks()
         x = root.winfo_rootx() + max(20, (root.winfo_width() - self.win.winfo_reqwidth()) // 2)
         y = root.winfo_rooty() + 60
@@ -296,9 +336,125 @@ class StopwatchWindow:
             self.win.deiconify()
             self.win.lift()
 
+    # ---- the counting
+    def click(self, event):
+        w = event.widget
+        while w is not None and w is not self.win:                   # a click on a button is the button's, not the clock's
+            if w in (self.reset_btn, self.stamp_btn, self.drawer):
+                return
+            w = getattr(w, "master", None)
+        self.toggle()
+
     def toggle(self):
+        was_running = self.watch.running
         self.watch.toggle()
+        if was_running and is_perfect(self.watch.elapsed()):
+            self.found_perfect()
         self._refresh()
+
+    def found_perfect(self):
+        self.perfect = True
+        try:
+            from toolbox_app import achievements
+            achievements.secret("perfect")
+        except Exception:                                            # noqa: BLE001 - a secret must never get in the way
+            pass
+
+    def reset(self):
+        """Back to zero (the timestamps go too)."""
+        self.watch.reset()
+        self.stamps = []
+        self.show_stamps()
+        self._refresh()
+
+    def stamp(self):
+        """Write down the time now (the clock keeps running)."""
+        t = self.watch.elapsed()
+        if t <= 0:
+            return None
+        prev = self.stamps[-1][1] if self.stamps else 0.0
+        self.stamps.append((len(self.stamps) + 1, t, t - prev))
+        self.show_stamps()
+        return t
+
+    def show_stamps(self):
+        if not self.stamps:
+            self.list.pack_forget()
+            self.win.geometry("")
+            return
+        rows = ["#%-2d %s   +%s" % (n, stopwatch_text(t), stopwatch_text(d)) for n, t, d in self.stamps[-8:]]
+        self.list.config(text="\n".join(rows))
+        if not self.list.winfo_ismapped():
+            self.list.pack(fill="x", padx=14, pady=(0, 10))
+        self.win.geometry("")
+
+    # ---- the strip behind the clock
+    def hover(self, inside):
+        if self._leave is not None:
+            try:
+                self.win.after_cancel(self._leave)
+            except tk.TclError:
+                pass
+            self._leave = None
+        if inside:
+            self.slide(DRAWER_H)
+        else:
+            self._leave = self.win.after(500, lambda: self.slide(0))
+
+    def slide(self, target):
+        """The strip with the buttons slides out from behind the clock (or back)."""
+        if not self.alive():
+            return
+        if self._slide is not None:
+            try:
+                self.win.after_cancel(self._slide)
+            except tk.TclError:
+                pass
+            self._slide = None
+        step = 0.35 * (target - self.drawer_h)
+        self.drawer_h = target if abs(target - self.drawer_h) < 2 else self.drawer_h + step
+        try:
+            self.drawer.config(height=max(0, int(self.drawer_h)))
+        except tk.TclError:
+            return
+        if self.drawer_h != target:
+            self._slide = self.win.after(16, self.slide, target)
+
+    # ---- the looks that the secret unlocks
+    def looks_open(self):
+        try:
+            from toolbox_app import achievements
+            return "perfect" in achievements.secrets_found()
+        except Exception:                                            # noqa: BLE001
+            return False
+
+    def right_click(self, event):
+        if not self.looks_open():
+            return
+        m = tk.Menu(self.win, tearoff=0)
+        for key, (name, _fg, _bg) in LOOKS.items():
+            m.add_command(label=name, command=lambda k=key: self.look(k))
+        try:
+            m.tk_popup(event.x_root, event.y_root)
+        finally:
+            m.grab_release()
+
+    def look(self, key, save=True):
+        if key not in LOOKS or (key != "classic" and not self.looks_open()):
+            key = "classic"
+        _name, fg, bg = LOOKS[key]
+        if not self.alive():
+            return
+        if fg:
+            self.face.config(fg=fg, bg=bg)
+        else:
+            if self.apply_theme:
+                self.apply_theme(self.face)
+            else:
+                self.face.config(fg="black", bg=self.win.cget("bg"))
+        self.look_key = key
+        if save:
+            save_config({LOOK_KEY: key})
 
     def _refresh(self):
         if not self.alive():
@@ -307,7 +463,7 @@ class StopwatchWindow:
         if self.watch.running:
             self.hint.configure(text="Running - click to stop")
         elif self.watch.elapsed() > 0:
-            self.hint.configure(text="Stopped - click to continue (close this window to reset)")
+            self.hint.configure(text="Stopped - click to continue")
         else:
             self.hint.configure(text="Click to start")
         if self._after is not None:
@@ -317,11 +473,12 @@ class StopwatchWindow:
             self._after = self.win.after(30, self._refresh)
 
     def close(self):
-        if self._after is not None:
-            try:
-                self.win.after_cancel(self._after)
-            except tk.TclError:
-                pass
+        for job in (self._after, self._slide, self._leave):
+            if job is not None:
+                try:
+                    self.win.after_cancel(job)
+                except tk.TclError:
+                    pass
         try:
             self.win.destroy()
         except tk.TclError:

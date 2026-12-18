@@ -198,6 +198,25 @@ dlg = wt.SiteDialog(tool, "Add a wiki"); pump(.1)
 dlg.url_var.set("???"); check("dialog refuses a bad link", dlg.accept() is False and dlg.result is None and dlg.error.cget("text"))
 dlg.url_var.set("fandom.example.org"); dlg.mode.set("file"); check("dialog wants a picture when 'own' is chosen", dlg.accept() is False)
 dlg.mode.set("site"); check("dialog accepts", dlg.accept() and dlg.result == {"name": "", "url": "https://fandom.example.org", "picture": ("site", "")})
+
+# ---- the shelf can be dragged taller / lower (V36 update)
+check("shelf height remembered default", tool.library.shelf_h == we.SHELF_H)
+tool.open_site("terraria"); pump(.5)
+v2 = tool.view; sh2 = v2.shelf
+check("grip exists under the shelf", v2.grip.winfo_ismapped() and sh2.shelf_h == we.SHELF_H)
+v2.grip_press(types.SimpleNamespace(y_root=500)); v2.grip_move(types.SimpleNamespace(y_root=500 + 50 * (dpi.SCALE or 1.0))); pump(.1)
+check("dragging the grip makes the shelf higher", sh2.shelf_h == we.SHELF_H + 50, sh2.shelf_h)
+check("and the canvas follows", sh2.winfo_reqheight() >= dpi.px(we.SHELF_H + 50))
+v2.grip_move(types.SimpleNamespace(y_root=500 - 400)); check("it stops at the lowest height", sh2.shelf_h == we.SHELF_MIN)
+v2.grip_release(None)
+check("the height is kept on disk", we.Library(tool.library.folder).shelf_h == we.SHELF_MIN, we.Library(tool.library.folder).shelf_h)
+bk3 = tool.library.add_book("terraria", "Tall", "https://terraria.wiki.gg/wiki/Tall", shelf_w=sh2.shelf_w); bk3["h"] = 120
+sh2.set_books(tool.library.site("terraria")["books"]); pump(.1)
+check("a tall book is shown no taller than a low shelf, but keeps its height", we.shown_h(bk3, we.SHELF_MIN) == we.SHELF_MIN - 6 and bk3["h"] == 120)
+check("and can be grabbed there", we.book_at([bk3], bk3["x"] + 3, we.SHELF_MIN - 5, we.SHELF_MIN) is bk3)
+v2.toggle_shelf(); pump(.1); check("hiding the shelf hides the grip too", not v2.grip.winfo_ismapped()); v2.toggle_shelf(); pump(.1)
+check("the all-wikis button has a gap to the back button", tool.back_btn.pack_info()["padx"] not in (0, "0"))
+tool.back_btn.invoke(); pump(.3)
 # no browser engine on this PC
 sys.modules["tkwry"] = None
 FakeView.made.clear()

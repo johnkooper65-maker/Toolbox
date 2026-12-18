@@ -564,8 +564,127 @@ class High(Composite):
     DIRECTION, SEMI, FORMANT = 1, 7.0, 3.0
 
 
-NODE_TYPES = {c.ID: c for c in (Gate, Denoise, Equalizer, Pitch, Formant, Robot, Radio, Deep, High, Echo, Reverb, Distortion)}
-ORDER = ("gate", "denoise", "eq", "pitch", "formant", "deep", "high", "robot", "radio", "distortion", "echo", "reverb")
+SCALES = {
+    "Chromatic (every note)": (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+    "Major": (0, 2, 4, 5, 7, 9, 11),
+    "Minor": (0, 2, 3, 5, 7, 8, 10),
+    "Major pentatonic": (0, 2, 4, 7, 9),
+    "Minor pentatonic": (0, 3, 5, 7, 10),
+    "Blues": (0, 3, 5, 6, 7, 10),
+}
+NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+
+def detect_pitch(x, rate=RATE, lo=70.0, hi=800.0):
+    """The pitch of a short piece of mono sound in Hz, or 0.0 when there is no clear one (silence, noise, a breath).
+    Normalised autocorrelation through an FFT: fast enough to run every 10 ms."""
+    x = np.asarray(x, dtype=np.float64)
+    n = len(x)
+    if n < int(rate / lo) * 2 or float(np.sqrt(np.mean(x * x))) < 0.004:
+        return 0.0
+    x = x - x.mean()
+    size = 1 << (2 * n - 1).bit_length()
+    f = np.fft.rfft(x * np.hanning(n), size)
+    ac = np.fft.irfft(f * np.conj(f), size)[:n]
+    if ac[0] <= 1e-9:
+        return 0.0
+    ac = ac / ac[0]
+    lag_lo, lag_hi = int(rate / hi), min(int(rate / lo), n - 2)
+    if lag_hi <= lag_lo + 2:
+        return 0.0
+    seg = ac[lag_lo:lag_hi]
+    # the first strong peak (not just the highest: that is often a whole number of periods away)
+    best = float(seg.max())
+    if best < 0.45:
+        return 0.0
+    thresh = best * 0.9
+    k = int(np.argmax(seg >= thresh))
+    while k + 1 < len(seg) and seg[k + 1] >= seg[k]:
+        k += 1
+    lag = lag_lo + k
+    if 1 <= k < len(seg) - 1:                                       # a parabola through the peak for a finer lag
+        a, b, c = seg[k - 1], seg[k], seg[k + 1]
+        d = a - 2 * b + c
+        if abs(d) > 1e-12:
+            lag += 0.5 * (a - c) / d
+    return float(rate / lag) if lag > 0 else 0.0
+
+
+def snap_note(midi, key, scale):
+    """The note of the scale (a midi number) nearest to `midi`. `key` is 0..11 (C..B) or -1 for 'any note'."""
+    if key < 0:
+        return float(round(midi))
+    allowed = SCALES.get(scale, SCALES["Chromatic (every note)"])
+    base = int(math.floor(midi))
+    best, best_d = None, 1e9
+    for m in range(base - 6, base + 8):
+        if (m - key) % 12 in allowed and abs(m - midi) < best_d:
+            best, best_d = m, abs(m - midi)
+    return float(best if best is not None else round(midi))
+
+
+class Autotune(Node):
+    ID, LABEL = "autotune", "Autotune"
+    HELP = "Pulls your singing onto the notes of a key. Fast = the hard, robotic pop effect; slow = a gentle fix."
+    PARAMS = (("choice", "key", "Key", ["Any note"] + list(NOTE_NAMES), "Any note"),
+              ("choice", "scale", "Scale", list(SCALES), "Chromatic (every note)"),
+              ("num", "speed", "Correction speed", 0.0, 100.0, 85.0, "%"),
+              ("num", "amount", "How much", 0.0, 100.0, 100.0, "%"),
+              ("bool", "keep", "Keep my voice's character (formants)", True))
+    WIN = 2048
+    latency = Pitch.W // 2
+
+    def __init__(self, **params):
+        self._shift = Pitch()
+        super().__init__(**params)
+
+    def reset(self):
+        self.hist = np.zeros(self.WIN, dtype=np.float32)
+        self.cur = 0.0                                   # semitones being applied right now
+        self.since_voiced = 99.0
+        self.last_f0 = 0.0
+        self.note = None                                 # the note being sung (for a display) as a midi number
+        self._shift.reset()
+
+    def update(self):
+        self._shift.p["keep"] = bool(self.p["keep"])
+        self.key_num = -1 if self.p["key"] == "Any note" else NOTE_NAMES.index(self.p["key"])
+
+    def target_shift(self, f0):
+        """How many semitones the pitch f0 has to move to land on its note (0 when there is no pitch)."""
+        if f0 <= 0:
+            return 0.0
+        midi = 69.0 + 12.0 * math.log2(f0 / 440.0)
+        tgt = snap_note(midi, self.key_num, self.p["scale"])
+        self.note = tgt
+        return (tgt - midi) * self.p["amount"] / 100.0
+
+    def process(self, x):
+        n = len(x)
+        self.hist = np.concatenate((self.hist, x.astype(np.float32, copy=False)))[-self.WIN:]
+        f0 = detect_pitch(self.hist)
+        dt = n / RATE
+        if f0 > 0:
+            self.since_voiced = 0.0
+            self.last_f0 = f0
+            want = self.target_shift(f0)
+        else:
+            self.since_voiced += dt
+            want = self.cur if self.since_voiced < 0.08 else 0.0       # hold the note through a tiny gap, then let go
+            if self.since_voiced >= 0.08:
+                self.note = None
+        tau = 0.002 + (1.0 - self.p["speed"] / 100.0) ** 2 * 0.35       # seconds to get most of the way to the note
+        self.cur += (1.0 - math.exp(-dt / tau)) * (want - self.cur)
+        st = max(-12.0, min(12.0, self.cur))
+        if abs(st) < 0.03:                                  # never fully off: the shifter's delay then stays the same (no clicks)
+            st = 0.03 if st >= 0 else -0.03
+        self._shift.p["semitones"] = st
+        self._shift.update()
+        return self._shift.process(x)
+
+
+NODE_TYPES = {c.ID: c for c in (Gate, Denoise, Equalizer, Pitch, Formant, Autotune, Robot, Radio, Deep, High, Echo, Reverb, Distortion)}
+ORDER = ("gate", "denoise", "eq", "pitch", "formant", "autotune", "deep", "high", "robot", "radio", "distortion", "echo", "reverb")
 
 
 def make_node(fx, **params):
@@ -742,6 +861,9 @@ VOICE_PRESETS = {
     "Alien": [_fx("pitch", semitones=5, keep=False), _fx("robot", pitch=130, amount=55, metal=70), _fx("echo", delay=120, feedback=35, mix=30)],
     "Demon": [_fx("pitch", semitones=-7, keep=False), _fx("distortion", drive=18, kind="fuzz", tone=40, mix=60), _fx("reverb", size=45, mix=22)],
     "Overdriven": [_fx("distortion", drive=26, kind="fuzz", mix=100)],
+    "Autotune": [_fx("autotune", key="Any note", scale="Chromatic (every note)", speed=85, amount=100)],
+    "Autotune (hard, pop)": [_fx("autotune", key="Any note", scale="Chromatic (every note)", speed=100, amount=100, keep=True),
+                             _fx("reverb", size=25, mix=10)],
     "Underwater": [_eq_fx("Muffled"), _fx("pitch", semitones=-1.5, keep=True), _fx("reverb", size=40, damping=90, mix=35)],
 }
 

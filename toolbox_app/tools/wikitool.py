@@ -87,8 +87,9 @@ class BookShelf(tk.Canvas):
     ask_string = staticmethod(lambda parent, title, prompt, initial="": simpledialog.askstring(title, prompt, initialvalue=initial, parent=parent))
     ask_colour = staticmethod(lambda parent, initial: colorchooser.askcolor(color=initial, parent=parent, title="Pick a colour")[1])
 
-    def __init__(self, parent, books, on_open, on_changed, on_hover=None):
-        super().__init__(parent, height=dpi.px(we.SHELF_H + 16), highlightthickness=0, bd=0, bg="#2b1d14", cursor="arrow")
+    def __init__(self, parent, books, on_open, on_changed, on_hover=None, shelf_h=we.SHELF_H):
+        self.shelf_h = we.clamp_shelf(shelf_h)
+        super().__init__(parent, height=dpi.px(self.shelf_h + 16), highlightthickness=0, bd=0, bg="#2b1d14", cursor="arrow")
         self._own_bg = True
         self.books = books
         self.on_open, self.on_changed, self.on_hover = on_open, on_changed, on_hover
@@ -115,6 +116,16 @@ class BookShelf(tk.Canvas):
         s = dpi.SCALE or 1.0
         return event.x / s, event.y / s
 
+    def set_height(self, h):
+        """The space for books is `h` tall (the person dragged the handle under the shelf)."""
+        h = we.clamp_shelf(h)
+        if h == self.shelf_h:
+            return False
+        self.shelf_h = h
+        self.configure(height=dpi.px(h + 16))
+        self.redraw()
+        return True
+
     def set_books(self, books):
         self.books = books
         self.hover = None
@@ -129,13 +140,13 @@ class BookShelf(tk.Canvas):
         except tk.TclError:
             return
         w = self.shelf_w
-        c.create_rectangle(0, 0, w, we.SHELF_H + 16, fill="#2b1d14", outline="")
+        c.create_rectangle(0, 0, w, self.shelf_h + 16, fill="#2b1d14", outline="")
         for x in range(0, w, 46):                                  # the planks of the back wall
-            c.create_line(x, 0, x, we.SHELF_H, fill="#33241a", width=2)
-        c.create_rectangle(0, we.SHELF_H, w, we.SHELF_H + 14, fill="#8a5a33", outline="#5a3a1f")          # the board
-        c.create_rectangle(0, we.SHELF_H, w, we.SHELF_H + 4, fill="#a9763f", outline="")
+            c.create_line(x, 0, x, self.shelf_h, fill="#33241a", width=2)
+        c.create_rectangle(0, self.shelf_h, w, self.shelf_h + 14, fill="#8a5a33", outline="#5a3a1f")          # the board
+        c.create_rectangle(0, self.shelf_h, w, self.shelf_h + 4, fill="#a9763f", outline="")
         if not self.books:
-            c.create_text(w / 2, we.SHELF_H - 40, text="Your bookmarks stand here. Open a page and press \"Bookmark this page\".", fill="#c8a57a", font=(UI, -13))
+            c.create_text(w / 2, self.shelf_h - 40, text="Your bookmarks stand here. Open a page and press \"Bookmark this page\".", fill="#c8a57a", font=(UI, -13))
         for i, b in enumerate(self.books):
             self.draw_book(b, i)
         dpi.scale_canvas(self)
@@ -143,8 +154,9 @@ class BookShelf(tk.Canvas):
     def draw_book(self, b, i):
         c = self
         lift = 5 if (b is self.hover or (self.drag and self.drag["book"] is b)) else 0
-        x0, x1, y1 = b["x"], b["x"] + b["w"], we.SHELF_H
-        y0 = y1 - b["h"] - lift
+        x0, x1, y1 = b["x"], b["x"] + b["w"], self.shelf_h
+        bh = we.shown_h(b, self.shelf_h)
+        y0 = y1 - bh - lift
         col = b["colour"]
         dark, light = we.lighten(col, 0.62), we.lighten(col, 1.35)
         c.create_rectangle(x0 + 3, y0 + 3, x1 + 3, y1 + 3 - lift, fill="#1a110b", outline="")             # shadow
@@ -166,7 +178,7 @@ class BookShelf(tk.Canvas):
             ink = "#1a1a1a"
             c.create_line(x0 + 2, y1 - lift - 8, x1 - 2, y1 - lift - 8, fill=gold, width=2)
         size = max(8, min(15, int(b["w"] * 0.36)))
-        room = max(20, b["h"] - 40)
+        room = max(20, bh - 40)
         chars = max(3, int(room / (size * 0.58)))
         title = b["title"] if len(b["title"]) <= chars else b["title"][:max(1, chars - 1)] + "…"
         c.create_text(x0 + b["w"] / 2, (y0 + y1 - lift) / 2, text=title, angle=90, fill=ink, font=(UI, -size, "bold"))
@@ -176,7 +188,7 @@ class BookShelf(tk.Canvas):
     # ---- the mouse
     def moved(self, event):
         x, y = self.logical(event)
-        b = we.book_at(self.books, x, y)
+        b = we.book_at(self.books, x, y, self.shelf_h)
         if self.drag:
             return
         if b is not self.hover:
@@ -187,7 +199,7 @@ class BookShelf(tk.Canvas):
         if b is None:
             self.configure(cursor="arrow")
         else:
-            zone = we.grab_zone(b, x, y)
+            zone = we.grab_zone(b, x, y, self.shelf_h)
             self.configure(cursor={"top": "sb_v_double_arrow", "right": "sb_h_double_arrow", "move": "hand2"}[zone])
 
     def left(self, event=None):
@@ -199,12 +211,12 @@ class BookShelf(tk.Canvas):
 
     def press(self, event):
         x, y = self.logical(event)
-        b = we.book_at(self.books, x, y)
+        b = we.book_at(self.books, x, y, self.shelf_h)
         if b is None:
             return
         self.books.remove(b)                                        # (the one that is held is drawn last, on top)
         self.books.append(b)
-        self.drag = {"book": b, "zone": we.grab_zone(b, x, y), "x": x, "y": y, "ox": b["x"], "ow": b["w"], "oh": b["h"], "moved": False}
+        self.drag = {"book": b, "zone": we.grab_zone(b, x, y, self.shelf_h), "x": x, "y": y, "ox": b["x"], "ow": b["w"], "oh": we.shown_h(b, self.shelf_h), "moved": False}
         self.hover = b
         self.redraw()
 
@@ -242,7 +254,7 @@ class BookShelf(tk.Canvas):
 
     def wheel(self, event):
         x, y = self.logical(event)
-        b = we.book_at(self.books, x, y)
+        b = we.book_at(self.books, x, y, self.shelf_h)
         if b is None:
             return
         up = getattr(event, "delta", 0) > 0 or getattr(event, "num", 0) == 4
@@ -255,7 +267,7 @@ class BookShelf(tk.Canvas):
     # ---- the menu of a book
     def right_click(self, event):
         x, y = self.logical(event)
-        b = we.book_at(self.books, x, y)
+        b = we.book_at(self.books, x, y, self.shelf_h)
         if b is None:
             return
         m = tk.Menu(self, tearoff=0)
@@ -440,8 +452,16 @@ class SiteView(tk.Frame):
         self.shelf_btn.pack(side="left", padx=(6, 0))
         self.status = tk.Label(self, text="", anchor="w", fg="#888888")
         self.status.pack(fill="x", padx=10)
-        self.shelf = BookShelf(self, site["books"], self.open_book, self.tool.library.save, self.hovered)
-        self.shelf.pack(fill="x", padx=8, pady=(0, 4))
+        self.shelf = BookShelf(self, site["books"], self.open_book, self.tool.library.save, self.hovered, shelf_h=self.tool.library.shelf_h)
+        self.shelf.pack(fill="x", padx=8, pady=(0, 0))
+        self.grip = tk.Canvas(self, height=dpi.px(10), highlightthickness=0, bd=0, cursor="sb_v_double_arrow", bg="#4a3320")
+        self.grip._own_bg = True
+        self.grip.pack(fill="x", padx=8, pady=(0, 4))
+        self.grip.bind("<Configure>", lambda e: self.draw_grip())
+        self.grip.bind("<ButtonPress-1>", self.grip_press)
+        self.grip.bind("<B1-Motion>", self.grip_move)
+        self.grip.bind("<ButtonRelease-1>", self.grip_release)
+        self.grip_drag = None
         self.panel = wv.WebPanel(self, str(core.DATA_DIR / PROFILE_FOLDER), site["url"], on_url=self.url_changed, on_title=self.title_changed, height=dpi.px(480))
         self.panel.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.title_text = ""
@@ -513,13 +533,41 @@ class SiteView(tk.Frame):
         else:
             self.status.config(text="%s  (%s)    Drag to move, drag the top or the right edge to resize, scroll to scale, right-click for colours." % (book["title"], wa.host_of(book["url"])))
 
+    def draw_grip(self):
+        g = self.grip
+        try:
+            g.delete("all")
+            w, h = g.winfo_width(), g.winfo_height()
+            g.create_rectangle(0, 0, w, h, fill="#4a3320", outline="")
+            for dx in (-40, -20, 0, 20, 40):
+                g.create_oval(w / 2 + dx * dpi.SCALE - 3, h / 2 - 2, w / 2 + dx * dpi.SCALE + 3, h / 2 + 2, fill="#c8a57a", outline="")
+        except tk.TclError:
+            pass
+
+    # the handle under the shelf: drag it to make the shelf lower or higher
+    def grip_press(self, event):
+        self.grip_drag = (event.y_root, self.shelf.shelf_h)
+
+    def grip_move(self, event):
+        if self.grip_drag:
+            y0, h0 = self.grip_drag
+            self.shelf.set_height(h0 + (event.y_root - y0) / (dpi.SCALE or 1.0))
+
+    def grip_release(self, event):
+        if self.grip_drag and self.tool.library.shelf_h != self.shelf.shelf_h:
+            self.tool.library.shelf_h = self.shelf.shelf_h
+            self.tool.library.save()
+        self.grip_drag = None
+
     def toggle_shelf(self):
         self.shelf_on = not self.shelf_on
         if self.shelf_on:
-            self.shelf.pack(fill="x", padx=8, pady=(0, 4), before=self.panel)
+            self.shelf.pack(fill="x", padx=8, pady=(0, 0), before=self.panel)
+            self.grip.pack(fill="x", padx=8, pady=(0, 4), before=self.panel)
             self.shelf_btn.config(text="Hide shelf")
         else:
             self.shelf.pack_forget()
+            self.grip.pack_forget()
             self.shelf_btn.config(text="Show shelf")
 
     def clear_logins(self):
@@ -601,7 +649,7 @@ class WikiTool(BaseTool):
             return False
         self.clear()
         self.site_id = sid
-        self.back_btn.pack(side="left", before=self.title_label)
+        self.back_btn.pack(side="left", before=self.title_label, padx=(10, 6))
         self.title_label.config(text=self.TITLE + ": " + site["name"])
         self.view = SiteView(self, site)
         self.view.pack(fill="both", expand=True)

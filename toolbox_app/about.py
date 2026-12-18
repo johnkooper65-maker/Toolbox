@@ -255,7 +255,7 @@ def show_testers(root, apply_theme, on_admin=None):
     ids = {t[2]: i for i, t in enumerate(people) if len(t) > 2 and t[2]}
     incoming = queue.Queue()
     try:
-        avatars.refresh_async(list(ids), load_config().get("discord_token", ""), incoming)
+        avatars.refresh_async(list(ids), avatars.token_or_default(load_config().get("discord_token", "")), incoming)
     except Exception:                                    # noqa: BLE001
         return dlg
 

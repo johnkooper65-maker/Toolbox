@@ -2,6 +2,7 @@
 
 The logic (which combination was pressed, which sound it belongs to, capturing a new bind) is plain Python in `ComboTracker`, so it can be tested without
 a keyboard. `GlobalKeys` connects it to the real keyboard with the pynput library (the same one the Auto clicker uses); without pynput there are no global keys."""
+import sys
 import threading
 
 MODS = ("ctrl", "alt", "shift", "win")
@@ -120,6 +121,7 @@ class GlobalKeys:
         self.tracker = tracker
         self.listener = None
         self.lock = threading.Lock()
+        self.swallow = None            # Windows only: f(key id, is_down) -> True when that key press must not reach the program underneath
 
     @staticmethod
     def available():
@@ -149,8 +151,22 @@ class GlobalKeys:
                 with self.lock:
                     self.tracker.release(t[0], t[1])
 
+        extra = {}
+        if sys.platform == "win32" and self.swallow is not None:
+            def event_filter(msg, data):
+                hide = False
+                try:
+                    if msg in (0x100, 0x104, 0x101, 0x105):          # WM_KEYDOWN, WM_SYSKEYDOWN, WM_KEYUP, WM_SYSKEYUP
+                        with self.lock:
+                            hide = bool(self.swallow("vk:%d" % data.vkCode, msg in (0x100, 0x104)))
+                except Exception:                                    # noqa: BLE001 - never break the keyboard
+                    hide = False
+                if hide:
+                    self.listener.suppress_event()                   # (raises: the key goes nowhere)
+                return True
+            extra["win32_event_filter"] = event_filter
         try:
-            self.listener = keyboard.Listener(on_press=on_press, on_release=on_release)
+            self.listener = keyboard.Listener(on_press=on_press, on_release=on_release, **extra)
             self.listener.daemon = True
             self.listener.start()
         except Exception:                                    # noqa: BLE001

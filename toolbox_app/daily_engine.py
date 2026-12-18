@@ -277,6 +277,17 @@ def clean(raw):
     return out
 
 
+def restore_streak(state, day=None):
+    """The FREESHIELD code: a broken streak is put back to the longest one there ever was, as if a shield had covered the break. Returns
+    (the streak before, the streak now). If today is not won yet the streak stays alive: its last win becomes yesterday."""
+    day = day_of(day)
+    before = streak(state, day)
+    state["streak"] = max(state["streak"], state["best"])
+    if state["last"] < yesterday(day):
+        state["last"] = yesterday(day)
+    return before, streak(state, day)
+
+
 def is_done(state, day=None):
     return day_of(day) in state["done"]
 

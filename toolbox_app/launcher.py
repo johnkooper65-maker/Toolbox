@@ -26,7 +26,7 @@ from toolbox_app import workspace
 from toolbox_app import i18n
 from toolbox_app import themes
 from toolbox_app import access, achievements, apikeys, dlwatch, extbridge, firstrun, jobs, killswitch, mailstate, mailwatch, media, notify, reminders, safemode, system, update, winintegration, workflow_runtime, automation
-from toolbox_app import tool_tips
+from toolbox_app import calc_engine, news, quick_launcher, tool_tips
 from toolbox_app.about import VERSION, show_testers
 from toolbox_app.clock import ClockBox, StopwatchWindow, count_open
 from toolbox_app.menu import (REORDER_TIP, WidgetTip, ICON_PX, IMAGE_FILETYPES, ReorderDialog, ToolGrid, ask_name, delete_quietly, make_tool_icon,
@@ -85,6 +85,10 @@ class Launcher:
 
     def __init__(self, root):
         self.root = root
+        try:
+            news.init()                                      # (a fresh install has no news to catch up on)
+        except Exception:                                    # noqa: BLE001 - a star must never stop Toolbox from starting
+            log_error("news init")
         self.start_achievements()
         self.root.after(self.JOBS_TICK_MS, self.jobs_tick)
         sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
@@ -167,6 +171,8 @@ class Launcher:
         self.warning_window = None
         self.show_menu()
         self.poll_requests()
+        self.quick_keys = quick_launcher.QuickKeys(lambda: system.requests.put("quick"))
+        self.root.after(1500, self._start_quick_keys_safely)
         try:
             if (core.DATA_DIR / "silly" / "desktop_icons.json").exists():      # only then is there anything to put back (the Silly tool is not loaded for nothing)
                 from toolbox_app.tools import silly as _silly
@@ -270,6 +276,29 @@ class Launcher:
 
     def has_badge(self, entry):
         return entry_id(entry) in self._badge_ids
+
+    def _news_keys(self, entry):
+        """The keys that decide whether a tile gets the blue "new" star: its own, or - for a folder - those of the tools inside it."""
+        if entry.get("widget"):
+            return []
+        if entry.get("folder"):
+            f = ml.folder_by_id(self.custom, entry["folder"])
+            return list(f["keys"]) if f else []
+        if entry.get("secret") and not system.get_setting(entry["secret"], False):
+            return []
+        return [entry_id(entry)]
+
+    def is_new(self, entry):
+        try:
+            return any(news.is_new(k) for k in self._news_keys(entry))
+        except Exception:                                    # noqa: BLE001
+            return False
+
+    def new_tip(self, entry):
+        for k in self._news_keys(entry):
+            if news.is_new(k):
+                return news.tip_for(k)
+        return ""
 
     def refresh_badges(self):
         """Recompute which tools have something unread; repaint the menu when that changed and tell open tools."""
@@ -428,6 +457,19 @@ class Launcher:
             self.secrets.unlock_cursor_skins(by_code=True)
         elif action == "spawn_cursor":
             self.secrets.spawn_cursor_soon()
+        elif action == "jeopardy":
+            system.set_setting("secret_jeopardy", True)
+            self.refresh_grid(animate=True)
+        elif action == "modmanager":
+            system.set_setting("secret_modmanager", True)
+            self.refresh_grid(animate=True)
+        elif action == "freeshield":                           # a broken daily streak goes back to the longest one
+            from toolbox_app import daily_store
+            before, now = daily_store.restore_streak()
+            try:
+                self.show_achievement("Daily challenge", "Your streak is back: %d -> %d days." % (before, now) if now > before else "Your streak is already at its longest (%d days)." % now)
+            except Exception:                                  # noqa: BLE001
+                pass
         elif action == "fixdaily":                             # today's daily challenge gets another deal (same game and level)
             from toolbox_app import daily_store
             ch = daily_store.reroll()
@@ -671,6 +713,10 @@ class Launcher:
                 return
         jobs.QUEUE.cancel_all()
         jobs.QUEUE.save()
+        try:
+            self.quick_keys.stop()
+        except Exception:                                    # noqa: BLE001
+            pass
         self.window_keeper.save_now()
         self.window_keeper.stop()
         self.stop_page_watch()
@@ -686,9 +732,9 @@ class Launcher:
         except Exception:                                # noqa: BLE001 - closing must never fail because of this
             pass
 
-    def restart_app(self):
-        """Close Toolbox (asking about unsaved work as usual) and start it again once it is gone."""
-        self.restart_requested = True
+    def restart_app(self, admin=False):
+        """Close Toolbox (asking about unsaved work as usual) and start it again once it is gone (admin=True: with administrator rights)."""
+        self.restart_requested = "admin" if admin else True
         self.quit()
         try:
             if self.root.winfo_exists():                 # somebody said "cancel": stay open, no restart
@@ -1215,6 +1261,14 @@ class Launcher:
                 return
             if req == "show":
                 self.show_window(to_menu=True)
+            elif req == "restart:admin":
+                self.restart_app(admin=True)
+                return
+            elif req == "quick":
+                try:
+                    self.quick_bar()
+                except Exception:                                    # noqa: BLE001 - the tray must keep working
+                    log_error("quick launcher")
             elif isinstance(req, str) and req.startswith("openlock:"):
                 self.show_window()
                 self.open_locked_file(req[9:])
@@ -3694,6 +3748,87 @@ class Launcher:
         self._build_body()
         self.apply_theme()
 
+    # ---------- the quick launcher (Alt + Shift + T in any program; see quick_launcher.py) ----------
+    def quick_enabled(self):
+        return bool(system.get_setting(quick_launcher.SETTING_ON, True))
+
+    def quick_combo(self):
+        return quick_launcher.clean_combo(system.get_setting(quick_launcher.SETTING_COMBO, None))
+
+    def start_quick_keys(self):
+        """Starts watching for the shortcut (Windows; elsewhere only when TOOLBOX_QUICK_KEYS is set, so tests never grab a keyboard)."""
+        self.quick_keys.apply(self.quick_combo())
+        if not self.quick_enabled():
+            self.quick_keys.stop()
+            return False
+        if sys.platform != "win32" and not os.environ.get("TOOLBOX_QUICK_KEYS"):
+            return False
+        return self.quick_keys.start()
+
+    def _start_quick_keys_safely(self):
+        try:
+            self.start_quick_keys()
+        except Exception:                                    # noqa: BLE001 - the shortcut is a bonus, never a reason not to start
+            log_error("quick keys")
+
+    def set_quick(self, on=None, combo=None):
+        """Settings: switch the shortcut on/off and/or give it other keys."""
+        if on is not None:
+            system.set_setting(quick_launcher.SETTING_ON, bool(on))
+        if combo is not None:
+            system.set_setting(quick_launcher.SETTING_COMBO, quick_launcher.clean_combo(combo))
+        return self.start_quick_keys()
+
+    def quick_tools(self):
+        out = []
+        for entry in self.ordered_tools():
+            if self.is_hidden(entry) or self.is_disabled(entry) or entry.get("widget"):
+                continue
+            colors = entry.get("colors")
+            color = colors[0] if isinstance(colors, (list, tuple)) and colors and isinstance(colors[0], str) else ""
+            out.append({"id": entry_id(entry), "title": self.title_for(entry), "desc": entry.get("desc", ""),
+                        "keywords": entry.get("keywords", "") + " " + entry["name"] + " " + entry.get("short", ""), "color": color})
+        return out
+
+    def quick_rates(self):
+        r = getattr(self, "_quick_rates", None)
+        if r is None:
+            path = str(core.DATA_DIR / "calculator" / "rates.json")
+            r = self._quick_rates = calc_engine.Rates(path)             # (what the Calculator saved last; else the built-in table)
+        return r
+
+    def quick_bar(self):
+        """Opens the search bar (a second press of the shortcut closes it)."""
+        bar = getattr(self, "_quick_bar", None)
+        if bar is not None and not bar.closed:
+            bar.close()
+            return None
+        search = quick_launcher.Search(self.quick_tools, self.quick_rates(), lambda: list(self.custom.get("recent", [])))
+        self._quick_bar = quick_launcher.QuickBar(self.root, search, self.pal, {
+            "open": self.quick_open, "command": self.quick_command, "copy": self.quick_copy})
+        return self._quick_bar
+
+    def quick_open(self, eid):
+        self.show_window()
+        self.open_by_id(eid)
+
+    def quick_copy(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.root.update()
+
+    def quick_command(self, name):
+        if name == "settings":
+            self.show_window()
+            self.open_settings()
+        elif name == "menu":
+            self.show_window()
+            self.return_to_menu()
+        elif name == "stopwatch":
+            self.open_stopwatch()
+        elif name == "quit":
+            self.quit()
+
     def open_stopwatch(self):
         """A click on the clock: a stopwatch window (one at a time; closing it resets it)."""
         win = getattr(self, "_stopwatch", None)
@@ -3767,6 +3902,8 @@ class Launcher:
             return
         eid = entry_id(entry)
         self.ach.tool_opened(eid)
+        if news.mark_seen(eid):                              # its blue star goes (the menu is drawn again when it comes back)
+            pass
         self.secrets.screen_changed()
         pick = getattr(self, "_pick", None)
         if pick and eid not in (entry_id(pick["entry"]), "MP3 Player"):
@@ -4097,6 +4234,10 @@ def main():
     safemode.mark_healthy()                 # it was closed normally
     if getattr(app, "restart_requested", False):
         system.release_instance()
+        if app.restart_requested == "admin":
+            from toolbox_app import clipper_engine
+            if clipper_engine.relaunch_as_admin():       # Windows asked for the OK (UAC): the new copy runs with administrator rights
+                return
         program, args = system.app_launch_parts()
         try:
             subprocess.Popen([program] + ([args.strip('"')] if args else []), close_fds=True,

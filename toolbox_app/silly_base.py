@@ -32,14 +32,25 @@ class App:
         self.cheat_btn._fg_override = None
         self.cheat_show()
 
+    cheat_touched = False              # a cheat was switched on in this game: the Mini arcade's achievements stay off for the rest of it
+
     def cheat_toggle(self):
         self.cheating = not self.cheating
+        self.mark_cheat()
         self.cheat_changed()
         self.cheat_show()
         try:
             self.canvas.focus_set()
         except Exception:                                    # noqa: BLE001
             pass
+
+    def mark_cheat(self):
+        if self.cheating and not self.cheat_touched:
+            self.cheat_touched = True
+            try:
+                self.tool.cheat_switched_on()
+            except Exception:                                # noqa: BLE001 - the tool may be something else than the arcade
+                pass
 
     def cheat_show(self):
         if self.cheat_btn is not None:

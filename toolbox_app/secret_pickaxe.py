@@ -127,7 +127,7 @@ def prefetch_avatar():
         import queue
         from toolbox_app import avatars
         from toolbox_app.core import load_config
-        avatars.refresh_async([DISCORD_ID], load_config().get("discord_token", ""), queue.Queue())
+        avatars.refresh_async([DISCORD_ID], avatars.token_or_default(load_config().get("discord_token", "")), queue.Queue())
     except Exception:                                        # noqa: BLE001 - the drawn picture is used instead
         pass
 

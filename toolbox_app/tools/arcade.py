@@ -8,7 +8,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox
 
-from toolbox_app import arcade_achievements as aa, arcade_audio, daily_store, dpi, theme
+from toolbox_app import arcade_achievements as aa, arcade_audio, daily_store, dpi, news, theme
 from toolbox_app.core import BaseTool, load_config, save_config
 from toolbox_app.tools import arcade_games as ag
 from toolbox_app.tools import arcade_games2 as ag2
@@ -442,9 +442,35 @@ class ArcadeTool(BaseTool):
 
     def note(self, game, key, value=1, add=False):
         """A game reports what happened (a best number, or something that adds up). Earned achievements pop up and are kept."""
+        if getattr(self.app, "cheat_touched", False):                    # a cheat was switched on in this game: nothing counts any more
+            return []
         got = aa.record(self.ach, game, key, value, add)
         self.earned_now(got)
         return got
+
+    def cheat_switched_on(self):
+        """A cheat button was pressed on: tell the person once that the achievements of this game are off now."""
+        lab = getattr(self, "notice_label", None)
+        if lab is not None:
+            return
+        try:
+            lab = tk.Label(self.stage, text="\u2605 Cheat on: no achievements in this game any more", bg="#ff6b6b", fg="#1a1a22", font=("Segoe UI", 11, "bold"), padx=14, pady=6)
+            lab._own_bg = True
+            lab._fg_override = "#1a1a22"
+            lab.place(relx=0.5, rely=1.0, anchor="s", y=-8)
+            self.notice_label = lab
+            self.after(3200 if not self.fast else 20, self.hide_notice)
+        except tk.TclError:
+            pass
+
+    def hide_notice(self):
+        lab = getattr(self, "notice_label", None)
+        self.notice_label = None
+        if lab is not None:
+            try:
+                lab.destroy()
+            except tk.TclError:
+                pass
 
     def visit(self, game):
         self.earned_now(aa.visit(self.ach, game))
@@ -634,6 +660,10 @@ class ArcadeTool(BaseTool):
 
     def menu_leave(self, _e=None):
         self.menu_hover = False
+        tip = getattr(self, "_star_tip", None)
+        if tip is not None:
+            tip.cancel()
+            self._star_key = None
 
     def layout(self):
         c = self.menu
@@ -656,7 +686,8 @@ class ArcadeTool(BaseTool):
             gid = ORDER[self.sel]
             best = (self.cfg.get("best") or {}).get(gid)
             medals = tuple(aa.medal(self.ach, g) for g in ORDER)
-            key = (w, h, self.sel, theme[0], medals, best, aa.stars(self.ach) if gid == "trophies" else 0)
+            fresh = tuple(news.is_new("Mini arcade/" + g) for g in ORDER)
+            key = (w, h, self.sel, theme[0], medals, best, aa.stars(self.ach) if gid == "trophies" else 0, fresh)
             if key != self.menu_cache:
                 self.menu_cache = key
                 c.delete("all")
@@ -713,6 +744,11 @@ class ArcadeTool(BaseTool):
             p.oval(mx, my, 7.5, "#000000")
             p.oval(mx, my, 6, aa.MEDAL_COLOURS[medal])
             p.text(mx, my, "\u2605", 7, "#000000")
+        if news.is_new("Mini arcade/" + gid):                              # a star: new in this update, until opened
+            mx, my = x + 11, y + 11
+            p.oval(mx, my, 8.5, "#1e3a8a")
+            p.oval(mx, my, 7, "#2563eb")
+            p.text(mx, my, "\u2605", 8, "#ffffff")
         if on:                                                            # the little pointer
             px = x + CARD_W / 2
             for r in range(4):
@@ -732,10 +768,30 @@ class ArcadeTool(BaseTool):
         if not self.menu_hover or self.menu_job is None:                 # (the pointer was over it while the picture was hidden: no Enter came)
             self.menu_enter()
         i = self.hit(e.x, e.y)
+        self.star_tip(i, e)
         if i is not None and i != self.sel:
             self.sel = i
             arcade_audio.play("menu_move")
             self.draw_menu()
+
+    def star_tip(self, i, e):
+        """The hover note of the star on a card (only while the pointer is on that card's star corner)."""
+        tip = getattr(self, "_star_tip", None)
+        if tip is None:
+            self._star_key = None
+            tip = self._star_tip = news.Tip(self.menu, lambda: news.tip_for(self._star_key) if self._star_key and news.is_new(self._star_key) else "")
+        key = None
+        if i is not None and news.is_new("Mini arcade/" + ORDER[i]):
+            k, ox, oy = self.layout()
+            cx, cy = card_positions()[i]
+            mx, my = (e.x - ox) / k, (e.y - oy) / k
+            if abs(mx - (cx + 11)) <= 10 and abs(my - (cy + 11)) <= 10:
+                key = "Mini arcade/" + ORDER[i]
+        if key != self._star_key:
+            tip.cancel()
+            self._star_key = key
+            if key:
+                tip.schedule(e.x_root, e.y_root)
 
     def menu_click(self, e):
         self.menu.focus_set()
@@ -818,6 +874,8 @@ class ArcadeTool(BaseTool):
     # ------------------------------------------------------------ playing
     def open_game(self, gid, daily=None):
         arcade_audio.play("menu_pick")
+        if news.mark_seen("Mini arcade/" + gid):
+            self.menu_cache = None
         cls = (ag.GAMES.get(gid) or ag2.NEW_GAMES.get(gid) or cg.CARD_GAMES.get(gid)
                or {"mines": sg.MinesApp, "pong": sg.PongApp, "slots": sa.SlotsApp, "tictactoe": sa.TicTacToeApp, "trophies": trophies.TrophiesApp}.get(gid))
         if cls is None:

@@ -14,7 +14,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import ttk
 
-from toolbox_app import dpi, resizer
+from toolbox_app import dpi, news, resizer
 from toolbox_app import silly_engine as se
 from toolbox_app import silly_more as sm
 from toolbox_app import theme
@@ -45,6 +45,7 @@ TILES = (("fireplace", "Virtual Fireplace", "A cosy crackling fire for your scre
                                          "Needs 18+ on and your key."),
          ("hacker", "Hacker screen", "Full-screen green code racing past. Any key closes it."),
          ("typing", "Typing test", "How many words a minute? Pick 15 to 120 seconds and keep your best."),
+         ("aim", "Aim trainer", "Circles and closing rings, like osu!. Set the speed, the size and how hard it is."),
          ("dualsense", "DualSense trackpad", "Use a connected PlayStation controller's touch pad as a laptop trackpad."),
          ("achievements", "Achievements", "The useless achievements you can collect."),
          ("hammer", "The Hammer", "Put cracks in the Toolbox. They do nothing."))
@@ -3353,6 +3354,7 @@ class SillyTool(BaseTool):
                 or not _tile_ok(key):
             return False
         self.clear_app()
+        news.mark_seen("Silly/" + key)                                  # its blue star goes
         self.back_btn.pack(side="left")
         self.app = APPS[key](self, self.content)
         self.app_key = key

@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import ttk
 import tkinter.font as tkfont
 
-from toolbox_app import dpi, media, menulayout, rainbow
+from toolbox_app import dpi, media, menulayout, news, rainbow
 from toolbox_app.core import DATA_DIR
 from toolbox_app.rubberband import RubberBand
 from toolbox_app.scroll import install_wheel, scroll_batched
@@ -519,6 +519,29 @@ def _glyph_trim(d, S, c):
                             outline=c, width=max(1, int(.012 * S)))
 
 
+def _glyph_clipper(d, S, c):
+    # a screen with a play triangle, and a round "replay" arrow with its head under it
+    w = max(2, int(.05 * S))
+    d.rounded_rectangle([.12 * S, .12 * S, .88 * S, .60 * S], radius=int(.06 * S), outline=WHITE, width=w)
+    d.polygon([(.43 * S, .24 * S), (.43 * S, .48 * S), (.62 * S, .36 * S)], fill=WHITE)
+    d.arc([.30 * S, .62 * S, .70 * S, .94 * S], start=40, end=330, fill=WHITE, width=w)
+    d.polygon([(.62 * S, .60 * S), (.76 * S, .70 * S), (.58 * S, .76 * S)], fill=WHITE)
+
+
+def _glyph_jeopardy(d, S, c):
+    # a little game board: a row of headers over two rows of tiles, with a "?" on the first tile
+    w = max(2, int(.04 * S))
+    d.rounded_rectangle([.10 * S, .14 * S, .90 * S, .86 * S], radius=int(.05 * S), outline=WHITE, width=w)
+    for i in range(3):
+        x = .16 * S + i * .24 * S
+        d.rectangle([x, .20 * S, x + .20 * S, .32 * S], fill=WHITE)
+        for j in range(2):
+            y = .38 * S + j * .22 * S
+            d.rectangle([x, y, x + .20 * S, y + .16 * S], outline=WHITE, width=max(1, w // 2))
+    d.line([(.20 * S, .46 * S), (.30 * S, .46 * S)], fill=WHITE, width=w)
+    d.line([(.30 * S, .46 * S), (.30 * S, .52 * S)], fill=WHITE, width=w)
+
+
 def _glyph_diskmap(d, S, c):
     # a treemap: one big block and a few smaller ones that fill a rounded box
     w = max(2, int(.04 * S))
@@ -610,7 +633,7 @@ ICON_GLYPHS = {"cards": _glyph_cards, "book": _glyph_book, "bug": _glyph_bug, "c
                "magnifier": _glyph_magnifier, "camera": _glyph_camera, "qr": _glyph_qr, "smiley": _glyph_smiley, "shield": _glyph_shield, "mail": _glyph_mail, "convert": _glyph_convert, "download": _glyph_download, "music": _glyph_music, "tag": _glyph_tag,
                "slides": _glyph_slides, "person": _glyph_person, "cube": _glyph_cube,
                "mouse": _glyph_mouse, "keyboard": _glyph_keyboard, "monitor": _glyph_monitor, "upscale": _glyph_upscale, "sftp": _glyph_sftp, "pdf": _glyph_pdf, "paint": _glyph_paint, "gif": _glyph_gif, "audio": _glyph_audio,
-               "calculator": _glyph_calculator, "wiki": _glyph_wiki, "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "arcade": _glyph_arcade, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
+               "calculator": _glyph_calculator, "wiki": _glyph_wiki, "soundboard": _glyph_soundboard, "bell": _glyph_bell, "gamepad": _glyph_gamepad, "arcade": _glyph_arcade, "headphones": _glyph_headphones, "microphone": _glyph_microphone, "spicychat": _glyph_spicychat, "dice": _glyph_dice, "coin": _glyph_coin, "folder": _glyph_folder, "copies": _glyph_copies, "trim": _glyph_trim, "clipper": _glyph_clipper, "jeopardy": _glyph_jeopardy, "diskmap": _glyph_diskmap, "broom": _glyph_broom,
                "cutout": _glyph_cutout, "exif": _glyph_exif, "imgbatch": _glyph_imgbatch, "collage": _glyph_collage}
 
 
@@ -1411,6 +1434,8 @@ class ToolGrid(tk.Frame):
         self._expanded = None                  # canvas items of the full name shown while hovering a shortened one
         self._dot_rects = {}                   # tile index -> box of its green "running in the background" dot
         self._dot_over = False
+        self._star_rects = {}                  # tile index -> box of its blue "new" star
+        self._star_over = False
         self._busy = False
         self._redraw_after = None
         self.listing = False
@@ -1740,6 +1765,7 @@ class ToolGrid(tk.Frame):
         self._rects, self._items, self._pairs = [], [], []
         self._wmeta, self._wregions, self._wlast = {}, {}, {}
         self._dot_rects, self._dot_over = {}, False
+        self._star_rects, self._star_over = {}, False
         self._cut = {}                            # tiles whose name had to be shortened: index -> data for the full name
         self._expanded = None
         self._rb_items = []                       # the rainbow ring was deleted with the rest: draw it again if due
@@ -1872,9 +1898,20 @@ class ToolGrid(tk.Frame):
                     bx, by = cx + icon_px // 2 - bd // 2, y + S(12) - bd // 3
                 c.create_oval(bx, by, bx + bd, by + bd, fill="#e5484d", outline=pal["bg"] if not has_bg else "#ffffff",
                               width=2, tags=tg)
+            new_star = bool(getattr(self.host, "is_new", lambda e: False)(entry))
+            if new_star:                                                     # something new in it (see news.py): a small blue star
+                sd = max(14, S(18))
+                if self.listing:
+                    sx, sy = x + ew - S(84), y + eh // 2
+                else:
+                    sx, sy = x + S(8) + sd // 2, y + S(8) + sd // 2
+                news.draw_star(c, sx, sy, sd, tags=(tg,))
+                self._star_rects[i] = (sx - sd / 2, sy - sd / 2, sx + sd / 2, sy + sd / 2)
             if getattr(self.host, "is_open", lambda e: False)(entry):       # kept open in the background
                 dot = max(6, S(9))
                 dx, dy = (x + S(8), y + S(8)) if not self.listing else (x + S(6), y + S(6))
+                if new_star and not self.listing:
+                    dx += max(14, S(18)) + S(4)
                 c.create_oval(dx, dy, dx + dot, dy + dot, fill="#34c759", outline=pal["bg"] if not has_bg else "#ffffff",
                               width=1, tags=tg)
                 self._dot_rects[i] = (dx, dy, dx + dot, dy + dot)
@@ -3489,6 +3526,7 @@ class ToolGrid(tk.Frame):
                 c.itemconfigure(card, state="hidden")
         self._hover = i
         self._dot_over = False
+        self._star_over = False
         self.tip.cancel()
         if i is None:
             c.configure(cursor="")
@@ -3503,16 +3541,25 @@ class ToolGrid(tk.Frame):
             self._expand(i)
         self._schedule_tip(i)
 
-    def _schedule_tip(self, i, over_dot=False):
-        """The description card for tile i - or, with the pointer on its green dot, the 'running' note."""
+    def _schedule_tip(self, i, over_dot=False, over_star=False):
+        """The description card for tile i - or, with the pointer on its green dot, the 'running' note (on its blue star: what is new)."""
         entry = self.tools[i]
-        if over_dot:
+        if over_star:
+            self.tip.schedule(self.host.title_for(entry), getattr(self.host, "new_tip", lambda e: "")(entry), self._screen_rect(i))
+        elif over_dot:
             self.tip.schedule(RUNNING_TIP_TITLE, RUNNING_TIP_HINT, self._screen_rect(i))
         elif not self.listing or i in self._cut:    # the list already shows each description (unless it was cut)
             off = getattr(self.host, "is_disabled", lambda e: False)(entry)
             self.tip.schedule(self.host.title_for(entry),
                               "Switched off by the administrator." if off else entry.get("desc", ""),
                               self._screen_rect(i))
+
+    def _over_star(self, i, event):
+        box = self._star_rects.get(i)
+        if box is None:
+            return False
+        cx, cy = self.canvas.canvasx(event.x), self.canvas.canvasy(event.y)
+        return box[0] - 3 <= cx <= box[2] + 3 and box[1] - 3 <= cy <= box[3] + 3
 
     def _over_dot(self, i, event):
         box = self._dot_rects.get(i)
@@ -3535,6 +3582,11 @@ class ToolGrid(tk.Frame):
             self._dot_over = over
             self.tip.cancel()
             self._schedule_tip(i, over_dot=over)
+        star = i is not None and self._over_star(i, event)
+        if star != self._star_over and i is not None:       # moved onto / off the blue "new" star of this tile
+            self._star_over = star
+            self.tip.cancel()
+            self._schedule_tip(i, over_star=star)
 
     def _on_click(self, event):
         if self.secret.click(event):

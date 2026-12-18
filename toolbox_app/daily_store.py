@@ -124,6 +124,14 @@ def save(st):
     system.set_setting(de.KEY, st)
 
 
+def restore_streak(day=None):
+    """The FREESHIELD code (see daily_engine.restore_streak). Returns (the streak before, the streak now)."""
+    st = state()
+    out = de.restore_streak(st, day)
+    save(st)
+    return out
+
+
 def complete(day=None):
     """Today's challenge was won: keep it. Returns (state, new rewards, already_done)."""
     st, new, already = de.complete(state(), day)

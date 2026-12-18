@@ -13,6 +13,7 @@ from PIL import Image, ImageTk
 from toolbox_app import paint_engine as pe
 from toolbox_app import codeview, paint_icons
 from toolbox_app.paint_anim import AnimationTab
+from toolbox_app.paint_extend import ExtendTab
 from toolbox_app.paint_sprites import SpriteTab
 from toolbox_app import dpi, theme
 from toolbox_app.core import BaseTool, load_config, log_error, save_config
@@ -229,7 +230,7 @@ def _clip_get_image():
 
 class PaintTool(BaseTool):
     TITLE = "Paint"
-    TABS = [("paint", "Paint"), ("sprites", "Sprite sheet"), ("anim", "Animation")]
+    TABS = [("paint", "Paint"), ("sprites", "Sprite sheet"), ("anim", "Animation"), ("extend", "Extend canvas")]
     _CLIP = {"image": None, "seq": None}           # the copied pixels are shared by every Paint window / picture
 
     @property
@@ -323,7 +324,9 @@ class PaintTool(BaseTool):
         self.mode_nb.add(self.sprites, text="  Sprite sheet  ")
         self.animation = AnimationTab(self.mode_nb, self)
         self.mode_nb.add(self.animation, text="  Animation  ")
-        self.register_tabs(self.mode_nb, [("paint", b), ("sprites", self.sprites), ("anim", self.animation)])
+        self.extend = ExtendTab(self.mode_nb, self)
+        self.mode_nb.add(self.extend, text="  Extend canvas  ")
+        self.register_tabs(self.mode_nb, [("paint", b), ("sprites", self.sprites), ("anim", self.animation), ("extend", self.extend)])
         self._menubuttons, self._menus = [], []
         bar = tk.Frame(b)
         bar.pack(fill="x", padx=10, pady=(8, 0))
@@ -718,6 +721,7 @@ class PaintTool(BaseTool):
         self._paint_tools()
         self.sprites.recolor(pal)
         self.animation.recolor(pal)
+        self.extend.apply_theme(pal)
         self.canvas.recolor(pal)
         self.colorbox.recolor(pal)
         self.palette.recolor(pal)

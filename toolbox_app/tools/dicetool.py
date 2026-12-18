@@ -78,7 +78,7 @@ class _FaceCanvas(tk.Canvas):
 
 class DiceTool(BaseTool):
     TITLE = "Dice & Coin"
-    TABS = [("dice", "Dice"), ("coin", "Coin")]
+    TABS = [("dice", "Dice"), ("physical", "Physical dice"), ("coin", "Coin")]
     # Tests (and nothing else) change these:
     animate = True
 
@@ -112,10 +112,13 @@ class DiceTool(BaseTool):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
         dice_tab, coin_tab = tk.Frame(nb), tk.Frame(nb)
+        from toolbox_app.tools.dice_physical import PhysicalDice
         nb.add(dice_tab, text="  Dice  ")
+        self.phys = PhysicalDice(nb, self)
+        nb.add(self.phys, text="  Physical dice  ")
         nb.add(coin_tab, text="  Coin  ")
         self.notebook = nb
-        self.register_tabs(nb, [("dice", dice_tab), ("coin", coin_tab)])
+        self.register_tabs(nb, [("dice", dice_tab), ("physical", self.phys), ("coin", coin_tab)])
         self._build_dice(dice_tab)
         self._build_coin(coin_tab)
 
@@ -244,6 +247,7 @@ class DiceTool(BaseTool):
         self.dice_canvas.recolor(pal)
         self.coin_canvas.recolor(pal)
         self._refresh_die_buttons()
+        self.phys.apply_theme(pal)
 
     def _refresh_die_buttons(self):
         pal = self.pal or PALETTES["dark"]
@@ -354,6 +358,7 @@ class DiceTool(BaseTool):
         self.detail_label.configure(text=detail)
         self.dice_history.add(result.summary())
         self._fill_log(self.dice_log, self.dice_history)
+        self.phys.fill_log()
 
     def _settle_dice(self, step, token=None):
         """A few small wobbles after the dice land, so they look like they came to rest."""
@@ -531,6 +536,7 @@ class DiceTool(BaseTool):
     def clear_dice_history(self):
         self.dice_history.clear()
         self._fill_log(self.dice_log, self.dice_history)
+        self.phys.fill_log()
 
     def clear_coin_history(self):
         self.coin_history.clear()

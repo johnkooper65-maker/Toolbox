@@ -21,6 +21,21 @@ HEADERS = {"User-Agent": "DiscordBot (https://github.com/johnkooper65-maker/Tool
 PALETTE = ["#5865f2", "#3ba55d", "#e67e22", "#d6336c", "#0ea5e9", "#8e44ad"]
 
 
+def default_token():
+    """The token that is built in for the secret with the developer's picture and for the tester list (so they show real pictures before anybody has put
+    a token in Settings). "" when this copy of Toolbox has none."""
+    try:
+        from toolbox_app import _discord_default
+        return str(_discord_default.get() or "")
+    except Exception:                                        # noqa: BLE001 - not there, or damaged: the public lookup is used instead
+        return ""
+
+
+def token_or_default(token):
+    """The person's own token when there is one, else the built-in one."""
+    return (token or "").strip() or default_token()
+
+
 def cache_file(uid):
     return CACHE_DIR / f"{uid}.png"
 

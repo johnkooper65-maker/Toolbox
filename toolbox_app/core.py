@@ -477,7 +477,64 @@ class BaseTool(tk.Frame):
         notebook.bind("<B1-Motion>", self._tab_motion, add="+")
         notebook.bind("<ButtonRelease-1>", self._tab_release, add="+")
         notebook.bind("<Button-3>", self._tab_menu, add="+")
+        self._news_setup(notebook)
         self.apply_tab_order()
+
+    # ---------- the blue "new" star on tabs (see news.py) ----------
+    STAR = "\u2605 "
+
+    def _news_key(self, tid):
+        return "%s::%s" % (getattr(self, "NEWS_ID", None) or self.TITLE, tid)
+
+    def _news_setup(self, notebook):
+        """Tabs with news get a star in front of their name until they have been opened once."""
+        try:
+            from toolbox_app import news
+            self._news_tip_tab = None
+            self._news_tip = news.Tip(notebook, lambda: news.tip_for(self._news_key(self._news_tip_tab)) if self._news_tip_tab else "")
+            for tid, frame in self._tab_frames.items():
+                if news.is_new(self._news_key(tid)):
+                    self._tab_text[tid] = self.STAR + self._tab_text[tid].lstrip()
+                    notebook.tab(frame, text=self._tab_text[tid])
+            notebook.bind("<<NotebookTabChanged>>", self._news_tab_seen, add="+")
+            notebook.bind("<Motion>", self._news_motion, add="+")
+            notebook.bind("<Leave>", lambda e: self._news_tip.cancel(), add="+")
+            notebook.after_idle(self._news_tab_seen)
+        except Exception:                                  # noqa: BLE001 - a star must never break a tool
+            pass
+
+    def _news_tab_seen(self, event=None):
+        nb = self._tab_notebook
+        if nb is None:
+            return
+        try:
+            from toolbox_app import news
+            cur = str(nb.select())
+            for tid, frame in self._tab_frames.items():
+                if str(frame) == cur and self._tab_text.get(tid, "").startswith(self.STAR):
+                    news.mark_seen(self._news_key(tid))
+                    self._tab_text[tid] = self._tab_text[tid][len(self.STAR):]
+                    if tid not in self._tab_locks:
+                        nb.tab(frame, text=self._tab_text[tid])
+        except (tk.TclError, ImportError):
+            pass
+
+    def _news_motion(self, event):
+        nb = self._tab_notebook
+        try:
+            idx = nb.index("@%d,%d" % (event.x, event.y))
+            frame = str(nb.tabs()[idx])
+            tid = next((t for t, f in self._tab_frames.items() if str(f) == frame), None)
+        except (tk.TclError, IndexError):
+            tid = None
+        if tid is not None and self._tab_text.get(tid, "").startswith(self.STAR):
+            if self._news_tip_tab != tid:
+                self._news_tip.cancel()
+                self._news_tip_tab = tid
+                self._news_tip.schedule(event.x_root, event.y_root)
+        elif self._news_tip_tab is not None:
+            self._news_tip_tab = None
+            self._news_tip.cancel()
 
     # ---------- rearranging the tabs (the one on the far left is the page the tool opens on) ----------
     TAB_ORDER_KEY = "tab_order"

@@ -112,7 +112,9 @@ class RangeBar(tk.Canvas):
 
 # ====================================================================== the tool
 class VideoTrimTool(BaseTool):
-    TITLE = "Video trimmer"
+    TITLE = "Video tools"
+    NEWS_ID = "Video trimmer"                          # (the tool keeps its old id, so saved settings, shortcuts and the menu position stay)
+    TABS = [("trim", "Trim"), ("edit", "Edit")]
 
     def __init__(self, parent, on_back):
         super().__init__(parent, on_back)
@@ -127,12 +129,23 @@ class VideoTrimTool(BaseTool):
         self.subs, self.subs_path = None, None             # subtitles of the opened video (list of Segment) and where they came from
         cfg = load_config().get(CONFIG_KEY, {})
         self.cfg = cfg if isinstance(cfg, dict) else {}
-        self._build()
+        self.scroller.pack_forget()                        # every tab scrolls (or fits) by itself
+        from toolbox_app.scroll import ScrollFrame
+        from toolbox_app.tools.videoedit import VideoEditor
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True, padx=8, pady=(6, 8))
+        self.trim_scroll = ScrollFrame(self.nb)
+        self.edit_scroll = ScrollFrame(self.nb)
+        self.nb.add(self.trim_scroll, text="  Trim  ")
+        self.nb.add(self.edit_scroll, text="  Edit  ")
+        self.register_tabs(self.nb, [("trim", self.trim_scroll), ("edit", self.edit_scroll)])
+        self._build(self.trim_scroll.inner)
+        self.editor = VideoEditor(self.edit_scroll.inner, self)
+        self.editor.pack(fill="both", expand=True)
         self.start_polling()
 
     # ------------------------------------------------------------ building the window
-    def _build(self):
-        body = self.body
+    def _build(self, body):
         box = _card(body)
         tk.Label(box, text="Cut a piece out of a video or a GIF", font=("Segoe UI", 12, "bold"), anchor="w").pack(fill="x")
         tk.Label(box, text="Open a file, drag the two square handles to the part you want to keep and save it. You "
@@ -279,6 +292,7 @@ class VideoTrimTool(BaseTool):
 
     def apply_theme_extras(self, pal):
         self.pal = pal
+        self.editor.apply_theme(pal)
         self.canvas.configure(bg="#111111", highlightbackground=pal["border"], highlightcolor=pal["border"])
         self.bar.colors.update({"bg": pal["bg"], "track": pal["border"], "keep": pal["accent"],
                                 "handle": pal["fg"], "dim": pal.get("button", pal["bg"])})
@@ -298,6 +312,10 @@ class VideoTrimTool(BaseTool):
         """Open this video or GIF (also what the launcher calls when a file is sent here)."""
         if self.saving:
             return False
+        try:
+            self.nb.select(self.trim_scroll)
+        except tk.TclError:
+            pass
         self.status.configure(text="Reading the file…", fg="#666666")
         self.open_btn.configure(state="disabled")
         self.background(lambda: te.probe(path), lambda info, err: self._opened(path, info, err))
@@ -658,10 +676,35 @@ class VideoTrimTool(BaseTool):
             open_folder(str(self.last_path.parent))
 
     # ------------------------------------------------------------ leaving
+    def open_file_in_tab(self, path, tab):
+        """A file sent to one tab ("Video trimmer#edit": the editor puts it on its timeline)."""
+        if tab == "edit":
+            try:
+                self.nb.select(self.edit_scroll)
+            except tk.TclError:
+                pass
+            return self.editor.open_file(path)
+        return self.open_file(path)
+
     def is_working(self):
-        return self.saving or super().is_working()
+        return self.saving or self.editor.is_working() or super().is_working()
+
+    def needs_saving(self):
+        return self.editor.needs_saving()
+
+    def save_for_close(self):
+        return self.editor.save_for_close() if self.editor.needs_saving() else True
 
     def go_back(self):
         if self.saving and not self.keep_alive:
             self.job_stop.set()
+        if not self.keep_alive:
+            self.editor.shutdown()
         super().go_back()
+
+    def destroy(self):
+        try:
+            self.editor.shutdown()
+        except Exception:                                  # noqa: BLE001
+            pass
+        super().destroy()

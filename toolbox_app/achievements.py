@@ -32,6 +32,8 @@ SECRETS = (
     ("plus", "Broken free", "You poked the + button until it broke free.", "You can move the + button to any corner."),
     ("colour", "Colourful and free", "You gave every letter of the title a colour.",
      "Title colours in Settings > Appearance."),
+    ("perfect", "Perfect timing", "You stopped the stopwatch on exactly .00.",
+     "Stopwatch looks: right-click the stopwatch to pick Neon, Gold or Retro."),
 )
 SECRET_IDS = tuple(s[0] for s in SECRETS)
 SECRET_PREFIX = "secret:"
@@ -59,7 +61,10 @@ _HIDDEN = {"7fe0008ee4c5a47ae0ec4745e31e95c5999e490d0ee67e489dd2f6b549b05653": "
            "abde921fe7f7c262f76eec876f5d45d3c9fbedefba27e12c7d14c6f69d9a094b": "spicychat",
            "5c7ea4e0b0b34f9a5e2fb7f38fd7fe02609e1ef7b5e0fac6277b584bf158be03": "cursor",
            "dfcb5bdb132edc91f342fe8f3291c04526de307157b1a039516598d73617d20a": "spawn_cursor"}
-_HIDDEN_ANY_CASE = {"b806648d600984855238edf48e224cf780d28d1e5ea1ba5380a68828b40c3e04": "fixdaily"}           # typed in capitals, small letters or both (the code is hashed upper-case)
+_HIDDEN["c316be6a4d94b9eb18b0af64c69b1c6cfb9c98cf413f2aa52826705c0589b625"] = "modmanager"        # brings the removed Mod manager back
+_HIDDEN_ANY_CASE = {"b806648d600984855238edf48e224cf780d28d1e5ea1ba5380a68828b40c3e04": "fixdaily",
+                    "8bd1eae310cff43b85c816c43d4ab7523730577afd14b13469917c96a22461b8": "freeshield",        # the streak is put back to the longest one
+                    "4c4be697bccc072937452f0ad2eaac7f67402518137c79c5508ced9b45ad5388": "jeopardy"}        # opens the Jeopardy tool           # typed in capitals, small letters or both (the code is hashed upper-case)
 HIDDEN_LISTENERS = []                      # called with the name of a hidden thing when its code was typed in the password prompt
 
 

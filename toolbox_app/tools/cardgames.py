@@ -1407,6 +1407,7 @@ class BlackjackApp(CardGameApp):
         self.end_anim()
         old = self.snap()
         self.cheating = not self.cheating
+        self.mark_cheat()
         self.cheat_show()
         self.animate(old)
         self.canvas.focus_set()

@@ -164,7 +164,7 @@ def wait(cond, t=20):
     while time.time() < end and not cond(): root.update(); time.sleep(.02)
     return cond()
 pump(.5)
-entry = next(e for e in app.all_tools() if e["name"] == "Video trimmer")
+entry = next(e for e in app.all_tools() if launcher.entry_id(e) == "Video trimmer")
 app.open_entry(entry); pump(.5); tool = app.tool
 check("tool opens", type(tool).__name__ == "VideoTrimTool")
 check("editor hidden before a file", not tool.edit_card.master.winfo_ismapped())

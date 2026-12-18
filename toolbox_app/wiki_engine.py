@@ -55,7 +55,8 @@ BOOK_COLOURS = (("Red", "#b03a2e"), ("Orange", "#d9822b"), ("Gold", "#c9a227"), 
                 ("Purple", "#7b4aa0"), ("Pink", "#c8537f"), ("Brown", "#7a4b2a"), ("Black", "#26262e"), ("White", "#e8e4d8"), ("Grey", "#6c7580"))
 SHELF_H = 130                       # the height of the shelf's space for books (the board is under it)
 MIN_W, MAX_W = 16, 96
-MIN_H, MAX_H = 36, SHELF_H - 8
+MIN_H, MAX_H = 36, 240
+SHELF_MIN, SHELF_MAX = 70, 300       # how low or high the shelf can be dragged (the books are shown at most as tall as the shelf)
 DEFAULT_W, DEFAULT_H = 34, 92
 GAP = 3
 
@@ -129,10 +130,20 @@ def fit_to_shelf(books, shelf_w):
             place(books, b, shelf_w - b["w"], shelf_w)
 
 
+def clamp_shelf(h):
+    """A height of the shelf that is allowed."""
+    return int(max(SHELF_MIN, min(SHELF_MAX, round(h))))
+
+
+def shown_h(book, shelf_h=SHELF_H):
+    """How tall a book is drawn: never taller than the shelf (the book keeps its real height when the shelf is low)."""
+    return int(min(book["h"], shelf_h - 6))
+
+
 def book_at(books, x, y, shelf_h=SHELF_H):
     """The book under the point (x, y) of the shelf (y counted from the top of the space for books; the books stand on the board), or None. The last drawn wins."""
     for b in reversed(books):
-        if b["x"] <= x <= b["x"] + b["w"] and shelf_h - b["h"] <= y <= shelf_h:
+        if b["x"] <= x <= b["x"] + b["w"] and shelf_h - shown_h(b, shelf_h) <= y <= shelf_h:
             return b
     return None
 
@@ -142,7 +153,7 @@ EDGE = 6                             # how close to the top or right edge of a b
 
 def grab_zone(book, x, y, shelf_h=SHELF_H):
     """What a press at (x, y) on `book` grabs: "top" (change the height), "right" (change the width) or "move"."""
-    top = shelf_h - book["h"]
+    top = shelf_h - shown_h(book, shelf_h)
     if y - top <= EDGE:
         return "top"
     if book["x"] + book["w"] - x <= EDGE:
@@ -296,6 +307,8 @@ class Library:
                 seen.add(site["id"])
                 sites.append(site)
         hidden = [h for h in (raw.get("hidden", []) if isinstance(raw, dict) else []) if h in PRESET_IDS]
+        sh = raw.get("shelf_h") if isinstance(raw, dict) else None
+        self.shelf_h = clamp_shelf(sh) if isinstance(sh, (int, float)) and not isinstance(sh, bool) else SHELF_H
         fresh = not sites and not hidden and not os.path.exists(self.path)
         self.hidden = hidden
         self.sites = sites
@@ -325,7 +338,7 @@ class Library:
             os.makedirs(self.folder, exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"version": 1, "hidden": self.hidden, "sites": self.sites}, f, indent=1)
+                json.dump({"version": 1, "hidden": self.hidden, "shelf_h": self.shelf_h, "sites": self.sites}, f, indent=1)
             os.replace(tmp, self.path)
             return True
         except OSError:

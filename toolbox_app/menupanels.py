@@ -199,11 +199,10 @@ class FolderWindow(tk.Frame):
         self.proxy = PanelHost(host, self.entries, self._open, self.context, self.reorder)
         self.proxy.drop_out = self.drop_out
         self.head = tk.Frame(self)
-        self.head.pack(fill="x", padx=14, pady=(12, 4))
         self._header(self.head)
         self.hint = tk.Label(self, text=self.empty_text, anchor="w", justify="left", wraplength=360)
         self.grid_view = ToolGrid(self, self.proxy)
-        self.grid_view.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+        self.content_shown = False                           # while the panel grows or shrinks it is an empty frame (no ghost trail)
         host.apply_theme(self)
         pal = host.pal
         self.configure(highlightbackground=pal.get("border", "#555555"), highlightcolor=pal.get("border", "#555555"))
@@ -215,11 +214,35 @@ class FolderWindow(tk.Frame):
         self._size = (max(dpi.px(360), cols * cell_w + 60), min(max(dpi.px(260), rows * cell_h + 110), dpi.px(620)))
         self._origin = self._to_area(origin)
         self._place_and_open()
-        self.after(30, self.redraw)
         self.after_idle(self._settled)
 
     def _settled(self):
         self.fresh = False
+
+    def show_content(self):
+        """The panel has its full size: now its title bar and tools appear."""
+        if self.content_shown or self.closing:
+            return
+        self.content_shown = True
+        try:
+            self.head.pack(fill="x", padx=14, pady=(12, 4))
+            self.grid_view.pack(fill="both", expand=True, padx=6, pady=(0, 8))
+            self.update_idletasks()
+            self.redraw()
+        except tk.TclError:
+            pass
+
+    def hide_content(self):
+        """Before it shrinks back: the contents go first, so that only a plain frame is resized."""
+        if not self.content_shown:
+            return
+        self.content_shown = False
+        try:
+            self.head.pack_forget()
+            self.hint.pack_forget()
+            self.grid_view.pack_forget()
+        except tk.TclError:
+            pass
 
     def title(self, text=None):
         if text is not None:
@@ -254,6 +277,7 @@ class FolderWindow(tk.Frame):
         self.lift()
         if self._origin is None:
             self._put(*self._final)
+            self.after_idle(self.show_content)
             return
         self._put(*self._origin)
         self._step = 0
@@ -280,6 +304,8 @@ class FolderWindow(tk.Frame):
             self._anim = self.after(max(8, OPEN_MS // OPEN_STEPS), self._tick, way)
         elif way < 0:
             self._destroy()
+        else:
+            self.show_content()
 
     # -- the tools in it
     def entries(self):
@@ -327,6 +353,8 @@ class FolderWindow(tk.Frame):
         self.host.context_menu(entry, x, y, folder=self.fid)
 
     def redraw(self):
+        if not self.content_shown:
+            return
         try:
             self.grid_view.redraw()
             if len(self.proxy.menu_entries()) == 0:
@@ -385,6 +413,7 @@ class FolderWindow(tk.Frame):
             self._destroy()
             return
         self._cancel_anim()
+        self.hide_content()
         try:
             cur = (self.winfo_x(), self.winfo_y(), self.winfo_width(), self.winfo_height())
         except tk.TclError:

@@ -12,7 +12,7 @@ from tkinter import colorchooser, filedialog, messagebox, ttk
 
 from toolbox_app.registry import saved_data
 from toolbox_app import themes
-from toolbox_app import access, achievements, apikeys, backup, clock, core, diagnostics, dpi, filetypes, i18n, notify, patchnotes, plugin_engine, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration
+from toolbox_app import access, achievements, apikeys, backup, clock, core, diagnostics, dpi, filetypes, i18n, notify, patchnotes, plugin_engine, portable, rgbmode, repair, rollback, safemode, settings_search, system, update, winintegration, quick_launcher
 from toolbox_app.scroll import ScrollFrame
 from toolbox_app.about import VERSION
 from toolbox_app.theme import ACCENTS, SCHEMES, ToggleSwitch, build_palette, fnt
@@ -900,9 +900,9 @@ class SettingsWindow:
             self.app.combine_enabled(), self.set_combine)
         _line(box)
         self.capture_switch = _switch_row(
-            box, "Put the Video trimmer into the Capture Tool",
-            "Off by default. Switch it on to make the Video trimmer a tab of the Capture Tool, next to Screenshot, Video and "
-            "GIF, so recording and cutting a video are in one place. The Video trimmer then has no tile of its own, but "
+            box, "Put the Video tools into the Capture Tool",
+            "Off by default. Switch it on to make the Video tools a tab of the Capture Tool, next to Screenshot, Video and "
+            "GIF, so recording and cutting a video are in one place. The Video tools then has no tile of its own, but "
             "shortcuts to it still work. A Capture Tool that is open now changes the next time you open it.",
             self.app.capture_merged(), self.set_capture_merge)
         _line(box)
@@ -1033,6 +1033,61 @@ class SettingsWindow:
     # ---- Windows integration: right-click menu, PDF app, .tbxlock app
     winint = winintegration                                       # tests replace this
 
+    # ---- the quick launcher: a shortcut that works in any program and opens a small search bar
+    def _build_quick_card(self, body):
+        box = _card(body, "Quick launcher")
+        self.quick_switch = _switch_row(
+            box, "Open the quick launcher with a shortcut",
+            "On by default. Press the shortcut in ANY program and a small search bar drops down, like Alt + Space in Windows: "
+            "type a tool's name and press Enter to open it, type a sum (12*(3+4)) or a conversion (5 kg to lb, 100 usd to eur) "
+            "and press Enter to copy the answer. Works while Toolbox is in the tray; it needs the 'pynput' library, like the Soundboard's keys. "
+            "Games that run as administrator don't let it see the keys unless Toolbox runs as administrator too.",
+            self.app.quick_enabled(), self.set_quick_on)
+        row = tk.Frame(box)
+        row.pack(fill="x", pady=(8, 0))
+        tk.Label(row, text="Shortcut:", font=(UI, 10)).pack(side="left")
+        self.quick_btn = tk.Button(row, text=self.app.quick_combo()["label"], font=(UI, 10, "bold"), padx=14, pady=4,
+                                   command=self.change_quick_combo)
+        self.quick_btn.pack(side="left", padx=(8, 8))
+        self.quick_reset = tk.Button(row, text="Back to Alt+Shift+T", font=(UI, 10), padx=10, pady=4, command=self.reset_quick_combo)
+        self.quick_reset.pack(side="left")
+        self.quick_try = tk.Button(row, text="Try it", font=(UI, 10), padx=10, pady=4, command=lambda: self.app.quick_bar())
+        self.quick_try.pack(side="left", padx=(8, 0))
+
+    def set_quick_on(self, on):
+        self.app.set_quick(on=on)
+
+    def reset_quick_combo(self):
+        self.app.set_quick(combo=quick_launcher.DEFAULT_COMBO)
+        self.quick_btn.config(text=self.app.quick_combo()["label"])
+
+    def change_quick_combo(self):
+        """A small window that waits for the new shortcut (hold Ctrl / Alt / Shift / Windows and press a letter, digit or F-key)."""
+        dlg = tk.Toplevel(self.dlg)
+        dlg.title("New shortcut")
+        dlg.transient(self.dlg)
+        dlg.resizable(False, False)
+        tk.Label(dlg, text="Press the new shortcut now", font=(UI, 12, "bold")).pack(padx=30, pady=(20, 4))
+        tk.Label(dlg, text="Hold Ctrl, Alt, Shift or Windows and press a letter, a digit or an F key.\nEsc cancels.",
+                 font=(UI, 9), fg="#666666", justify="center").pack(padx=30, pady=(0, 6))
+        shown = tk.Label(dlg, text="", font=(UI, 11), fg="#2563eb")
+        shown.pack(pady=(0, 18))
+        def key(event):
+            if event.keysym == "Escape":
+                dlg.destroy()
+                return "break"
+            combo = quick_launcher.combo_from_tk(event.keysym, event.state)
+            if combo is None:
+                shown.config(text="Needs Ctrl, Alt, Shift or Windows plus a letter, digit or F key")
+                return "break"
+            self.app.set_quick(combo=combo)
+            self.quick_btn.config(text=self.app.quick_combo()["label"])
+            dlg.destroy()
+            return "break"
+        dlg.bind("<KeyPress>", key)
+        dlg.after(50, lambda: (dlg.grab_set(), dlg.focus_force()))
+        self.quick_dialog = dlg
+
     def _build_windows(self):
         body = self._new_page("windows", "Windows", "Let Toolbox fit into Windows itself. Everything here is for your "
                               "own Windows account only and can be switched off again.")
@@ -1064,6 +1119,7 @@ class SettingsWindow:
             "only. Switch it off to get Windows' short menu back. Windows Explorer restarts once (the taskbar blinks)."
             if w11 else "Only for Windows 11." if win else "Only available on Windows.",
             classic_on, self.set_classic_menu, enabled=w11)
+        self._build_quick_card(body)
         box = _card(body, "PDF files")
         self.pdf_label = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=380)
         self.pdf_label.pack(fill="x")
