@@ -52,7 +52,9 @@ asked = []
 mm.messagebox.askyesno = lambda *a, **k: (asked.append(a), True)[1]
 mm.messagebox.showinfo = lambda *a, **k: asked.append(a)
 ui.messagebox.showinfo = lambda *a, **k: asked.append(a)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 check("opens", app.open_by_id("Mod manager")); pump(.6)
 tool = app._opened_tool
 check("six tabs, Stardew and Palworld last", len(tool.tab_objs) == 6 and isinstance(tool.tab_objs[4], mm.StardewTab) and isinstance(tool.tab_objs[5], mm.PalworldTab))

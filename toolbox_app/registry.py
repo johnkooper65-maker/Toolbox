@@ -341,6 +341,26 @@ TAB_ENTRIES = {
         "trim": {"name": "Video tools", "short": "Video tools", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
                  "desc": "Cut a piece out of a video or a GIF, or edit videos on a timeline like Premiere Pro"},
     },
+    "Clipper": {
+        "clips": {"name": "Clips", "short": "Clips", "icon": "clipper", "colors": ("#c4b5fd", "#6d28d9"),
+                  "desc": "Your saved clips as cards: search, favourite, rename, play, open the folder or cut one down with the Video tools"},
+        "settings": {"name": "Clipper settings", "short": "Clipper settings", "icon": "clipper", "colors": ("#c4b5fd", "#6d28d9"),
+                     "desc": "Switch the replay buffer on, set the keys, the length, the quality, the sound, the encoder and how the Clipper looks"},
+    },
+    "Video trimmer": {
+        "trim": {"name": "Video trimmer", "short": "Video trimmer", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
+                 "desc": "Cut a piece out of a video or a GIF with two handles over a preview, fast or exact"},
+        "edit": {"name": "Video editor", "short": "Video editor", "icon": "trim", "colors": ("#7dd3fc", "#2563eb"),
+                 "desc": "Edit videos on a timeline like Premiere Pro: cut, move and trim clips, add text, music, fades and effects, and export an mp4"},
+    },
+    "Jeopardy": {
+        "games": {"name": "Jeopardy games", "short": "Jeopardy games", "icon": "jeopardy", "colors": ("#3b82f6", "#1e1b8c"),
+                  "desc": "Your Jeopardy boards: make a new one, play, edit, duplicate, export or import one"},
+        "edit": {"name": "Jeopardy editor", "short": "Jeopardy editor", "icon": "jeopardy", "colors": ("#3b82f6", "#1e1b8c"),
+                 "desc": "Build a board: categories, clues, answers, pictures, daily doubles, teams, themes and a final round"},
+        "play": {"name": "Play Jeopardy", "short": "Play Jeopardy", "icon": "jeopardy", "colors": ("#3b82f6", "#1e1b8c"),
+                 "desc": "Play a board on the big animated screen, with scores, wagers and the final round"},
+    },
     "Image tools": {
         "bgremove": {"name": "Background remover", "short": "Background remover", "icon": "cutout", "colors": ("#34d399", "#047857"),
                      "desc": "Cut the subject out of a picture and make the background transparent, on your own PC (the picture "

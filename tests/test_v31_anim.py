@@ -83,8 +83,8 @@ asked = []
 mb.askyesno = lambda *a, **k: (asked.append(a), True)[1]; mb.askyesnocancel = lambda *a, **k: (asked.append(a), True)[1]
 mb.showinfo = lambda *a, **k: asked.append(a); mb.showwarning = lambda *a, **k: asked.append(a)
 paint = P.PaintTool(root, lambda: None); paint.pack(fill="both", expand=True); pump(.5)
-tabs = [paint.mode_nb.tab(t, "text").strip() for t in paint.mode_nb.tabs()]
-check("three tabs in Paint", tabs == ["Paint", "Sprite sheet", "Animation"] and paint.TABS == [("paint", "Paint"), ("sprites", "Sprite sheet"), ("anim", "Animation")], tabs)
+tabs = [paint.mode_nb.tab(t, "text").replace("★", "").strip() for t in paint.mode_nb.tabs()]
+check("four tabs in Paint", tabs == ["Paint", "Sprite sheet", "Animation", "Extend canvas"] and paint.TABS == [("paint", "Paint"), ("sprites", "Sprite sheet"), ("anim", "Animation"), ("extend", "Extend canvas")], tabs)
 check("Paint tab shows first, keys active", paint.paint_active() and paint.mode_nb.select() == str(paint.paint_frame))
 an = paint.animation; sp = paint.sprites
 paint.show_mode(an); pump(.2); check("keys off on the other tabs", not paint.paint_active())

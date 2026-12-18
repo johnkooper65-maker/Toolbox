@@ -92,6 +92,7 @@ go("spinner"); check("spinner canvas matches the theme", tool.app.canvas["bg"] =
 tool.apply_theme_extras(dict(PAL, surface="#223344")); check("changing theme repaints the open app", tool.app.canvas["bg"] == "#223344")
 tool.apply_theme_extras(PAL); back()
 # ---- useless button
+se.UselessButton.weekday_message = lambda self, d: ""      # (the button comments on Monday, Friday and the weekend: keep the test the same on every day)
 go("useless"); a = tool.app
 check("back button appears", tool.back_btn.winfo_ismapped())
 for i in range(4): a.press()

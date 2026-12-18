@@ -336,6 +336,9 @@ SECRET_HINTS = {
     "colour": ("The title in the corner looks so plain. Give its letters a click.",
                "Every letter of the title wants its own colour. All of them.",
                "Toolbox by Pred: press the letters. All thirteen."),
+    "perfect": ("The clock hides a stopwatch. Stopping it is all about the hundredths.",
+                "A stopwatch is only impressive if you stop it right on the whole second. Two zeros after the dot.",
+                "Hover over the clock's stopwatch. Then stop it at exactly the right moment."),
 }
 ALL_FOUND_HINTS = ("You've found every secret I know about. Suspicious. Or there are more.",
                    "Nothing left to hint at. The rest is up to you, detective.")

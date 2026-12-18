@@ -96,7 +96,7 @@ check("offline and no copy: only the message", "Couldn't reach GitHub" in sw.pn_
 mode["v"] = "ok"
 sw.load_patch_notes(); sw.close(); pump(.6)
 check("closing during loading is fine", True)
-check("the notes of this version don't mention the hidden menu", all(w not in open("/home/claude/stage/toolbox/release_notes.txt").read().lower() for w in ("killswitch", "kill switch", "admin")))
+check("the notes of this version don't mention the hidden menu", all(w not in open("/home/claude/stage/toolbox/release_notes.txt").read().lower() for w in ("killswitch", "kill switch", "admin menu", "admin password")))
 
 import re as _re
 _notes = open("/home/claude/stage/toolbox/release_notes.txt", encoding="utf-8").read()

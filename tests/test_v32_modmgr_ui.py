@@ -63,8 +63,10 @@ def pump(t=.25, cond=None):
         root.update(); time.sleep(.01)
         if cond and cond(): return True
     return bool(cond and cond())
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
 check("the tool is in the menu", any(e["name"] == "Mod manager" for e in __import__("toolbox_app.registry", fromlist=["TOOLS"]).TOOLS))
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 check("it opens", app.open_by_id("Mod manager")); pump(.6)
 tool = app._opened_tool
 check("it is the mod manager with six tabs", isinstance(tool, mm.ModManagerTool) and len(tool.tab_objs) == 6)

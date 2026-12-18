@@ -34,7 +34,9 @@ me.r2_data_dir = lambda: None
 mm.R2ModmanTab.load_games = staticmethod(lambda: [])
 def settle(t=10):
     pump(.2); pump(t, lambda: not M._busy and not M.q_active and not M.q_jobs); pump(.3)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
 M = tool.tab_objs[3]

@@ -49,7 +49,9 @@ def pump(t=.25, cond=None):
         if cond and cond(): return True
     return bool(cond and cond())
 mm.R2ModmanTab.load_games = staticmethod(lambda: [])           # (the tab's own "look for games" job is not under test, and it would land at a random moment)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
 D, R, C = tool.tab_objs[:3]

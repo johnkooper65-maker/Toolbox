@@ -29,6 +29,7 @@ def pump(t=.25, cond=None):
         root.update(); time.sleep(.01)
         if cond and cond(): return True
     return bool(cond and cond())
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
 got = []
 from toolbox_app.tools import modmanager as mm

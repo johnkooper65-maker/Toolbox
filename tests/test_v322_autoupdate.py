@@ -41,7 +41,9 @@ def fake_check(entry, ll_text=None):
     calls.append(entry["id"])
     return {"state": "update" if entry["id"] == "1" else "ok", "latest": "2.0", "url": ""}
 me.check_update = fake_check
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
 D, R, Ctab = tool.tab_objs[:3]

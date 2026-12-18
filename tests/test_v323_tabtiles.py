@@ -14,6 +14,7 @@ def check(name, cond, extra=""):
 ks.check_async = lambda *a, **k: None
 save_config({"keys_prompt_done": True, "settings": {"intro": False}})
 root = tk.Tk(); root.geometry("1200x900+0+0")
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root)
 def pump(t=.3):
     end = time.time() + t

@@ -34,7 +34,9 @@ def pump(t=.25, cond=None):
 me.steam_roots = lambda: []
 me.r2_data_dir = lambda: None
 mm.R2ModmanTab.load_games = staticmethod(lambda: [])
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)  # SECRET_MM_BEFORE
 app = launcher.Launcher(root); pump(.5)
+__import__("toolbox_app.system", fromlist=["x"]).set_setting("secret_modmanager", True)
 app.open_by_id("Mod manager"); pump(.6)
 tool = app._opened_tool
 M = tool.tab_objs[3]

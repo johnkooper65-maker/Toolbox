@@ -20,7 +20,7 @@ pops = []
 a = ach.Achievements(announce=lambda t, x, h=None: pops.append((t, x, h)), state={})
 ach.INSTANCE = a
 ids = [i for i, _t, _d in ach.fixed_list()]
-check("every secret has an achievement", all("secret:" + s in ids for s in ach.SECRET_IDS) and len(ach.SECRET_IDS) == 6)
+check("every secret has an achievement", all("secret:" + s in ids for s in ach.SECRET_IDS) and len(ach.SECRET_IDS) == 7)
 check("pickaxe (hacker screen) is one of them", "secret:pickaxe" in ids)
 system.set_setting(ach.SETTING, False)
 check("found while achievements are off: a pop-up that says what it unlocks", a.secret_found("konami") and pops[-1][0].startswith("Secret found") and "Mini arcade" in pops[-1][1] and pops[-1][2] == "Secret unlocked", pops)
@@ -31,7 +31,7 @@ a.sync_secrets()
 check("switched on later: it counts (quietly)", "secret:konami" in a.done and len(pops) == 1)
 check("a secret earned with achievements on pops up with what it unlocks", a.secret_found("windy") and pops[-1][0] == "Gone with the wind" and "Cursor skins" in pops[-1][1] and pops[-1][2] == "Secret achievement unlocked", pops[-1])
 rows = [(t, d, e) for t, d, e, _w in a.rows()]
-check("the list hides secrets not found: ???", sum(1 for t, d, e in rows if t == "???") == 4 and any(t == "Cheat code accepted" for t, d, e in rows), rows[-6:])
+check("the list hides secrets not found: ???", sum(1 for t, d, e in rows if t == "???") == 5 and any(t == "Cheat code accepted" for t, d, e in rows), rows[-6:])
 check("unknown secret ignored", not a.secret_found("nope"))
 ach.INSTANCE = None
 save_config({"achievements": {}})

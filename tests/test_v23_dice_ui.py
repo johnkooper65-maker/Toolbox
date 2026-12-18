@@ -36,7 +36,7 @@ dt.DiceTool.animate = False
 app.open_entry(entry); pump(.4)
 tool = app.tool
 check("opened the DiceTool", isinstance(tool, dt.DiceTool))
-check("tabs registered for the kill switch", set(tool._tab_frames) == {"dice", "coin"})
+check("tabs registered for the kill switch", set(tool._tab_frames) == {"dice", "physical", "coin"})
 
 # ---- dice
 tool.rng = Seq(3, 5)

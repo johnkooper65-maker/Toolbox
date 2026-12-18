@@ -211,7 +211,7 @@ app.killed = {}
 
 # order: tab tiles stay where their tool was
 order = [launcher.entry_id(e) for e in app.visible_tools()]
-check("tab tiles of one tool sit next to each other, in tab order", order.index("Dice & Coin::coin") == order.index("Dice & Coin::dice") + 1)
+check("tab tiles of one tool sit next to each other, in tab order", [order.index("Dice & Coin::" + t) for t in ("dice", "physical", "coin")] == list(range(order.index("Dice & Coin::dice"), order.index("Dice & Coin::dice") + 3)))
 check("Minecraft's four tabs are in order", [order.index("Minecraft Tools::" + k) for k in ("server", "skin", "coords", "mapart")] == sorted(order.index("Minecraft Tools::" + k) for k in ("server", "skin", "coords", "mapart")))
 
 # keep-open per tab tile + the dot; shortcuts by id
