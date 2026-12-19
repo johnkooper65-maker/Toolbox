@@ -13,14 +13,14 @@ def check(n, c, x=""):
 
 # ---- the rules
 check("versions are shown short", news.pretty("36.0") == "36" and news.pretty("36.1") == "36.1")
-check("the note says what was asked for", news.tip_for("Calculator").startswith("Has been updated in V36. Take a look and see!") and news.CHANGES["Calculator"] in news.tip_for("Calculator"))
+check("the note says what was asked for", news.tip_for("Calculator").startswith("Has been updated in V36.1. Take a look and see!") and news.tip_for("Calculator::calc").startswith("Has been updated in V36. Take a look and see!") and news.CHANGES["Calculator"] in news.tip_for("Calculator"))
 check("a thing without news has no note", news.tip_for("Paint x") == "" and not news.is_new("Nope"))
 news.init(fresh=True)
 check("a fresh install starts with everything seen", not news.is_new("Calculator") and not news.is_new("Wiki"))
 news.reset()
 check("after a reset it is all new", news.is_new("Calculator") and news.is_new("Calculator::units"))
 check("marking one as seen only affects that one", news.mark_seen("Calculator") and not news.is_new("Calculator") and news.is_new("Wiki") and not news.mark_seen("Calculator"))
-check("kept on disk", "36.0:Calculator" in load_config()[news.SEEN_KEY])
+check("kept on disk", "36.1:Calculator" in load_config()[news.SEEN_KEY])
 check("every key of the news is a real thing or a tab/inside key", all(isinstance(k, str) and k for k in news.all_keys()))
 save_config({news.SEEN_KEY: None})
 import toolbox_app.core as _c
@@ -60,7 +60,7 @@ g.tip.schedule = lambda title, desc, rect: shown.append((title, desc))
 ev = types.SimpleNamespace(x=int(cx), y=int(cy - g.canvas.canvasy(0)), x_root=0, y_root=0)
 g._on_motion(ev)
 check("hovering the tile shows its description", shown and shown[0][0] == "Calculator" and "Take a look" not in shown[0][1])
-check("and over the star the note", shown[-1][1].startswith("Has been updated in V36. Take a look and see!") and len(shown[-1][1]) > 60, shown)
+check("and over the star the note", shown[-1][1].startswith("Has been updated in V36.1. Take a look and see!") and len(shown[-1][1]) > 60, shown)
 # folder star
 tools = [e for e in app.tool_entries() if launcher.entry_id(e) in ("Auto Clicker", "Calculator")]
 ka, kb = launcher.entry_id(tools[0]), launcher.entry_id(tools[1])

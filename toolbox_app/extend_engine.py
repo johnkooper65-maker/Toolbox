@@ -186,6 +186,33 @@ def _canvas(img, ext):
     mask[top:top + h, left:left + w] = False
     return canvas, mask, (left, top, w, h)
 
+# What kind of picture is being grown. The AI is the same for all of them; the profile changes what is done around it.
+#   max_step     how much of the picture one pass may add to a side (smaller = the AI sees more real picture next to what it imagines)
+#   window       work on the strip of the picture next to the new part instead of the whole canvas, so the 512 x 512 the AI sees has more detail
+#   start        what the new part is filled with before the AI looks at it (a different one for each version)
+#   grain        how much of the picture's own fine noise the new part gets (0 = none, cartoons have none)
+#   match        pull the new part's colours and brightness towards the picture's edge
+#   sharpen      make the new part as sharp as the picture is
+#   flat         clean the new part into flat areas and snap it to the colours the picture really uses (cartoons)
+#   feather      pixels of blending along the seam (1 = a crisp seam)
+PROFILES = {
+    "auto": {"label": "General  (a bit of everything)", "max_step": MAX_STEP, "window": False, "start": ("mirror", "edge", "mean"), "grain": 1.0,
+             "match": False, "sharpen": False, "flat": False, "feather": None,
+             "note": "Works for most pictures."},
+    "photo": {"label": "Real photo", "max_step": 0.3, "window": True, "start": ("mirror", "mean", "edge"), "grain": 1.25,
+              "match": True, "sharpen": True, "flat": False, "feather": None,
+              "note": "For camera photos: new edges as sharp, grainy and bright as your photo."},
+    "anime": {"label": "Anime / cartoon / drawing", "max_step": 0.4, "window": True, "start": ("edge", "mean", "mirror"), "grain": 0.0,
+              "match": False, "sharpen": False, "flat": True, "feather": 1,
+              "note": "For drawings: flat colours, no grain, a crisp seam, only your picture's colours."},
+}
+PROFILE_ORDER = ("auto", "photo", "anime")
+
+
+def profile_of(name):
+    """The settings of a profile (an unknown name means "auto")."""
+    return PROFILES.get(name) or PROFILES["auto"]
+
 
 def mirror_fill(canvas, box, mode="mirror"):
     """The new part filled with something plausible to start from: mirrored copies of the edge ("mirror"), the stretched last row/column ("edge"),
@@ -215,11 +242,15 @@ def _gauss(img, radius):
     return img.filter(ImageFilter.GaussianBlur(radius))
 
 
-def quick_fill(canvas, mask, box, rng, variant=0):
+def quick_fill(canvas, mask, box, rng, variant=0, profile="auto"):
     """The offline version: mirrored edge, softer and softer the farther it gets from the picture, with grain like the picture's own."""
     left, top, w, h = box
     nh, nw = canvas.shape[:2]
-    base = mirror_fill(canvas, box, "mirror" if variant % 3 != 2 else "edge")
+    prof = profile_of(profile)
+    if prof["flat"]:
+        base = mirror_fill(canvas, box, "edge" if variant % 3 != 2 else "mean")      # a drawing goes on in flat colour, not in mirrored lines
+    else:
+        base = mirror_fill(canvas, box, "mirror" if variant % 3 != 2 else "edge")
     img = Image.fromarray(base.astype(np.uint8), "RGB")
     soft = _gauss(img, max(2.0, min(nw, nh) / 28))
     soft2 = _gauss(img, max(6.0, min(nw, nh) / 8))
@@ -234,7 +265,8 @@ def quick_fill(canvas, mask, box, rng, variant=0):
     out = a * (1 - t1) + b * t1
     t2 = np.clip((dist - reach) / (reach * 2), 0, 1)[..., None]
     out = out * (1 - t2) + c * t2
-    out = out + _grain(canvas[top:top + h, left:left + w, :3], out.shape, rng)
+    if prof["grain"]:
+        out = out + prof["grain"] * _grain(canvas[top:top + h, left:left + w, :3], out.shape, rng)
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
@@ -256,13 +288,13 @@ def _ai_inputs(session):
     return img, msk
 
 
-def ai_fill(session, canvas, mask, box, variant=0):
+def ai_fill(session, canvas, mask, box, variant=0, profile="auto"):
     """Ask the network to fill the new part: the whole canvas goes in at 512 x 512, the filled picture comes out; returns a full-size RGB array of just
     what the network made (only the new part of it is used)."""
     nh, nw = canvas.shape[:2]
     scale = SIZE / float(max(nw, nh))
     sw, sh = max(8, round(nw * scale)), max(8, round(nh * scale))
-    start = mirror_fill(canvas, box, ("mirror", "edge", "mean")[variant % 3])
+    start = mirror_fill(canvas, box, profile_of(profile)["start"][variant % 3])
     base = Image.fromarray(start.astype(np.uint8), "RGB").resize((sw, sh), Image.LANCZOS)
     m = Image.fromarray((mask * 255).astype(np.uint8), "L").resize((sw, sh), Image.NEAREST)
     arr = np.zeros((SIZE, SIZE, 3), np.float32)
@@ -291,6 +323,123 @@ def ai_fill(session, canvas, mask, box, variant=0):
     return np.asarray(big)
 
 
+def window_of(canvas_shape, ext, box):
+    """(x0, y0, x1, y1) of the part of the canvas the AI should look at: the new parts and the real picture within a few widths of them. The whole
+    canvas when that would not be much smaller."""
+    nh, nw = canvas_shape[:2]
+    left, top, w, h = box
+    el, et = left, top
+    er, eb = nw - left - w, nh - top - h
+    ctx = int(2 * max(el, er, et, eb)) + 48
+
+    def span(lo_ext, hi_ext, lo_edge, size, total):
+        if lo_ext > 0 and hi_ext > 0:
+            return 0, total
+        if lo_ext > 0:
+            return 0, min(total, lo_edge + ctx)
+        if hi_ext > 0:
+            return max(0, lo_edge + size - ctx), total
+        return 0, total
+    x0, x1 = span(el, er, left, w, nw)
+    y0, y1 = span(et, eb, top, h, nh)
+    if (x1 - x0) * (y1 - y0) > 0.8 * nw * nh or max(x1 - x0, y1 - y0) > 0.75 * max(nw, nh):      # no gain: the AI would not see more detail
+        return 0, 0, nw, nh
+    return x0, y0, x1, y1
+
+
+def _fill_window(session, canvas, mask, box, variant, profile):
+    """ai_fill on the window of the canvas that matters, put back into a full-size array."""
+    nh, nw = canvas.shape[:2]
+    left, top, w, h = box
+    x0, y0, x1, y1 = window_of(canvas.shape, None, box) if profile_of(profile)["window"] else (0, 0, nw, nh)
+    if (x0, y0, x1, y1) == (0, 0, nw, nh):
+        return ai_fill(session, canvas, mask, box, variant, profile)
+    cl, ct = max(left, x0), max(top, y0)
+    cr, cb = min(left + w, x1), min(top + h, y1)
+    sub = canvas[y0:y1, x0:x1]
+    gen_sub = ai_fill(session, sub, mask[y0:y1, x0:x1], (cl - x0, ct - y0, cr - cl, cb - ct), variant, profile)
+    gen = np.zeros(canvas.shape[:2] + (3,), np.uint8)
+    gen[y0:y1, x0:x1] = gen_sub
+    return gen
+
+
+def _edge_strip(shape, box, width):
+    """True on the real pixels within `width` of a side of the picture that is being grown (done with slices: no slow filters on big pictures)."""
+    nh, nw = shape[:2]
+    left, top, w, h = box
+    out = np.zeros((nh, nw), bool)
+    width = int(width)
+    if left > 0:
+        out[top:top + h, left:left + min(width, w)] = True
+    if nw - left - w > 0:
+        out[top:top + h, left + max(0, w - width):left + w] = True
+    if top > 0:
+        out[top:top + min(width, h), left:left + w] = True
+    if nh - top - h > 0:
+        out[top + max(0, h - width):top + h, left:left + w] = True
+    return out
+
+
+def _strip_stats(rgb, mask, box, width):
+    """Mean and spread per channel of the real pixels within `width` of the new part (the edge of the picture), or None."""
+    near = _edge_strip(mask.shape, box, width)
+    if near.sum() < 16:
+        return None
+    px = rgb[near].astype(np.float32)
+    return px.mean(axis=0), px.std(axis=0) + 1e-3
+
+
+def _sharpness(rgb, sel):
+    """How much fine detail there is (the spread of the difference to a blurred copy) inside the boolean area `sel`."""
+    img = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), "RGB")
+    blur = np.asarray(_gauss(img, 1.2), np.float32)
+    d = (np.asarray(img, np.float32) - blur)[sel]
+    return float(d.std()) if d.size else 0.0
+
+
+def finish_new_part(gen, canvas, mask, box, profile, rng):
+    """The profile's clean-up of what was made for the new part (a float RGB array the size of the canvas); returns the same."""
+    prof = profile_of(profile)
+    rgb = canvas[..., :3]
+    gen = gen.astype(np.float32)
+    if prof["match"]:
+        ref = _strip_stats(rgb, mask, box, max(12, min(canvas.shape[:2]) // 20))
+        if ref is not None:
+            px = gen[mask]
+            mean, sd = px.mean(axis=0), px.std(axis=0) + 1e-3
+            # only the average brightness and colour move to the edge's; the contrast changes a little at most
+            gain = np.clip(ref[1] / sd, 0.8, 1.25)
+            gen[mask] = (px - mean) * (1 + (gain - 1) * 0.5) + ref[0] * 0.75 + mean * 0.25
+    if prof["sharpen"]:
+        real = _edge_strip(mask.shape, box, 60)
+        if real.sum() > 64 and mask.any():
+            want, have = _sharpness(rgb, real), _sharpness(gen, mask)
+            if have < want * 0.9:
+                amount = int(np.clip((want / max(have, 0.5) - 1) * 120, 30, 220))
+                img = Image.fromarray(np.clip(gen, 0, 255).astype(np.uint8), "RGB").filter(ImageFilter.UnsharpMask(radius=1.6, percent=amount, threshold=2))
+                gen[mask] = np.asarray(img, np.float32)[mask]
+    if prof["flat"] and mask.any():
+        img = Image.fromarray(np.clip(gen, 0, 255).astype(np.uint8), "RGB").filter(ImageFilter.MedianFilter(5))
+        pal = _palette_of(canvas, box)
+        if pal is not None:
+            img = img.quantize(palette=pal, dither=Image.Dither.NONE).convert("RGB")
+        gen[mask] = np.asarray(img, np.float32)[mask]
+    return gen
+
+
+def _palette_of(canvas, box, colours=24):
+    """A palette image with the colours the real picture uses most (None for a picture with see-through parts only)."""
+    left, top, w, h = box
+    real = canvas[top:top + h, left:left + w, :3]
+    if real.size == 0:
+        return None
+    small = Image.fromarray(real[::max(1, h // 256), ::max(1, w // 256)].copy(), "RGB")
+    try:
+        return small.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    except (ValueError, OSError):
+        return None
+
+
 def _seam_blend(original_rgb, generated_rgb, mask, feather):
     """The picture's own pixels stay; the generated ones fill the new part; along the seam they are blended over a few pixels (into the new side
     and a hair into the picture) so no line shows."""
@@ -305,18 +454,23 @@ def _seam_blend(original_rgb, generated_rgb, mask, feather):
     return (original_rgb.astype(np.float32) * (1 - alpha) + generated_rgb.astype(np.float32) * alpha)
 
 
-def extend_once(img, ext, session=None, variant=0, rng=None):
+def extend_once(img, ext, session=None, variant=0, rng=None, profile="auto"):
     """One pass: the picture grown by `ext`, the new part filled in by the AI (session given) or the quick method. Returns an RGBA picture."""
     rng = rng or random.Random()
     canvas, mask, box = _canvas(img, ext)
     left, top, w, h = box
     if session is not None:
-        gen = ai_fill(session, canvas, mask, box, variant)
-        # the network's picture is soft: give the new part the same fine grain as the real one
-        gen = np.clip(gen.astype(np.float32) + _grain(canvas[top:top + h, left:left + w, :3], gen.shape, rng), 0, 255)
+        gen = _fill_window(session, canvas, mask, box, variant, profile)
+        # the network's picture is soft: give the new part the same fine grain as the real one (a drawing has none)
+        grain = profile_of(profile)["grain"]
+        gen = gen.astype(np.float32)
+        if grain:
+            gen = gen + grain * _grain(canvas[top:top + h, left:left + w, :3], gen.shape, rng)
+        gen = np.clip(gen, 0, 255)
     else:
-        gen = quick_fill(canvas, mask, box, rng, variant).astype(np.float32)
-    feather = max(2, round(min(canvas.shape[:2]) / 220))
+        gen = quick_fill(canvas, mask, box, rng, variant, profile).astype(np.float32)
+    gen = finish_new_part(gen, canvas, mask, box, profile, rng)
+    feather = profile_of(profile)["feather"] or max(2, round(min(canvas.shape[:2]) / 220))
     rgb = _seam_blend(canvas[..., :3], gen, mask, feather)
     out = np.zeros(canvas.shape, np.uint8)
     out[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
@@ -338,20 +492,20 @@ def _near(mask, feather):
     return np.asarray(m) > 0
 
 
-def extend(img, ext, mode="ai", session=None, variant=0, seed=None, progress=None, cancel=None):
+def extend(img, ext, mode="ai", session=None, variant=0, seed=None, progress=None, cancel=None, profile="auto"):
     """The whole job. `mode` "ai" (needs `session`) or "quick". Big growths run as several passes. progress(done_steps, total_steps)."""
     if mode == "ai" and session is None:
         raise ExtendError("The AI isn't ready.")
     check_extension(img.size, ext)
     rng = random.Random(seed if seed is not None else time.time_ns())
-    steps = plan_steps(img.size, ext)
+    steps = plan_steps(img.size, ext, profile_of(profile)["max_step"])
     cur = img.convert("RGBA")
     for i, step in enumerate(steps):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         if progress:
             progress(i, len(steps))
-        cur = extend_once(cur, step, session if mode == "ai" else None, variant, rng)
+        cur = extend_once(cur, step, session if mode == "ai" else None, variant, rng, profile)
     if progress:
         progress(len(steps), len(steps))
     return cur

@@ -28,6 +28,7 @@ def _card(parent, **pack):
 
 
 BLANK_TEMPLATE = "Blank task (fill everything in yourself)"
+WHY_HINT = "Click a line in the list to see what happened and, for a problem (red), why it was flagged."
 HISTORY_OFF = ("Windows is not keeping a history of its tasks right now. Until you turn it on, this list only has the runs "
                "Toolbox noticed while it was open.")
 
@@ -191,8 +192,31 @@ class SchedulerTool(BaseTool):
         self.h_tree.configure(yscrollcommand=sy.set)
         self.h_tree.pack(side="left", fill="both", expand=True)
         sy.pack(side="right", fill="y")
+        self.h_tree.bind("<<TreeviewSelect>>", lambda e: self.show_why())
+        self.h_tree.bind("<Double-1>", lambda e: self.show_why())
+        self.h_why = tk.Label(tab, text=WHY_HINT, anchor="w", justify="left", wraplength=720, bd=1, relief="solid", padx=8, pady=6)
+        self.h_why.pack(fill="x", padx=12, pady=(8, 0))
         self.h_status = tk.Label(tab, text="", anchor="w", justify="left", wraplength=720)
         self.h_status.pack(fill="x", padx=12, pady=(8, 0))
+
+    def selected_record(self):
+        sel = self.h_tree.selection()
+        if not sel:
+            return None
+        i = self.h_tree.index(sel[0])
+        return self.h_shown[i] if 0 <= i < len(self.h_shown) else None
+
+    def why_text(self):
+        r = self.selected_record()
+        if r is None:
+            return WHY_HINT
+        head = f"{r['when']}  -  {r['task']}\n{se.record_text(r)}"
+        why = se.explain_record(r, next((t for t in self.tasks if t.get("path") == r["task"]), None))
+        return head + ("\n\n" + why if why else "\n\nNothing wrong with this line.")
+
+    def show_why(self):
+        r = self.selected_record()
+        self.h_why.config(text=self.why_text(), fg="#d9534f" if r is not None and se.record_is_problem(r) else self.title_label.cget("fg"))
 
     def history_filters_changed(self):
         self.cfg["history_hide_microsoft"] = bool(self.h_hide_ms.get())
@@ -247,6 +271,7 @@ class SchedulerTool(BaseTool):
             self.h_tree.insert("", "end", values=(r["when"], name or r["task"], se.record_text(r), (folder or "\\") + ("\\" if folder else "")),
                                tags=("problem",) if problem else ())
         self.h_count.config(text=f"{len(self.h_shown)} lines")
+        self.show_why()
         if self.h_enabled is False:
             self.h_info_label.config(text=HISTORY_OFF)
             self.h_info.pack(fill="x", padx=6, pady=(8, 0), before=self.h_tree.master.master.master)

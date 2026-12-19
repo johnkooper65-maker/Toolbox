@@ -90,7 +90,7 @@ check("unregister one leaves the others and the app entry", wi.unregister_group(
 wi.unregister_groups(None, w, lambda: None)
 check("unregister all removes every key of ours", not [k for k in w.keys if "toolbox." in k] and "software\\toolbox" not in w.keys and "toolbox" not in w.keys.get("software\\registeredapplications", {}), [k for k in w.keys if "toolbox" in k][:4])
 # ---- right-click menu
-check("epub gets Read in Book reader, docx Open with PDF editor", wi.items_for(".epub") == ("book", "pdf", "malware") and wi.items_for(".docx") == ("pdf", "malware"))
+check("epub gets Read in Book reader, docx Open with PDF editor", wi.items_for(".epub") == ("viewer", "book", "pdf", "malware") and wi.items_for(".docx") == ("viewer", "pdf", "malware"))
 # ---- Settings page
 class FakeWin:
     IS_WIN = True

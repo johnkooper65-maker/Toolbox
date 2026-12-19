@@ -12,6 +12,7 @@ import math
 import random
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 from PIL import Image, ImageTk
 
@@ -273,7 +274,34 @@ class Stage:
             return self.c.create_polygon(pts, smooth=True, fill=fill, outline=outline, width=width)
         return self.c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=outline, width=width)
 
-    def text(self, x, y, s, size=40, fill="#ffffff", anchor="center", width=None, shadow=False, justify="center"):
+    _fonts = {}
+
+    def measure(self, s, size):
+        """How wide (in screen pixels) the longest line of s is at this size."""
+        font = self.fs(size)
+        f = Stage._fonts.get(font)
+        if f is None:
+            try:
+                f = Stage._fonts[font] = tkfont.Font(root=self.c, font=font)
+            except tk.TclError:
+                return 0
+        return max((f.measure(line) for line in str(s).split("\n")), default=0)
+
+    def fit_size(self, s, size, width, words=False, least=10):
+        """The biggest size (down to `least`) at which s fits `width` (virtual pixels): the whole text, or with words=True just its longest word
+        (the text is wrapped, but a word is never cut in two)."""
+        if not width:
+            return size
+        pieces = str(s).split() if words else [str(s)]
+        longest = max(pieces, key=len) if pieces else ""
+        limit = width * self.scale
+        while size > least and self.measure(longest, size) > limit:
+            size -= 1
+        return size
+
+    def text(self, x, y, s, size=40, fill="#ffffff", anchor="center", width=None, shadow=False, justify="center", fit=False):
+        if fit and width:
+            size = self.fit_size(s, size, width)
         kw = {"text": s, "font": self.fs(size), "anchor": anchor, "justify": justify}
         if width:
             kw["width"] = max(20, int(width * self.scale))
@@ -425,8 +453,8 @@ class Stage:
     def a_mark(self, data):
         team, ok = data
         s = self.session
-        if self.phase != "answer" or team in self.marks:
-            return
+        if team in self.marks or not (self.phase == "answer" or (self.phase == "clue" and not ok)):
+            return                                   # before the answer is shown a team can only lose the money (a wrong answer)
         delta = s.mark(team, ok)
         self.marks[team] = ok
         self.sound("correct" if ok else "wrong")
@@ -548,6 +576,9 @@ class Stage:
         elif name == "anim":
             self.settings["animations"] = not self.settings.get("animations", True)
             self.host_event("settings")
+        elif name == "hostwin":
+            self.menu_open = False
+            self.host_event("hostwin")
         elif name == "edit":
             self.a_edit(None)
         elif name == "games":
@@ -564,6 +595,9 @@ class Stage:
                 self.a_done(None)
             else:
                 self.toggle_menu()
+            return
+        if name == "h":
+            self.host_event("hostwin")
             return
         if self.skip():
             return
@@ -623,6 +657,22 @@ class Stage:
         if self.timer_start is None:
             self.timer_start = self.clue_t0 + self.type_dur(self.current_text())
         return max(0.0, self.timer_len() - (self.now() - self.timer_start))
+
+    def host_info(self):
+        """What the host needs to see (and the players must not): the open clue with its answer, or the final round's. None when nothing is open."""
+        s = self.session
+        if s is None or self.game is None:
+            return None
+        if self.phase.startswith("final") and self.game["final"]["enabled"]:
+            f = self.game["final"]
+            return {"category": f["category"] or "Final round", "value": "Final round", "question": f["clue"], "answer": f["answer"], "dd": False}
+        if s.cur is not None:
+            c, k = s.cur
+            clue = s.clue(c, k)
+            dd = s.is_dd(c, k)
+            return {"category": s.board["categories"][c]["name"], "value": (f"Daily double: ${s.wager:,}" if dd and s.wager else ("Daily double" if dd else f"${clue['value']:,}")),
+                    "question": clue["question"], "answer": clue["answer"], "dd": dd}
+        return None
 
     def current_text(self):
         s = self.session
@@ -691,16 +741,23 @@ class Stage:
         col, s = self.col, self.session
         t = self.now() - self.t0
         pulse = 0.5 + 0.5 * math.sin(t * 2.0)
-        n_title = len(self.game["title"])
-        self.text(VW / 2, 250, self.game["title"], 96 if n_title <= 16 else (72 if n_title <= 28 else 54), col["tile_text"], shadow=True, width=1450)
+        title = self.game["title"]
+        size = 96 if len(title) <= 16 else (72 if len(title) <= 28 else 54)
+        size = self.fit_size(title, size, 1450, words=True, least=30)
+        one_line = self.measure(title, size) <= 1450 * self.scale
+        lines = 1 if one_line else 2
+        gap = (size * 1.35) * (lines - 1)                    # a title on two lines pushes everything under it down
+        self.text(VW / 2, 230 + gap / 2, title, size, col["tile_text"], shadow=True, width=1450)
+        y = 230 + gap + size * 0.9 + 40
         n_cat = len(self.game["rounds"][0]["categories"])
-        self.text(VW / 2, 390, f"{n_cat} categories  •  {je.count_clues(self.game)} clues  •  {len(self.game['rounds'])} round(s)"
-                  + ("  •  final round" if s.final_ready() else ""), 30, col["panel_text"])
+        self.text(VW / 2, y, f"{n_cat} categories  •  {je.count_clues(self.game)} clues  •  {len(self.game['rounds'])} round(s)"
+                  + ("  •  final round" if s.final_ready() else ""), 30, col["panel_text"], width=1450, fit=True)
         names = "   ".join(f"● {t_['name']}" for t_ in self.game["teams"])
-        self.text(VW / 2, 450, names, 26, col["panel_text"], width=1400)
-        r = (VW / 2 - 200, 540, VW / 2 + 200, 640)
+        self.text(VW / 2, y + 62, names, 26, col["panel_text"], width=1400, fit=True)
+        top = max(540, y + 150)
+        r = (VW / 2 - 200, top, VW / 2 + 200, top + 100)
         self.button(r, "▶  Start", "start", None, fill=je.mix_colour(col["accent"], "#ffffff", pulse * 0.25), size=44)
-        self.text(VW / 2, 700, "Space starts  •  Esc opens the menu", 20, je.mix_colour(col["panel_text"], col["bg"], 0.4))
+        self.text(VW / 2, top + 160, "Space starts  •  Esc opens the menu", 20, je.mix_colour(col["panel_text"], col["bg"], 0.4))
         if self.animating():
             self.dirty = True
 
@@ -729,7 +786,8 @@ class Stage:
                 dy = -(1.0 - je.ease_out_back(q)) * 220
                 r = (r[0], r[1] + dy, r[2], r[3] + dy)
             self.rect(r, col["cat"], outline="#000000", width=2)
-            self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, cat["name"].upper(), 28 if len(cat["name"]) < 14 else 22, col["cat_text"], width=r[2] - r[0] - 16)
+            csz = self.fit_size(cat["name"].upper(), 28 if len(cat["name"]) < 14 else 22, r[2] - r[0] - 24, words=True, least=10)
+            self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, cat["name"].upper(), csz, col["cat_text"], width=r[2] - r[0] - 16)
         for ci, cat in enumerate(s.board["categories"]):
             for k in range(rows):
                 r = self.tile_rect(ci, k)
@@ -757,7 +815,7 @@ class Stage:
                 self.rect(r, fill, outline="#000000", width=2)
                 if not intro or (r[2] - r[0]) > 80:
                     val = f"${cat['clues'][k]['value']:,}"
-                    self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, val, 52 if rows <= 5 else 42, col["tile_text"], shadow=True)
+                    self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, val, 52 if rows <= 5 else 42, col["tile_text"], shadow=True, width=r[2] - r[0] - 14, fit=True)
                 if ph == "board":
                     self.hits.append((r, "tile", (ci, k)))
 
@@ -856,24 +914,44 @@ class Stage:
             self.text(text_x, 130, q_short, 26, je.mix_colour(col["panel_text"], col["panel"], 0.4), width=text_w)
             self.text(text_x, 330, clue["answer"] or "(no answer written)", int(72 * z) if len(clue["answer"]) < 50 else int(52 * z), col["accent"], width=text_w, shadow=True)
         if pic and z > 0.5:
-            self.picture(pic, (860, 90, 1500, 560))
+            self.picture(pic, (860, 90, 1500, 505))
         val = f"${clue['value']:,}" if not s.is_dd(c, k) else f"Daily double: ${s.wager:,}"
         self.text(cx, 62, val, 30, col["tile_text"], shadow=True)
         # the buttons at the bottom of the card
         if ph == "clue":
+            self.draw_team_minus()
             if self.timer_len() > 0:
                 left = self.time_left() if self.clue_ready() else float(self.timer_len())
                 frac = left / max(1, self.timer_len())
-                bar = (180, 575, 1420, 600)
+                bar = (180, 595, 1420, 615)
                 self.rect(bar, je.mix_colour(col["panel"], "#000000", 0.4), radius=10)
                 colr = col["good"] if frac > 0.4 else (col["dd"] if frac > 0.15 else col["bad"])
                 if frac > 0:
                     self.rect((bar[0], bar[1], bar[0] + (bar[2] - bar[0]) * frac, bar[3]), colr, radius=10)
-                self.text(1480, 588, f"{int(math.ceil(left))}", 30, colr, anchor="e")
-            self.button((520, 625, 1080, 695), "Show the answer  (Space)", "reveal", None, size=28)
-            self.button((1110, 625, 1360, 695), "Skip", "done", None, fill=col["tile"], fg=col["tile_text"], size=26)
+                self.text(1480, 605, f"{int(math.ceil(left))}", 30, colr, anchor="e")
+            self.button((520, 630, 1080, 698), "Show the answer  (Space)", "reveal", None, size=28)
+            self.button((1110, 630, 1360, 698), "Skip", "done", None, fill=col["tile"], fg=col["tile_text"], size=26)
         elif ph == "answer":
             self.draw_team_marks()
+
+    def draw_team_minus(self):
+        """While the clue is showing: one button per team that takes the clue's money off it (it answered wrong), before anyone sees the answer."""
+        s = self.session
+        n = len(s.scores)
+        dd = s.is_dd(*s.cur)
+        teams = [s.picker] if dd else list(range(n))
+        slot = 1440 / max(1, len(teams))
+        for j, t in enumerate(teams):
+            x0 = 80 + j * slot
+            w = slot - 12
+            team = self.game["teams"][t]
+            r = (x0, 530, x0 + w, 584)
+            lose = f"-${s.stake():,}" if s.game["settings"]["wrong_subtracts"] else "wrong"
+            if t in self.marks:
+                self.rect(r, self.col["bad"], outline="#000000", width=1, radius=10)
+                self.text(x0 + w / 2, 557, f"✗ {team['name']}  {lose}", 22 if n <= 5 else 16, "#000000", width=w - 12, fit=True)
+            else:
+                self.button(r, f"{team['name']}   {lose}", "mark", (t, False), fill=team["color"], size=22 if n <= 5 else 16)
 
     def draw_team_marks(self):
         col, s = self.col, self.session
@@ -913,9 +991,9 @@ class Stage:
             glow = 0.5 + 0.5 * math.sin(t * 5) if picker else 0
             self.rect(r, col["score"], outline=je.mix_colour(team["color"], "#ffffff", glow * 0.6) if picker else "#000000", width=5 if picker else 2, radius=14)
             self.rect((r[0], r[1], r[2], r[1] + 34), team["color"], radius=14)
-            self.text((r[0] + r[2]) / 2, r[1] + 17, team["name"] + ("  ◀ picks" if picker else ""), 20 if n <= 5 else 15, self.contrast(team["color"]), width=r[2] - r[0] - 10)
+            self.text((r[0] + r[2]) / 2, r[1] + 17, team["name"] + ("  ◀ picks" if picker else ""), 20 if n <= 5 else 15, self.contrast(team["color"]), width=r[2] - r[0] - 10, fit=True)
             sc = int(round(self.disp[i] if i < len(self.disp) else s.scores[i]))
-            self.text((r[0] + r[2]) / 2, r[1] + 88, f"{'-' if sc < 0 else ''}${abs(sc):,}", 52 if n <= 4 else 40, col["bad"] if sc < 0 else col["tile_text"], shadow=True)
+            self.text((r[0] + r[2]) / 2, r[1] + 88, f"{'-' if sc < 0 else ''}${abs(sc):,}", 52 if n <= 4 else 40, col["bad"] if sc < 0 else col["tile_text"], shadow=True, width=r[2] - r[0] - 16, fit=True)
             if self.phase in ("board", "roundend"):
                 self.hits.append((r, "score", i))
 
@@ -978,7 +1056,7 @@ class Stage:
                 colr = col["good"] if frac > 0.4 else (col["dd"] if frac > 0.15 else col["bad"])
                 if frac > 0:
                     self.rect((bar[0], bar[1], bar[0] + (bar[2] - bar[0]) * frac, bar[3]), colr, radius=10)
-                self.text(1480, 588, f"{int(math.ceil(left))}", 30, colr, anchor="e")
+                self.text(1480, 605, f"{int(math.ceil(left))}", 30, colr, anchor="e")
             self.button((520, 625, 1080, 695), "Show the answer  (Space)", "final_reveal", None, size=28)
             return
         if ph == "final_flip":
@@ -1057,7 +1135,7 @@ class Stage:
             items.append(("final", "Go to the final round", True))
         items += [("sound", "Sound: " + ("on" if self.settings.get("sound", True) else "off"), True),
                   ("anim", "Animations: " + ("on" if self.settings.get("animations", True) else "off"), True),
-                  ("edit", "Edit this game", True), ("games", "Back to my games", True)]
+                  ("hostwin", "Host window (shows the answer)", True), ("edit", "Edit this game", True), ("games", "Back to my games", True)]
         for i, (key, label, ok) in enumerate(items):
             y = 150 + i * 88
             self.button((x0 + 40, y, x0 + MENU_W - 40, y + 72), label, "menu_item", key, fill=col["tile"], fg=col["tile_text"], size=26, enabled=ok)

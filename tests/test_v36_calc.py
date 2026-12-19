@@ -130,7 +130,7 @@ def pump(t=.1):
 ct.CalculatorTool.fetch = staticmethod(fetch_ok)
 ct.CalculatorTool.rates_path = os.path.join(T, "ui_rates.json")
 tool = ct.CalculatorTool(root, lambda: None); tool.pack(fill="both", expand=True); pump(.8)
-check("the window opens on the calculator tab with three tabs", tool.TABS == [("calc", "Calculator"), ("units", "Unit converter"), ("distance", "Distance")] and len(tool.notebook.tabs()) == 3)
+check("the window opens on the calculator tab with four tabs", tool.TABS == [("calc", "Calculator"), ("units", "Unit converter"), ("distance", "Distance"), ("dates", "Dates")] and len(tool.notebook.tabs()) == 4)
 for k in "2(3+4)^2": tool.insert(k)
 check("typing is previewed", tool.expr.get() == "2(3+4)^2" and "98" in tool.note.cget("text"), tool.note.cget("text"))
 check("= gives the answer and the history", tool.equals() == "98" and tool.result.cget("text") == "98" and tool.history.size() == 1 and tool.history.get(0) == "2(3+4)^2 = 98")

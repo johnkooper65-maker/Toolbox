@@ -26,7 +26,7 @@ launched=[]; V.spawn_tool=lambda t,p: launched.append((t,p))
 # --- Paint button
 app.on_motion(type("E",(),{"x":400,"y":300})()); pump(.1)
 c=app.nav_centers()
-check("Paint button next to the gallery button (bottom right)", set(c)=={"L","R","G","P"} and c["P"][1]==c["G"][1] and c["P"][0]<c["G"][0], c)
+check("Paint button next to the gallery button (bottom right)", set(c)=={"L","R","G","P","T"} and c["P"][1]==c["G"][1] and c["P"][0]<c["G"][0], c)
 check("hit-test finds Paint", app.nav_at(*c["P"])=="P")
 app.open_in_paint(); check("opens this picture in Paint", launched==[("Paint",app.path)], launched)
 launched.clear(); app.press_button("P"); check("press_button P does it too", len(launched)==1)
@@ -37,8 +37,8 @@ app.on_press(ev(*c["P"])); app.on_release(ev(*c["P"])); check("click on the logo
 img=V.nav_icon("P"); check("logo icon renders with colour (not a blank circle)", img.size==(56,56) and len({img.getpixel((x,y)) for x in range(10,46,3) for y in range(10,46,3)})>4)
 # single picture: only Paint
 app.open(D2+"only.png"); pump(1.0,lambda:app.img is not None and app.path.endswith("only.png"))
-c1=app.nav_centers(); check("a single picture still gets the Paint button (no arrows)", set(c1)=={"P"}, c1)
-app.nav_on=True; app.draw_nav(); check("drawn", len(app.canvas.find_withtag("nav"))==1)
+c1=app.nav_centers(); check("a single picture still gets the Paint button (no arrows)", set(c1)=={"P","T"}, c1)
+app.nav_on=True; app.draw_nav(); check("drawn", len(app.canvas.find_withtag("nav"))==2)
 # --- gallery scrolling
 app.open(D+"p00.png"); pump(1.0,lambda:app.img is not None and app.path.endswith("p00.png"))
 app.open_gallery(); pump(.4)

@@ -13,11 +13,11 @@ ff = find_ffmpeg()
 
 # ---- settings
 d = ce.clean(None)
-check("defaults are complete", d["buffer_seconds"] == 30 and d["fps"] == 30 and d["encoder"] == "auto" and set(d["hotkeys"]) == {"save", "record", "show"})
+check("defaults are complete", d["buffer_seconds"] == 30 and d["fps"] == 60 and d["encoder"] == "auto" and set(d["hotkeys"]) == {"save", "record", "show"})
 check("default keys", d["hotkeys"]["save"]["label"] == "F8" and d["hotkeys"]["record"]["label"] == "Alt+F8")
-c = ce.clean({"buffer_seconds": 61, "fps": 144, "height": 999, "quality": "x", "encoder": "gpu", "target": "moon", "accent": "red", "card_size": 5000, "layout": "wall",
+c = ce.clean({"buffer_seconds": 61, "fps": 145, "height": 999, "quality": "x", "encoder": "gpu", "target": "moon", "accent": "red", "card_size": 5000, "layout": "wall",
               "hotkeys": {"save": {"id": "|vk:65", "label": "A"}, "record": {"id": "ctrl|key:f5", "label": "Ctrl+F5"}}})
-check("nonsense falls back", c["buffer_seconds"] == 30 and c["fps"] == 30 and c["height"] == 1080 and c["quality"] == "balanced" and c["encoder"] == "auto" and c["target"] == "screen" and c["accent"] == "#7c3aed" and c["card_size"] == 360 and c["layout"] == "grid")
+check("nonsense falls back", c["buffer_seconds"] == 30 and c["fps"] == 60 and c["height"] == 1080 and c["quality"] == "balanced" and c["encoder"] == "auto" and c["target"] == "screen" and c["accent"] == "#7c3aed" and c["card_size"] == 360 and c["layout"] == "grid")
 check("a bare letter is not a hotkey (it would block typing)", c["hotkeys"]["save"]["id"] == "|key:f8")
 check("a good hotkey is kept", c["hotkeys"]["record"]["id"] == "ctrl|key:f5")
 c2 = ce.clean({"hotkeys": {"save": {"id": "alt|key:f8", "label": "Alt+F8"}}})

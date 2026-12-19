@@ -41,31 +41,34 @@ class FakeW:
         del s.keys[path.lower()]
 w = FakeW(); notes = []
 # ---- which items for which file
-check("a picture gets six items", wi.items_for(".PNG") == ("converter", "upscaler", "slideshow", "compress", "malware", "paint"))
-check("a PDF gets the PDF editor first", wi.items_for(".pdf")[0] == "pdf" and "paint" not in wi.items_for(".pdf"))
-check("an exe only gets the malware checker", wi.items_for(".exe") == ("malware",))
+check("a picture gets six items", wi.items_for(".PNG") == ("viewer", "converter", "upscaler", "slideshow", "compress", "malware", "paint"))
+check("a PDF gets the PDF editor first", wi.items_for(".pdf")[1] == "pdf" and wi.items_for(".pdf")[0] == "viewer" and "paint" not in wi.items_for(".pdf"))
+check("an exe only gets the malware checker", wi.items_for(".exe") == ("malware",) and wi.items_for(".txt") == ("viewer",) and wi.items_for(".zip") == ("viewer", "malware"))
 check("an unknown file gets nothing", wi.items_for(".xyz") == ())
 labels = {v[1] for v in wi.ITEMS.values()}
 check("the labels", labels == {"Open with Converter", "Open with Upscaler", "Open with Slideshow creator",
       "Scan this with Malware checker", "Edit with Paint", "Open with PDF editor", "Read in Book reader", "Send to Video trimmer", "Add to MP3 player",
-      "Send to Soundboard", "Compress with Toolbox"}, labels)
-check("audio: mp3 player + soundboard", wi.items_for(".mp3") == ("converter", "mp3", "soundboard", "malware"), wi.items_for(".mp3"))
-check("video: trimmer + compress for mp4 only", wi.items_for(".mp4") == ("converter", "trimmer", "compress", "malware")
-      and wi.items_for(".mkv") == ("converter", "trimmer", "malware"), (wi.items_for(".mp4"), wi.items_for(".mkv")))
-check("a gif can be trimmed too", wi.items_for(".gif") == ("converter", "upscaler", "slideshow", "trimmer", "compress", "malware", "paint"), wi.items_for(".gif"))
+      "Send to Soundboard", "Compress with Toolbox", "Open with Toolbox viewer"}, labels)
+check("audio: mp3 player + soundboard", wi.items_for(".mp3") == ("viewer", "converter", "mp3", "soundboard", "malware"), wi.items_for(".mp3"))
+check("video: trimmer + compress for mp4 only", wi.items_for(".mp4") == ("viewer", "converter", "trimmer", "compress", "malware")
+      and wi.items_for(".mkv") == ("viewer", "converter", "trimmer", "malware"), (wi.items_for(".mp4"), wi.items_for(".mkv")))
+check("a gif can be trimmed too", wi.items_for(".gif") == ("viewer", "converter", "upscaler", "slideshow", "trimmer", "compress", "malware", "paint"), wi.items_for(".gif"))
 # ---- context menu
 check("off at first", wi.context_menu_state(w) == "off")
 check("install turns it on", wi.install_context_menu(w, lambda: notes.append(1)) == "on" and notes == [1])
 base = "software\\classes\\systemfileassociations\\.png\\shell\\toolbox"
 check("a cascading menu", w.keys[base]["MUIVerb"] == "Toolbox" and w.keys[base]["SubCommands"] == "")
 subs = sorted(p for p in w.keys if p.startswith(base + "\\shell\\") and not p.endswith("\\command"))
-check("six sub items in order", len(subs) == 6 and subs[0].endswith("02converter") and subs[-1].endswith("10paint"), subs)
-cmd = w.keys[subs[0] + "\\command"][""]
+check("six sub items in order", len(subs) == 7 and subs[0].endswith("000viewer") and subs[1].endswith("02converter") and subs[-1].endswith("10paint"), subs)
+cmd = w.keys[subs[1] + "\\command"][""]
 check("command opens the tool with the file", '--tool "File Converter" "%1"' in cmd and cmd.startswith('"'), cmd)
-check("label text", w.keys[subs[0]][""] == "Open with Converter" and w.keys[subs[-1]][""] == "Edit with Paint")
+vcmd = w.keys[subs[0] + "\\command"][""]
+check("the viewer entry runs the quick viewer and never --tool", '--view "%1"' in vcmd and "--tool" not in vcmd, vcmd)
+check("no file type is taken over by it", not [k for k in w.keys if "userchoice" in k or k.endswith("\\openwithprogids")])
+check("label text", w.keys[subs[0]][""] == "Open with Toolbox viewer" and w.keys[subs[1]][""] == "Open with Converter" and w.keys[subs[-1]][""] == "Edit with Paint")
 check("only the user's own classes are touched", all(k == "software" or k.startswith("software\\classes") for k in w.keys))
 check("a pdf's first item is the PDF editor", w.keys["software\\classes\\systemfileassociations\\.pdf\\shell\\toolbox\\shell\\01pdf"][""] == "Open with PDF editor")
-w.keys[subs[0] + "\\command"][""] = '"C:\\old\\Toolbox.exe" --tool "File Converter" "%1"'
+w.keys[subs[1] + "\\command"][""] = '"C:\\old\\Toolbox.exe" --tool "File Converter" "%1"'
 check("an old command is noticed", wi.context_menu_state(w) == "stale")
 check("installing again repairs it", wi.install_context_menu(w, lambda: None) == "on")
 # someone else's key of the same name is left alone

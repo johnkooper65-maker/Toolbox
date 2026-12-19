@@ -25,9 +25,12 @@ HEAD_W, RULER_H, TRACK_H = 168, 26, 104
 SOUND_TYPES = [("Sounds and videos", "*.wav *.mp3 *.flac *.ogg *.m4a *.aac *.opus *.wma *.mp4 *.mkv *.webm *.mov"), ("All files", "*.*")]
 PROJECT_EXT = ".tbxaud"
 COL_SEL, COL_HEAD, COL_CURSOR = "#3b5bdb", "#fa5252", "#ffd43b"
-EFFECTS = (("Amplify...", "amplify"), ("Normalize (make as loud as it can be)", "normalize"), ("Fade in", "fade_in"), ("Fade out", "fade_out"),
+EFFECTS = (("Amplify...", "amplify"), ("Normalize (make as loud as it can be)", "normalize"), ("Normalize...", "normalize_dlg"),
+           ("Fade in", "fade_in"), ("Fade out", "fade_out"), ("Fade in / out...", "fade_dlg"),
+           ("Compressor (even out the loudness)...", "compress"), ("Equalizer (bass, treble...)...", "eq"),
            ("Reverse", "reverse"), ("Invert", "invert"), ("Noise reduction", "denoise"), ("Change speed...", "speed"),
            ("Shorten long silences", "cut_silence"))
+SPEC_H = 64                                    # rows of a spectrogram before it is stretched over the track
 # the voices that make sense for a recording come first
 VOICE_FIRST = ("Autotune", "Autotune (hard, pop)", "Clean mic (gate + noise reduction)", "Podcast voice", "Deep voice", "High voice",
                "Robot", "Radio", "Telephone", "Chipmunk", "Giant", "Alien", "Demon")
@@ -51,6 +54,8 @@ class RecorderPage(tk.Frame):
     confirm = None                   # (page, title, text) -> bool
     rvc_provider_factory = None      # () -> a character_engine.Rvc (or a fake)
     rvc_voices_factory = None        # () -> [(name, path)]
+    ask_effect = None                # (page, title, fields, note) -> {key: value} | None
+    recorder_clipped = 0
 
     def __init__(self, parent, tool):
         super().__init__(parent)
@@ -73,6 +78,10 @@ class RecorderPage(tk.Frame):
         self.mic_devices = {}
         self._drag = None
         self._peak_cache = {}
+        self.spec_on = False
+        self._spec_cache = {}
+        self._spec_imgs = []
+        self._punch = None
         self._tick_id = None
         self._count = 0
         cfg = load_config().get(CONFIG_KEY)
@@ -123,6 +132,8 @@ class RecorderPage(tk.Frame):
         btn("＋", lambda: self.zoom(1.5), "zin", (0, 0))
         btn("－", lambda: self.zoom(1 / 1.5), "zout")
         btn("Fit", self.zoom_fit, "fit")
+        tk.Label(bar, text="|").pack(side="left", padx=4)
+        self.spec_btn = btn("Spectrogram", self.toggle_spectrogram, "spec", (0, 0))
         bar = tk.Frame(self)
         bar.pack(fill="x", padx=8, pady=(2, 2))
         btn("Cut", self.cut, "cut", (0, 0))
@@ -131,6 +142,8 @@ class RecorderPage(tk.Frame):
         btn("Delete", self.delete, "delete")
         btn("Trim", self.trim, "trim")
         btn("Silence", self.silence, "silence")
+        tk.Label(bar, text="|").pack(side="left", padx=4)
+        btn("● Punch in", self.punch_in, "punch", (0, 0))
         tk.Label(bar, text="|").pack(side="left", padx=4)
         self.fx_btn = tk.Menubutton(bar, text="Effects ▾", relief="raised", padx=6)
         self.fx_btn.pack(side="left")
@@ -266,6 +279,8 @@ class RecorderPage(tk.Frame):
         for k in ("cut", "copy", "delete", "trim", "silence"):
             b[k].config(state=state(sel))
         b["paste"].config(state=state(have and p.clipboard is not None))
+        b["punch"].config(state=state(sel and have and not self.playing))
+        b["spec"].config(state="normal" if have else "disabled")
         b["export"].config(state=state(have))
         b["save"].config(state=state(have))
         b["open"].config(state=state(True))
@@ -291,6 +306,44 @@ class RecorderPage(tk.Frame):
     def view_seconds(self):
         return max(1.0, (self.canvas.winfo_width() - HEAD_W) / self.pps)
 
+    # ------------------------------------------------------------------ spectrogram
+    def toggle_spectrogram(self):
+        """Show every track as a spectrogram (pitch up the side, loudness as colour) instead of a waveform."""
+        self.spec_on = not self.spec_on
+        self.spec_btn.config(relief="sunken" if self.spec_on else "raised")
+        self._after_edit("Spectrogram view: low sounds at the bottom, high sounds at the top, louder = brighter." if self.spec_on
+                         else "Waveform view.")
+
+    def _spec_pixels(self, i, x0, x1):
+        """RGB pixels (SPEC_H rows) of the part of track i that is on screen between x0 and x1."""
+        t = self.project.tracks[i]
+        lo = max(0, int(round((self.t_of(x0) - t.offset) * rec.RATE)))
+        hi = min(len(t.data), int(round((self.t_of(x1) - t.offset) * rec.RATE)))
+        if hi - lo < 64:
+            return None
+        cols = int(max(8, min(1400, x1 - x0)))
+        key = (id(t.data), len(t.data), lo, hi, cols)
+        got = self._spec_cache.get(key)
+        if got is None:
+            if len(self._spec_cache) > 24:
+                self._spec_cache.clear()
+            got = rec.spectrogram_colors(rec.spectrogram(t.data[lo:hi], width=cols, height=SPEC_H, fmax=8000.0))
+            self._spec_cache[key] = got
+        return got
+
+    def _draw_spectrogram(self, i, x0, x1, y):
+        px = self._spec_pixels(i, x0, x1)
+        if px is None:
+            return
+        try:
+            from PIL import Image, ImageTk
+            im = Image.fromarray(px, "RGB").resize((max(1, int(x1 - x0)), TRACK_H - 6), Image.BILINEAR)
+            ph = ImageTk.PhotoImage(im)
+        except Exception:                                      # noqa: BLE001 - never lose the page over a picture
+            return
+        self._spec_imgs.append(ph)
+        self.canvas.create_image(x0, y + 3, image=ph, anchor="nw")
+
     # ------------------------------------------------------------------ drawing
     def _peaks_for(self, i, x0, x1):
         t = self.project.tracks[i]
@@ -312,6 +365,7 @@ class RecorderPage(tk.Frame):
     def redraw(self):
         c = self.canvas
         c.delete("all")
+        self._spec_imgs = []
         w, h = max(c.winfo_width(), 200), max(c.winfo_height(), 120)
         bg, fg, muted = self._col("surface", "#ffffff"), self._col("fg", "#000000"), self._col("muted", "#777777")
         border, btn = self._col("border", "#999999"), self._col("button", "#dddddd")
@@ -343,7 +397,9 @@ class RecorderPage(tk.Frame):
             x0, x1 = max(HEAD_W, self.x_of(tr.offset)), min(w, self.x_of(tr.end))
             if x1 > x0:
                 c.create_rectangle(x0, y + 2, x1, y + TRACK_H - 3, fill=bg, outline=tr.color if not muted_now else border)
-                pk = self._peaks_for(i, x0, x1)
+                pk = None if self.spec_on else self._peaks_for(i, x0, x1)
+                if self.spec_on:
+                    self._draw_spectrogram(i, x0, x1, y)
                 if pk is not None:
                     half = TRACK_H / 2 - 8
                     col = border if muted_now else tr.color
@@ -354,7 +410,8 @@ class RecorderPage(tk.Frame):
                         if yh - yl < 1:
                             yh = yl + 1
                         c.create_line(x0 + k, yl, x0 + k, yh, fill=col)
-                c.create_line(x0, mid, x1, mid, fill=border)
+                if not self.spec_on:
+                    c.create_line(x0, mid, x1, mid, fill=border)
             # the header
             c.create_rectangle(0, y, HEAD_W - 1, y + TRACK_H - 1, fill=btn if i != self.cur_track else self._col("select", "#cde"), outline=border)
             c.create_rectangle(0, y, 6, y + TRACK_H - 1, fill=tr.color, outline="")
@@ -649,6 +706,7 @@ class RecorderPage(tk.Frame):
     # ------------------------------------------------------------------ editing
     def _after_edit(self, msg=None, keep_sel=True):
         self._peak_cache.clear()
+        self._spec_cache.clear()
         if not keep_sel:
             self.sel = None
         if self.sel and (self.sel[0] >= len(self.project.tracks)):
@@ -779,6 +837,43 @@ class RecorderPage(tk.Frame):
             done = p.amplify(ti, a, b, v)
         elif key == "normalize":
             done = p.normalize(ti, a, b, -1.0)
+        elif key == "normalize_dlg":
+            got = self._ask_effect("Normalize", [("peak", "Loudest peak ends at (dB)", "float", -1.0, -24.0, 0.0),
+                                                 ("dc", "Remove any steady hum offset (DC)", "bool", True, None, None)],
+                                   "Makes the loudest moment of the selection (or the track) exactly this loud.")
+            if got is None:
+                return
+            done = p.normalize(ti, a, b, got["peak"], got["dc"])
+        elif key == "fade_dlg":
+            got = self._ask_effect("Fade in / out", [("fin", "Fade in over (seconds, 0 = none)", "float", 1.0, 0.0, 30.0),
+                                                     ("fout", "Fade out over (seconds, 0 = none)", "float", 1.0, 0.0, 30.0),
+                                                     ("curve", "Shape", "choice", "smooth", rec.FADE_CURVES, None)],
+                                   "Fades the start and the end of the selection (or of the whole track).")
+            if got is None:
+                return
+            if got["fin"] > 0:
+                done += p.fade_in(ti, a, b, got["fin"], got["curve"])
+            if got["fout"] > 0:
+                done += p.fade_out(ti, a, b, got["fout"], got["curve"])
+        elif key == "compress":
+            got = self._ask_effect("Compressor", [("threshold", "Turn sound down above (dB)", "float", -18.0, -50.0, -2.0),
+                                                  ("ratio", "How much (ratio, 3 = 3:1)", "float", 3.0, 1.0, 20.0),
+                                                  ("attack", "Reacts in (ms)", "float", 10.0, 1.0, 100.0),
+                                                  ("release", "Lets go in (ms)", "float", 120.0, 20.0, 1000.0),
+                                                  ("auto", "Make it as loud as before afterwards", "bool", True, None, None),
+                                                  ("makeup", "... or lift by (dB) when that is off", "float", 0.0, 0.0, 24.0)],
+                                   "Evens out the loudness: loud parts come down so quiet parts can come up. Good for a talking voice.")
+            if got is None:
+                return
+            done = p.compress(ti, a, b, got["threshold"], got["ratio"], got["attack"], got["release"], None if got["auto"] else got["makeup"])
+        elif key == "eq":
+            fields = [(f"g{k}", f"{name} ({int(hz)} Hz)  dB", "float", 0.0, -12.0, 12.0) for k, (name, hz) in enumerate(rec.EQ_BANDS)]
+            got = self._ask_effect("Equalizer", [("preset", "Start from", "choice", "Flat", {k: k for k in rec.EQ_PRESETS}, None)] + fields,
+                                   "Turn the bass, the middle and the treble up or down.")
+            if got is None:
+                return
+            gains = [got[f"g{k}"] for k in range(len(rec.EQ_BANDS))]
+            done = p.equalize(ti, a, b, gains)
         elif key == "fade_in":
             done = p.fade_in(ti, a, b)
         elif key == "fade_out":
@@ -800,6 +895,145 @@ class RecorderPage(tk.Frame):
             self._after_edit(f"Shortened the pauses: {removed:.1f} s removed." if removed else "No long pauses found.")
             return
         self._after_edit("Done." if done else "Nothing to change there.")
+
+    def _ask_effect(self, title, fields, note=""):
+        """A small window with sliders / choices / ticks for an effect. fields: (key, label, "float"|"choice"|"bool", default, low, high)
+        (for "choice": low is the {value: label} dict). Returns {key: value} or None when cancelled. Tests replace `ask_effect`."""
+        fn = type(self).ask_effect
+        if fn:
+            return fn(self, title, fields, note)
+        dlg = tk.Toplevel(self)
+        dlg.title(title)
+        dlg.transient(self.winfo_toplevel())
+        dlg.resizable(False, False)
+        if self.pal:
+            dlg.configure(bg=self.pal["bg"])
+        if note:
+            tk.Label(dlg, text=note, wraplength=380, justify="left").pack(anchor="w", padx=12, pady=(10, 4))
+        vars_, result = {}, {}
+        body = tk.Frame(dlg)
+        body.pack(fill="x", padx=12, pady=4)
+        for key, label, kind, default, low, high in fields:
+            row = tk.Frame(body)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=label, width=34, anchor="w").pack(side="left")
+            if kind == "float":
+                v = tk.DoubleVar(value=default)
+                tk.Scale(row, from_=low, to=high, orient="horizontal", resolution=0.5 if (high - low) > 12 else 0.1, length=170, variable=v).pack(side="left")
+            elif kind == "bool":
+                v = tk.BooleanVar(value=default)
+                tk.Checkbutton(row, variable=v).pack(side="left")
+            else:
+                v = tk.StringVar(value=low[default])
+                ttk.Combobox(row, state="readonly", width=24, values=list(low.values()), textvariable=v).pack(side="left")
+            vars_[key] = (v, kind, low)
+        if any(k == "preset" for k, *_ in fields):                       # the equaliser's presets move the sliders
+            pv = vars_["preset"][0]
+
+            def preset_picked(*_a):
+                name = pv.get()
+                for k, g in enumerate(rec.EQ_PRESETS.get(name, ())):
+                    if f"g{k}" in vars_:
+                        vars_[f"g{k}"][0].set(g)
+            pv.trace_add("write", preset_picked)
+        done = {"ok": False}
+
+        def ok():
+            done["ok"] = True
+            dlg.destroy()
+        row = tk.Frame(dlg)
+        row.pack(fill="x", padx=12, pady=(6, 10))
+        tk.Button(row, text="Apply", width=10, command=ok).pack(side="right")
+        tk.Button(row, text="Cancel", width=10, command=dlg.destroy).pack(side="right", padx=6)
+        dlg.bind("<Return>", lambda e: ok())
+        dlg.bind("<Escape>", lambda e: dlg.destroy())
+        dlg.grab_set()
+        self.wait_window(dlg)
+        if not done["ok"]:
+            return None
+        for key, (v, kind, low) in vars_.items():
+            val = v.get()
+            if kind == "choice":
+                val = next((k for k, lab in low.items() if lab == val), next(iter(low)))
+            result[key] = val
+        return result
+
+    # ------------------------------------------------------------------ punch-in recording
+    PRE_ROLL = 2.0
+
+    def punch_in(self):
+        """Re-record just the selected piece: you hear the two seconds before it (so you come in at the right moment), then the
+        microphone records over the selection and it stops by itself at its end. The new take replaces the old piece; Undo brings
+        the old one back."""
+        if self.recording or self.playing or self.converting:
+            return
+        if not self.project.tracks or not self._need_sel():
+            return
+        ti, a, b = self.sel
+        backend = getattr(self.tool, "backend", None)
+        self.refresh_devices()
+        dev = self._device()
+        if backend is None or dev is None:
+            self.say(getattr(self.tool, "problem", "") or "No microphone was found. Plug one in, then press \"Refresh the lists\" on the Soundboard tab.", True)
+            return
+        try:
+            r = rec.Recorder(backend, dev)
+            r.start()
+        except rec.RecorderError as e:
+            self.say(str(e), True)
+            return
+        start = max(0.0, a - self.PRE_ROLL)
+        s0 = r.seconds
+        heard = False
+        if a - start > 0.05:                                              # the lead-in plays; the old sound of the selection does not
+            others = self.project.mixdown(start, a)
+            _backend, out = self._output()
+            if out is not None and len(others):
+                try:
+                    self.player = rec.Player(backend, out)
+                    self.player.on_end = None
+                    heard = bool(self.player.play(others, 0.0))
+                    self.player.start_at = start
+                    s0 = r.seconds
+                except Exception:                                         # noqa: BLE001 - without the lead-in the punch still works
+                    self.player = None
+        self.recorder = r
+        self.recording = True
+        self._punch = {"ti": ti, "a": a, "b": b, "start": start, "s0": s0, "heard": heard}
+        self._rec_at = a
+        self.set_cursor(start, redraw=False)
+        self.say("Punch in: " + ("listen to the lead-in, " if heard else "") + f"start talking at {fmt_time(a)}. It stops by itself at {fmt_time(b)}.")
+        self.refresh_buttons()
+        self.redraw()
+
+    def _punch_tick(self, r):
+        """While punching: the playhead follows, and the recording ends by itself at the end of the selection."""
+        info = self._punch
+        t = info["start"] + max(0.0, r.seconds - info["s0"])
+        self.cursor = min(t, info["b"])
+        if t >= info["b"] + 0.05:
+            self.stop_all()
+
+    def _finish_punch(self, data):
+        info, self._punch = self._punch, None
+        pl, self.player = self.player, None
+        if pl is not None:
+            pl.stop()
+        self.playing = False
+        lo = int(round((info["s0"] + (info["a"] - info["start"])) * rec.RATE))
+        n = int(round((info["b"] - info["a"]) * rec.RATE))
+        take = data[lo:lo + n]
+        if len(take) < rec.RATE // 20:
+            self.say("Nothing was recorded for the selection, so it is unchanged.", True)
+            return
+        end = info["a"] + len(take) / rec.RATE
+        self.project.punch_in(info["ti"], info["a"], end, take)
+        self.sel = (info["ti"], info["a"], max(end, info["b"]) if len(take) >= n else end)
+        self.set_cursor(info["a"], redraw=False)
+        msg = "Punched in: the selection was re-recorded." if len(take) >= n else f"Punched in {len(take) / rec.RATE:.1f} s (you stopped early; the rest is unchanged)."
+        if self.recorder_clipped:
+            msg += " It was too loud in places: lower the microphone volume and punch in again."
+        self._after_edit(msg)
 
     # ------------------------------------------------------------------ converting (voice changer / RVC)
     def convert_voice(self, i, preset):
@@ -903,6 +1137,12 @@ class RecorderPage(tk.Frame):
             r, self.recorder = self.recorder, None
             self.recording = False
             data = r.stop() if r is not None else np.zeros(0, dtype=np.float32)
+            if self._punch is not None:
+                self.recorder_clipped = r.clipped if r is not None else 0
+                self._finish_punch(data)
+                self.refresh_buttons()
+                self.redraw()
+                return
             if len(data) < rec.RATE // 20:
                 self.status_text = ""
                 self.say("Nothing was recorded. Check that the right microphone is picked and not muted.", True)
@@ -982,6 +1222,10 @@ class RecorderPage(tk.Frame):
                 r = self.recorder
                 self.time_lbl.config(text=fmt_time(r.seconds))
                 self._meter(r.level)
+                if self._punch is not None:
+                    self._punch_tick(r)
+                    if self.recording:
+                        self.draw_head()
                 if r.silent_for() > 3.0 and r.seconds < 1.0:
                     self.say("Recording, but no sound is arriving. Is this the right microphone, and is it unmuted?", True)
                 elif r.seconds > 0.5 and r.peak < 0.002 and r.seconds > 4:

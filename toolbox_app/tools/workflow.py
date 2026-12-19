@@ -10,6 +10,7 @@ import math
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox, ttk
 
 from toolbox_app import dpi, notify, resizer
@@ -20,6 +21,43 @@ from toolbox_app.menu import popup, themed_menu
 from toolbox_app.theme import PALETTES, ToggleSwitch
 
 NODE_W, NODE_H, HDR = 196, 70, 24
+
+
+def clip_lines(text, measure, max_width, max_lines):
+    """`text` as at most `max_lines` lines that each fit `max_width` (measure(str) -> pixels): words wrap, and what does not fit is
+    cut off with an ellipsis, so a long description can never run out of its box."""
+    words = str(text or "").split()
+    lines, cur = [], ""
+    for i, w in enumerate(words):
+        trial = (cur + " " + w).strip()
+        if measure(trial) <= max_width:
+            cur = trial
+            continue
+        if cur:
+            lines.append(cur)
+            cur = ""
+        while measure(w) > max_width and len(w) > 1:        # one word longer than the box: break it
+            k = len(w)
+            while k > 1 and measure(w[:k]) > max_width:
+                k -= 1
+            lines.append(w[:k])
+            w = w[k:]
+        cur = w
+    if cur:
+        lines.append(cur)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = lines[-1]
+        while last and measure(last + "\u2026") > max_width:
+            last = last[:-1].rstrip()
+        lines[-1] = last + "\u2026"
+    return lines
+
+
+def plus_sign(c, cx, cy, size, color, width, tags):
+    """A "+" drawn as two lines, so it is exactly in the middle of its circle (a letter sits a little low or high, depending on the font)."""
+    c.create_line(cx - size, cy, cx + size, cy, fill=color, width=width, capstyle="round", tags=tags)
+    c.create_line(cx, cy - size, cx, cy + size, fill=color, width=width, capstyle="round", tags=tags)
 PORT_R = 6.5
 GRID = 24
 ZOOM_MIN, ZOOM_MAX = 0.3, 2.5
@@ -78,6 +116,7 @@ class WorkflowTool(BaseTool):
     info = staticmethod(lambda title, text, parent: messagebox.showinfo(title, text, parent=parent))
 
     def __init__(self, parent, on_back):
+        self._font_cache = {}
         super().__init__(parent, on_back)
         self.pal = PALETTES["light"]
         self.workflows = we.load_all()
@@ -393,7 +432,7 @@ class WorkflowTool(BaseTool):
             mx, my = pts[mid], pts[mid + 1]
             r = max(7, 8 * z)
             c.create_oval(mx - r, my - r, mx + r, my + r, fill=pal["surface"], outline=line, width=1.5, tags=("g", f"eplus:{idx}"))
-            c.create_text(mx, my, text="+", fill=pal["fg"], font=("Segoe UI", max(8, int(10 * z)), "bold"), tags=("g", f"eplus:{idx}"))
+            plus_sign(c, mx, my, r * 0.45, pal["fg"], max(1.5, 1.6 * z), ("g", f"eplus:{idx}"))
         # blocks
         for n in wf["nodes"]:
             self._draw_node(n)
@@ -439,8 +478,14 @@ class WorkflowTool(BaseTool):
             title = b["name"] if b else "Unknown block"
             c.create_text(sx + 30 * z, sy + hdr / 2, text=title if len(title) <= 23 else title[:22] + "…", anchor="w", fill="#ffffff",
                           font=("Segoe UI", fs, "bold"), tags=tag)
-            c.create_text(sx + 14 * z, sy + hdr + 6 * z, text=we.summary(n), anchor="nw", fill=pal["muted"], font=("Segoe UI", max(7, int(8 * z))),
-                          width=(NODE_W - 90) * z, tags=tag)
+            sfont = ("Segoe UI", max(7, int(8 * z)))
+            f = self._font_cache.get(sfont)
+            if f is None:
+                f = self._font_cache[sfont] = tkfont.Font(family=sfont[0], size=sfont[1])
+            room = h - hdr - 10 * z                                        # the part of the box under the title
+            max_lines = max(1, int(room // max(1, f.metrics("linespace"))))
+            text = "\n".join(clip_lines(we.summary(n), f.measure, (NODE_W - 36) * z, max_lines))
+            c.create_text(sx + 14 * z, sy + hdr + 6 * z, text=text, anchor="nw", fill=pal["muted"], font=sfont, tags=tag)
         bad = [t for nid, t in we.problems(self.wf) if nid == n["id"]]
         if bad:
             c.create_oval(sx + w - 16 * z, sy + 4 * z, sx + w - 4 * z, sy + 16 * z, fill="#ef4444", outline="", tags=tag)
@@ -464,7 +509,7 @@ class WorkflowTool(BaseTool):
                 rr = max(7, 9 * z)
                 tg = ("g", f"plus:{n['id']}:{port}")
                 c.create_oval(lx - rr, py - rr, lx + rr, py + rr, fill=pal["surface"], outline=pal["accent"], width=2, tags=tg)
-                c.create_text(lx, py, text="+", fill=pal["accent"], font=("Segoe UI", max(8, int(11 * z)), "bold"), tags=tg)
+                plus_sign(c, lx, py, rr * 0.5, pal["accent"], max(1.8, 2 * z), tg)
 
     # ------------------------------------------------------------------ hit testing and the mouse
     def _hit(self, x, y):

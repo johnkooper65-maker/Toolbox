@@ -476,6 +476,7 @@ class SoundboardTool(BaseTool):
         self.cable_btn.pack(side="left", padx=(8, 0))
         self.audio_msg = tk.Label(p, text="", anchor="w", justify="left", wraplength=560, fg="#666666")
         self.audio_msg.pack(fill="x", pady=(8, 0))
+        self.feedback_btn = tk.Button(p, text="Unmute the microphone", padx=10, command=self.clear_feedback)   # shown only after a howl
         tk.Label(p, text="To use the sounds as a microphone in Discord, a game or a call: install the free VB-Cable, pick "
                          "\"CABLE Input\" above, pick your real microphone under \"Mix in\", tick the speakers box so "
                          "you hear the sounds too, and choose \"CABLE Output\" as the microphone in that program. "
@@ -838,6 +839,27 @@ class SoundboardTool(BaseTool):
             self.audio_msg.config(text=why + " Pick the output again (or press \"Refresh the lists\") to start it.", fg="#b42318")
             self._summary()
 
+    def _feedback_alert(self, m):
+        """The mixer heard a howl (the microphone picking up its own sound from the speakers) and muted the microphone."""
+        m._feedback_told = True
+        self.audio_msg.config(text="Feedback! The microphone was picking up its own sound from the speakers, so Toolbox muted it. "
+                                   "Use headphones, or turn the speakers (and \"Also play on my speakers\") down, then unmute it.", fg="#b42318")
+        if not self.feedback_btn.winfo_ismapped():
+            self.feedback_btn.pack(anchor="w", pady=(4, 0), after=self.audio_msg)
+        try:
+            self.voice_page.live.config(text="The microphone is muted: Toolbox heard feedback (a howl). Unmute it on the Soundboard tab "
+                                             "once you use headphones.", fg="#b42318")
+        except Exception:                                                # noqa: BLE001
+            pass
+
+    def clear_feedback(self):
+        m = self.mixer
+        if m is not None:
+            m.clear_feedback()
+            m._feedback_told = False
+        self.feedback_btn.pack_forget()
+        self.audio_msg.config(text="The microphone is back on.", fg="#666666")
+
     def _tick(self):
         if not self.alive:
             return
@@ -847,6 +869,8 @@ class SoundboardTool(BaseTool):
                 self._revive(m)
             else:
                 self.grid_canvas.set_playing(m.playing_ids())
+                if m.feedback_muted and not getattr(m, "_feedback_told", False):
+                    self._feedback_alert(m)
                 if m.monitor_error and not getattr(m, "_monitor_told", False):
                     m._monitor_told = True
                     self.audio_msg.config(text=m.monitor_error + " Your voice and sounds still go to the main output.", fg="#b42318")
@@ -1288,6 +1312,9 @@ class SoundboardTool(BaseTool):
         if tab == "recorder" and os.path.isfile(str(path)):
             self.notebook.select(self.tab_rec)
             return self.ensure_recorder().open_sound(str(path))
+        if tab == "transcribe" and os.path.isfile(str(path)):
+            self.notebook.select(self.tab_trans)
+            return bool(self.ensure_transcriber().open_file(str(path)))
         return self.open_file(path)
 
     def shutdown(self):

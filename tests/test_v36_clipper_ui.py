@@ -118,7 +118,7 @@ until(lambda: tool.rec is not None and tool.rec.running, 10)
 check("and it is running again with the new length", tool.rec is not None and tool.rec.settings["buffer_seconds"] == 30)
 tool.set_value("accent", "#e11d48"); pump(.2)
 check("accent colour", tool.cfg["accent"] == "#e11d48" and tool.save_btn.cget("bg") == "#e11d48")
-tool.set_value("fps", 144); check("nonsense falls back", tool.cfg["fps"] == 30)
+tool.set_value("fps", 145); check("nonsense falls back", tool.cfg["fps"] == 60)
 pump(1.5)
 # hotkeys
 tool.set_hotkey("save", {"id": "ctrl|key:f5", "label": "Ctrl+F5"})

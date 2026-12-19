@@ -553,14 +553,13 @@ class ClipperTool(BaseTool):
             m.grab_release()
 
     def play(self, path):
+        """Open a clip in Toolbox's own viewer, whatever Windows has as the default video program (that setting is never touched)."""
         if type(self).opener is not None:
             return type(self).opener(path)
         try:
-            if sys.platform.startswith("win"):
-                os.startfile(path)                               # noqa: S606 - the person's own clip, in their video player
-            else:
-                subprocess.Popen(["xdg-open", path])
-        except OSError:
+            from toolbox_app import viewer
+            viewer.spawn_view(path)
+        except Exception:                                        # noqa: BLE001
             messagebox.showinfo("Clipper", "That clip could not be opened.", parent=self)
         return True
 
@@ -649,7 +648,10 @@ class ClipperTool(BaseTool):
 
         box = section("The replay buffer", "Toolbox keeps this much of the latest screen in small temporary files and throws the oldest away. Press the key to keep it as a clip.")
         choice(box, "How much to keep", "buffer_seconds", BUFFER_LABELS)
-        choice(box, "Smoothness (frames/second)", "fps", {30: "30", 60: "60"})
+        choice(box, "Smoothness (frames/second)", "fps", {f: str(f) for f in ce.FPS_CHOICES})
+        check(box, "Use the fast screen grabber above 60 frames a second", "fast_grabber")
+        tk.Label(box, text="Above 60 frames a second the main screen is recorded with Windows' desktop duplication (the normal grabber can't keep up). "
+                 "If a recording does not start at 90 - 240, untick this or pick 60.", font=("Segoe UI", 8), fg="#666666", anchor="w", justify="left", wraplength=560).pack(fill="x")
         choice(box, "Picture size", "height", HEIGHT_LABELS)
         choice(box, "Quality", "quality", QUALITY_LABELS)
         self.encoder_box = choice(box, "Video encoder", "encoder", {k: ce.ENCODER_NAMES[k] for k in ce.ENCODER_CHOICES})
@@ -673,6 +675,14 @@ class ClipperTool(BaseTool):
         box = section("Sound")
         check(box, "The computer's sound (what you hear)", "audio_system")
         check(box, "My microphone", "audio_mic")
+        r = line(box, "Which microphone")
+        self.mic_names = ["The computer's default"]
+        self.mic_var = tk.StringVar(value=self.cfg.get("mic_device") or self.mic_names[0])
+        self.mic_box = ttk.Combobox(r, state="readonly", width=40, values=self.mic_names, textvariable=self.mic_var)
+        self.mic_box.pack(side="left")
+        self.mic_box.bind("<<ComboboxSelected>>", lambda e: self.set_value("mic_device", "" if self.mic_var.get() == self.mic_names[0] else self.mic_var.get()))
+        tk.Button(r, text="Look again", padx=8, command=self.fill_mics).pack(side="left", padx=6)
+        self.fill_mics()
         r = line(box, "Computer sound volume")
         self.sys_gain = tk.Scale(r, from_=0, to=200, orient="horizontal", length=200, showvalue=True, command=lambda v: self.set_value("system_gain", float(v) / 100))
         self.sys_gain.set(int(self.cfg["system_gain"] * 100))
@@ -893,6 +903,32 @@ class ClipperTool(BaseTool):
                 self.post("start_failed", f"The replay buffer could not start: {e}")
         threading.Thread(target=work, daemon=True).start()
 
+    def fill_mics(self):
+        """Lists the microphones in the background (opening the sound library can take a moment)."""
+        def work():
+            names = []
+            try:
+                factory = type(self).audio_factory if type(self).audio_factory is not None else self._real_backend
+                backend = factory()
+                if backend is not None:
+                    names = [d.name for d in backend.inputs()]
+            except Exception:                                     # noqa: BLE001
+                names = []
+            self.post("mics", names)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_mics(self, names):
+        first = "The computer's default"
+        chosen = self.cfg.get("mic_device") or ""
+        if chosen and chosen not in names:
+            names = names + [chosen]                              # a microphone that is not plugged in right now stays in the list
+        self.mic_names = [first] + list(names)
+        try:
+            self.mic_box.config(values=self.mic_names)
+            self.mic_var.set(chosen or first)
+        except tk.TclError:
+            pass
+
     @staticmethod
     def _real_backend():
         from toolbox_app import audio_engine as ae
@@ -1090,6 +1126,8 @@ class ClipperTool(BaseTool):
                 self.toggle_recording()
             elif msg[1] == ce.KEY_SHOW:
                 system.requests.put("open:Clipper")
+        elif kind == "mics":
+            self._show_mics(msg[1])
         elif kind == "encoders":
             found = msg[1]
             type(self).encoder_cache = type(self).encoder_cache or (found or None)

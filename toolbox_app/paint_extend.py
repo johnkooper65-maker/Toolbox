@@ -42,6 +42,8 @@ class ExtendTab(tk.Frame):
         self.vars = {s: tk.StringVar(value="0") for s in SIDES}
         self.method = tk.StringVar(value="ai")
         self.versions = tk.StringVar(value="1")
+        self.profile = tk.StringVar(value=ee.PROFILES["auto"]["label"])
+        self.profile_note = tk.StringVar(value=ee.PROFILES["auto"]["note"])
         self.anchor = (0.5, 0.5)
         self.status_var = tk.StringVar(value="Pick a picture to begin.")
         self.model_var = tk.StringVar(value="")
@@ -54,10 +56,51 @@ class ExtendTab(tk.Frame):
         self.after(150, self._poll)
 
     # ------------------------------------------------------------ building
+    def _left_resized(self, _e=None):
+        """Keep the scroll area as tall as the column, and hide the bar when everything fits."""
+        try:
+            self.left_canvas.update_idletasks()
+            need = self.left_canvas.bbox("all")
+            height = self.left_canvas.winfo_height()
+            total = max(need[3] if need else 0, height)
+            self.left_canvas.configure(scrollregion=(0, 0, 306, total))
+            if need and need[3] > height + 1:
+                self.left_bar.pack(side="right", fill="y", before=self.left_canvas)
+            else:
+                self.left_bar.pack_forget()
+                self.left_canvas.yview_moveto(0)
+        except tk.TclError:
+            pass
+
+    def _left_wheel(self, e):
+        if self.left_bar.winfo_ismapped():
+            self.left_canvas.yview_scroll(-1 if e.delta > 0 else 1, "units")
+
+    def show_bottom(self):
+        """Scroll the left column down so the progress bar and Cancel show."""
+        try:
+            self.update_idletasks()
+            if self.left_bar.winfo_ismapped():
+                self.left_canvas.yview_moveto(1.0)
+        except tk.TclError:
+            pass
+
     def _build(self):
-        left = tk.Frame(self, width=310)
-        left.pack(side="left", fill="y", padx=(12, 6), pady=12)
-        left.pack_propagate(False)
+        # the left column scrolls, so Cancel and the status line are reachable in a short window too
+        holder = tk.Frame(self, width=330)
+        holder.pack(side="left", fill="y", padx=(12, 6), pady=12)
+        holder.pack_propagate(False)
+        self.left_canvas = tk.Canvas(holder, highlightthickness=0, bd=0, width=310)
+        self.left_bar = ttk.Scrollbar(holder, orient="vertical", command=self.left_canvas.yview)
+        self.left_canvas.configure(yscrollcommand=self.left_bar.set)
+        self.left_bar.pack(side="right", fill="y")
+        self.left_canvas.pack(side="left", fill="both", expand=True)
+        left = tk.Frame(self.left_canvas)
+        self.left_win = self.left_canvas.create_window(0, 0, window=left, anchor="nw", width=306)
+        left.bind("<Configure>", self._left_resized)
+        self.left_canvas.bind("<Configure>", self._left_resized)
+        self.left_canvas.bind("<Enter>", lambda e: self.left_canvas.bind_all("<MouseWheel>", self._left_wheel))
+        self.left_canvas.bind("<Leave>", lambda e: self.left_canvas.unbind_all("<MouseWheel>"))
         self._step(left, "1", "Your picture")
         row = tk.Frame(left)
         row.pack(fill="x", pady=(2, 2))
@@ -109,7 +152,15 @@ class ExtendTab(tk.Frame):
         tk.Button(quick, text="Reset", font=(UI, 9), command=self.reset_ext).pack(side="right")
 
         self._step(left, "3", "Let the AI imagine it")
-        for value, text in (("ai", "AI  (best: continues sky, walls, ground, water ...)"), ("quick", "Quick  (no download, softer, for plain backgrounds)")):
+        prow = tk.Frame(left)
+        prow.pack(fill="x", pady=(0, 2))
+        tk.Label(prow, text="Picture type").pack(side="left")
+        self.profile_box = ttk.Combobox(prow, textvariable=self.profile, values=[ee.PROFILES[k]["label"] for k in ee.PROFILE_ORDER],
+                                        width=26, state="readonly")
+        self.profile_box.pack(side="left", padx=6)
+        self.profile_box.bind("<<ComboboxSelected>>", lambda e: self.profile_changed())
+        tk.Label(left, textvariable=self.profile_note, anchor="w", justify="left", wraplength=300, fg="#666666", font=(UI, 8)).pack(fill="x", pady=(0, 2))
+        for value, text in (("ai", "AI  (best: sky, walls, ground, water ...)"), ("quick", "Quick  (no download, for plain backgrounds)")):
             tk.Radiobutton(left, text=text, value=value, variable=self.method, anchor="w", justify="left", wraplength=290,
                            command=self.refresh_model).pack(fill="x")
         self.model_label = tk.Label(left, textvariable=self.model_var, anchor="w", justify="left", wraplength=290, fg="#666666")
@@ -307,6 +358,19 @@ class ExtendTab(tk.Frame):
             self.say("The AI was removed from this PC.")
         self.refresh_model()
 
+    def profile_key(self):
+        """"auto", "photo" or "anime": the picture type that is chosen."""
+        want = self.profile.get()
+        return next((k for k in ee.PROFILE_ORDER if ee.PROFILES[k]["label"] == want or k == want), "auto")
+
+    def set_profile(self, key):
+        key = key if key in ee.PROFILES else "auto"
+        self.profile.set(ee.PROFILES[key]["label"])
+        self.profile_changed()
+
+    def profile_changed(self):
+        self.profile_note.set(ee.PROFILES[self.profile_key()]["note"])
+
     # ------------------------------------------------------------ making it
     def start(self):
         if self.busy:
@@ -337,6 +401,7 @@ class ExtendTab(tk.Frame):
         self.mode = "result"
         self.results, self.sel = [], 0
         src, ext = self.src.copy(), list(self.ext)
+        profile = self.profile_key()
         self.update_controls()
         self.progress_start()
         self.say("The AI is imagining the new edges..." if mode == "ai" else "Extending...")
@@ -348,7 +413,7 @@ class ExtendTab(tk.Frame):
                 for v in range(count):
                     if self.cancel.is_set():
                         raise Cancelled()
-                    out = self.engine.extend(src, ext, mode=mode, session=session, variant=v,
+                    out = self.engine.extend(src, ext, mode=mode, session=session, variant=v, profile=profile,
                                              progress=lambda i, n, v=v: self.q.put(("p", (v * n + i) / float(count * n))), cancel=self.cancel)
                     if not any(not self.engine.differs(out, m, 0.5) for m in made):          # a version that looks like one we have is no new choice
                         made.append(out)
@@ -505,6 +570,7 @@ class ExtendTab(tk.Frame):
         self.progress["value"] = 0
         self.progress.pack(fill="x", pady=(4, 0), after=self.go_btn)
         self.cancel_btn.pack(fill="x", pady=(4, 0), after=self.progress)
+        self.after(50, self.show_bottom)
 
     def progress_stop(self):
         self.progress.pack_forget()

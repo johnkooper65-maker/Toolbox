@@ -6,6 +6,7 @@ too, so you hear them yourself.  Talking to Windows is done through the same bac
 (audio_engine.PawBackend); everything else works on any object with the same few methods, so it is tested without
 sound hardware."""
 import json
+import math
 import os
 import re
 import subprocess
@@ -373,6 +374,71 @@ class Voice:
         self.sid, self.data, self.gain, self.pos = sid, data, gain, 0
 
 
+class FeedbackGuard:
+    """Hears a microphone howl (the microphone picking up the speakers that play the microphone). A real howl is one pure tone that gets
+    louder and louder, or one that has already run into the top and stays there; speech, music and noise are neither. Feed it the sound
+    of the microphone as it goes into the mix (frames x channels, 16 bit numbers); feed() returns True the moment it hears a howl."""
+    WINDOW = 4800                    # 0.1 s at 48 kHz
+    HISTORY = 12                     # windows looked at (1.2 s)
+
+    def __init__(self, rate=RATE):
+        self.rate = rate
+        self._buf = []
+        self._n = 0
+        self.levels = deque(maxlen=self.HISTORY)       # (rms 0..1, peak 0..1, tonal 0..1) per window
+        self.tripped = False
+
+    def reset(self):
+        self._buf, self._n = [], 0
+        self.levels.clear()
+        self.tripped = False
+
+    @staticmethod
+    def _tonal(mono):
+        """How much of the sound is in one narrow peak of the spectrum (1 = a pure tone, ~0.05 = noise or speech)."""
+        n = len(mono)
+        if n < 512:
+            return 0.0
+        spec = np.abs(np.fft.rfft(mono * np.hanning(n))) ** 2
+        spec[:3] = 0.0                                          # no steady hum offset
+        total = float(spec.sum())
+        if total <= 0:
+            return 0.0
+        k = int(np.argmax(spec))
+        return float(spec[max(0, k - 3):k + 4].sum() / total)
+
+    def feed(self, frames):
+        if self.tripped:
+            return True
+        x = np.asarray(frames, dtype=np.float32)
+        mono = (x.mean(axis=1) if x.ndim == 2 else x) / 32768.0
+        self._buf.append(mono)
+        self._n += len(mono)
+        if self._n < self.WINDOW:
+            return False
+        w = np.concatenate(self._buf)[: self.WINDOW] if self._n >= self.WINDOW else np.concatenate(self._buf)
+        rest = np.concatenate(self._buf)[self.WINDOW:]
+        self._buf, self._n = ([rest] if len(rest) else []), len(rest)
+        rms = float(np.sqrt(np.mean(w * w)))
+        self.levels.append((rms, float(np.abs(w).max()), self._tonal(w) if rms > 0.01 else 0.0))
+        self.tripped = self._howling()
+        return self.tripped
+
+    def _howling(self):
+        lv = list(self.levels)
+        # a howl that has hit the ceiling: loud, one tone, for half a second
+        if len(lv) >= 6 and all(r > 0.22 and t >= 0.5 for r, _p, t in lv[-6:]) and max(p for _r, p, _t in lv[-6:]) >= 0.9:
+            return True
+        # a howl that is building up: one tone, 8 dB louder than 0.7 s ago, never getting quieter on the way
+        if len(lv) >= 8:
+            last = lv[-8:]
+            db = [20.0 * math.log10(max(r, 1e-5)) for r, _p, _t in last]
+            steps_up = sum(1 for a, b in zip(db, db[1:]) if b >= a - 1.0)
+            if last[-1][0] > 0.04 and db[-1] - db[0] >= 8.0 and steps_up >= 6 and all(t >= 0.4 for _r, _p, t in last[-4:]):
+                return True
+        return False
+
+
 class Mixer:
     """Plays sounds into `out`; with `mic` the sound of that microphone is mixed in; with `monitor` the sounds (not the
     microphone) are also played there.  start() opens the devices, stop() closes them."""
@@ -412,6 +478,15 @@ class Mixer:
         self.mix_errors = 0                   # times mixing a block failed (the block was skipped, the sound carried on)
         self.monitor_error = ""               # the speakers output stopped; the main output (the cable) carries on without it
         self._hold_since = 0.0
+        self.guard = FeedbackGuard()
+        self.guard_on = True                  # listen for a howl (microphone -> speakers -> microphone) and mute the microphone when one starts
+        self.feedback_muted = False           # the microphone was muted by the guard
+        self.feedback_count = 0
+
+    def clear_feedback(self):
+        """The person fixed it (headphones, speakers down): let the microphone through again and listen again."""
+        self.guard.reset()
+        self.feedback_muted = False
 
     def report(self):
         """What the mixer has done so far, for the 'check the voice path' button: plain numbers, no judgement."""
@@ -422,7 +497,8 @@ class Mixer:
                 "seconds": max(0.0, time.time() - self._mic_started) if self._mic_started else 0.0,
                 "voice": self.mic_processor is not None, "mic_volume": self.mic_volume,
                 "voice_errors": self.voice_errors, "voice_last_error": self.voice_last_error, "mix_errors": self.mix_errors,
-                "monitor_error": self.monitor_error, "mic_hold": bool(self.mic_hold)}
+                "monitor_error": self.monitor_error, "mic_hold": bool(self.mic_hold),
+                "feedback_muted": self.feedback_muted, "feedback_count": self.feedback_count}
 
     def mic_silent_seconds(self):
         """How long the microphone has delivered nothing but silence (0 when there is no microphone or it was heard lately)."""
@@ -642,6 +718,12 @@ class Mixer:
                         mic = self._take_mic()
                         if mic is not None:
                             self.mic_passed += 1
+                            if self.feedback_muted:
+                                mic = mic * 0.0
+                            elif self.guard_on and not self.mic_hold and self.guard.feed(mic * self.mic_volume):
+                                self.feedback_muted = True                       # a howl: the microphone goes quiet by itself
+                                self.feedback_count += 1
+                                mic = mic * 0.0
                             mix = sounds if self.mic_hold else sounds + mic * self.mic_volume
                             if self.monitor_voice:
                                 heard = mix if self.monitor_sounds else (mix - sounds)

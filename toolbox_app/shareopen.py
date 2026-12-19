@@ -96,6 +96,98 @@ def download(base, rel, dest_dir, progress=None, cancel=None):
     return target
 
 
+def _unzip_safely(zip_path, into):
+    """Unpack a ZIP into a new folder inside `into` (named after the zip, never an existing one). Nothing can land outside it."""
+    import zipfile
+    stem = Path(zip_path).stem
+    target = Path(fe.unique_path(str(into), fe.safe_name(stem)))
+    target.mkdir(parents=True)
+    root = os.path.realpath(target)
+    with zipfile.ZipFile(zip_path) as zf:
+        for info in zf.infolist():
+            dest = os.path.realpath(os.path.join(root, *[p for p in info.filename.replace("\\", "/").split("/") if p not in ("", ".", "..")]))
+            if dest != root and not dest.startswith(root + os.sep):
+                continue
+            if info.is_dir():
+                os.makedirs(dest, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with zf.open(info) as src, open(dest, "wb") as out:
+                while True:
+                    block = src.read(CHUNK)
+                    if not block:
+                        break
+                    out.write(block)
+    return str(target)
+
+
+def download_folder(base, rel, dest_dir, progress=None, cancel=None, unpack=True):
+    """Save a whole folder of the share into dest_dir. The share packs it into one ZIP while it sends it (nothing for the sharing PC to
+    do); an older share that can't is read file by file instead. Returns the path of the new folder (or of the ZIP when unpack is off)."""
+    rel = "/".join(p for p in rel.split("/") if p)
+    url = base + "/".join(quote(p) for p in rel.split("/") if p) + ("/" if rel else "") + "?zip=1"
+    with _get(url, 30) as r:
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        if "zip" in ctype:
+            name = fe.safe_name((rel.rsplit("/", 1)[-1] if rel else "shared-files")) + ".zip"
+            target = fe.unique_path(dest_dir, name)
+            part = target + ".part"
+            try:
+                with open(part, "wb") as fh:
+                    done = 0
+                    while True:
+                        if cancel is not None and cancel.is_set():
+                            raise ShareError("Cancelled.")
+                        block = r.read(CHUNK)
+                        if not block:
+                            break
+                        fh.write(block)
+                        done += len(block)
+                        if progress:
+                            progress(done, 0)
+                os.replace(part, target)
+            except (OSError, ShareError):
+                try:
+                    os.remove(part)
+                except OSError:
+                    pass
+                raise
+            if not unpack:
+                return target
+            try:
+                folder = _unzip_safely(target, dest_dir)
+            except Exception as e:                                       # noqa: BLE001
+                raise ShareError("The ZIP came down, but could not be unpacked (%s). It is saved as %s." % (e, target)) from None
+            try:
+                os.remove(target)
+            except OSError:
+                pass
+            return folder
+    # an older share: walk the folder and fetch each file
+    root = Path(fe.unique_path(dest_dir, fe.safe_name(rel.rsplit("/", 1)[-1] if rel else "shared-files")))
+    root.mkdir(parents=True)
+    _fetch_tree(base, rel, root, progress, cancel)
+    return str(root)
+
+
+def _fetch_tree(base, rel, folder, progress, cancel):
+    for e in list_dir(base, rel)["entries"]:
+        if cancel is not None and cancel.is_set():
+            raise ShareError("Cancelled.")
+        sub = "/".join(p for p in (rel, e["name"]) if p)
+        if e["dir"]:
+            child = folder / fe.safe_name(e["name"])
+            child.mkdir(exist_ok=True)
+            try:
+                _fetch_tree(base, sub, child, progress, cancel)
+            except ShareError as err:
+                if str(err) == "Cancelled.":
+                    raise
+                # a folder the share lists but won't open (a link that leads outside the shared folder): the rest still comes
+        else:
+            download(base, sub, str(folder), progress, cancel)
+
+
 def upload(base, path, progress=None, cancel=None):
     """Send one file to a share that allows uploads."""
     size = os.path.getsize(path)
@@ -202,6 +294,8 @@ class ShareWindow(tk.Toplevel):
         row.pack(fill="x", padx=8)
         self.down_btn = tk.Button(row, text="Download selected", command=self.download_selected, state="disabled")
         self.down_btn.pack(side="left")
+        self.folder_btn = tk.Button(row, text="Download folder", command=self.download_folder_clicked, state="disabled")
+        self.folder_btn.pack(side="left", padx=(6, 0))
         self.send_btn = tk.Button(row, text="Send a file...", command=self.send_file, state="disabled")
         self.send_btn.pack(side="left", padx=6)
         tk.Label(row, text="Save into:").pack(side="left", padx=(12, 2))
@@ -265,6 +359,7 @@ class ShareWindow(tk.Toplevel):
         self.path_label.config(text="/" + self.rel)
         self.up_btn.config(state="normal" if self.rel else "disabled")
         self.down_btn.config(state="normal" if data.get("download") else "disabled")
+        self.folder_btn.config(state="normal" if data.get("download") else "disabled")
         self.send_btn.config(state="normal" if data.get("upload") else "disabled")
         self.say(f"{len(data['entries'])} item(s)." + ("" if data.get("download") else " Downloading is switched off here."))
 
@@ -311,6 +406,32 @@ class ShareWindow(tk.Toplevel):
         jobs.QUEUE.submit("File server", jobs.title_for("Download", [n for n in files]), run, cancel, owner=None,
                           result_path=dest)
         self.say(f"Downloading {len(files)} file(s) - see the Jobs window.")
+
+    def download_folder_clicked(self):
+        """The selected folders - or, with nothing selected, the folder that is open - come down packed as one ZIP and are unpacked here."""
+        folders = [s[2:] for s in self.tree.selection() if s.startswith("d:")]
+        rel = self.rel
+        targets = ["/".join(p for p in (rel, n) if p) for n in folders] or [rel]
+        dest, base = self.dest.get().strip(), self.base
+        try:
+            Path(dest).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            self.say("That save folder can't be used.")
+            return
+        cancel = threading.Event()
+
+        def run():
+            job = jobs.current()
+            made = []
+            for i, t in enumerate(targets):
+                if job is not None:
+                    job.message = "Downloading the folder %s (%d of %d)" % (t.rsplit("/", 1)[-1] or "everything", i + 1, len(targets))
+                made.append(download_folder(base, t, dest, None, cancel))
+            return made
+
+        label = [n for n in folders] or [rel.rsplit("/", 1)[-1] or "everything"]
+        jobs.QUEUE.submit("File server", jobs.title_for("Download folder", label), run, cancel, owner=None, result_path=dest)
+        self.say("Downloading %d folder(s) as ZIP - see the Jobs window." % len(targets))
 
     def send_file(self):
         path = filedialog.askopenfilename(parent=self, title="Send a file to this share")

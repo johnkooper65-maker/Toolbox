@@ -8,6 +8,7 @@ import re
 import secrets
 import socket
 import threading
+import zipfile
 import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -101,8 +102,10 @@ a.row{display:flex;justify-content:space-between;gap:10px;padding:13px 14px;bord
 a.row:last-child{border-bottom:0}a.row:active{background:#eef3ff}.size{color:#667;white-space:nowrap}
 .up{padding:14px}.up button,.up label{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:11px 16px;font-size:16px}
 .up input{display:none}.bar{height:8px;background:#e5e7eb;border-radius:4px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:#16a34a}
+.rw{display:flex;border-bottom:1px solid #eee}.rw:last-child{border-bottom:0}.rw a.row{flex:1;border-bottom:0}
+.zip{padding:13px 14px;color:#2563eb;text-decoration:none;font-weight:600;white-space:nowrap}.zipall{display:block;margin:10px 0;padding:12px 14px;background:#2563eb;color:#fff;border-radius:10px;text-align:center;text-decoration:none;font-weight:600}
 .msg{color:#667;padding:14px}.crumbs{padding:6px 14px;font-size:14px}.crumbs a{color:#2563eb}
-@media(prefers-color-scheme:dark){body{background:#14171c;color:#e6e8eb}.card{background:#1d2128}a.row{border-color:#2b3038}.size,.msg{color:#9aa}.bar{background:#2b3038}}
+@media(prefers-color-scheme:dark){body{background:#14171c;color:#e6e8eb}.card{background:#1d2128}a.row,.rw{border-color:#2b3038}.size,.msg{color:#9aa}.bar{background:#2b3038}}
 </style></head><body><header><h1>Shared files</h1><small>__EXPIRES__</small></header><main>
 __BODY__
 </main></body></html>"""
@@ -238,7 +241,11 @@ class FileServer:
             full = os.path.join(path, n)
             link = base + quote("/".join([p for p in (rel, n) if p]))
             if os.path.isdir(full):
-                rows.append('<a class="row" href="%s/"><span>\U0001F4C1 %s</span><span class="size">folder</span></a>' % (link, html.escape(n)))
+                if self.can_download:
+                    rows.append('<div class="rw"><a class="row" href="%s/"><span>\U0001F4C1 %s</span><span class="size">folder</span></a>'
+                                '<a class="zip" href="%s/?zip=1" title="Download this folder as one ZIP file">ZIP</a></div>' % (link, html.escape(n), link))
+                else:
+                    rows.append('<a class="row" href="%s/"><span>\U0001F4C1 %s</span><span class="size">folder</span></a>' % (link, html.escape(n)))
             elif os.path.isfile(full) and self.can_download:
                 try:
                     size = human(os.path.getsize(full))
@@ -254,6 +261,9 @@ class FileServer:
             acc.append(part)
             crumbs.append('<a href="%s%s/">%s</a>' % (base, quote("/".join(acc)), html.escape(part)))
         body = ['<div class="crumbs">%s</div>' % " / ".join(crumbs)]
+        if self.can_download and rows:
+            label = "this folder" if rel else "everything"
+            body.append('<a class="zipall" href="%s%s?zip=1">\u2B07 Download %s as one ZIP file</a>' % (base, quote(rel) + "/" if rel else "", label))
         body.append('<div class="card">%s</div>' % ("".join(rows) if rows else '<div class="msg">This folder is empty.</div>'))
         if not self.can_download:
             body.insert(1, '<div class="msg">Downloading is switched off.</div>')
@@ -279,7 +289,28 @@ class FileServer:
                     entries.append({"name": n, "dir": False, "size": os.path.getsize(full)})
                 except OSError:
                     pass
-        return json.dumps({"toolbox_share": 1, "download": self.can_download, "upload": self.can_upload, "entries": entries})
+        return json.dumps({"toolbox_share": 1, "download": self.can_download, "upload": self.can_upload, "zip": 1, "entries": entries})
+
+    def zip_members(self, path):
+        """(real path, name inside the ZIP) for every file below a shared folder: nothing outside the shared folder (a link that points
+        elsewhere is skipped), no half finished uploads."""
+        out = []
+        top = os.path.realpath(path)
+        for dirpath, dirnames, filenames in os.walk(top, followlinks=False):
+            dirnames.sort(key=str.lower)
+            for n in sorted(filenames, key=str.lower):
+                full = os.path.join(dirpath, n)
+                real = os.path.realpath(full)
+                if n.endswith(".part") or not os.path.isfile(real):
+                    continue
+                if real != self.root and not real.startswith(self.root + os.sep):
+                    continue
+                out.append((real, os.path.relpath(full, top).replace(os.sep, "/")))
+        return out
+
+    def zip_name(self, path):
+        name = os.path.basename(path.rstrip("\\/")) if os.path.realpath(path) != self.root else "shared-files"
+        return safe_name(name or "shared-files") + ".zip"
 
     def save_upload(self, name, rfile, length):
         """Store an upload (read from rfile, `length` bytes) in the shared folder under a safe, unused name. Returns the
@@ -319,6 +350,32 @@ def _span(secs):
     if secs >= 60:
         return "%d min" % (secs // 60 + (1 if secs % 60 else 0))
     return "%d s" % secs
+
+
+class _ChunkedOut:
+    """A write-only stream that sends what is written as HTTP chunks (a ZIP can be written to it while it is being made)."""
+
+    def __init__(self, wfile):
+        self.wfile = wfile
+        self.sent = 0
+
+    def write(self, data):
+        if not data:
+            return 0
+        data = bytes(data)
+        self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
+        self.sent += len(data)
+        return len(data)
+
+    def flush(self):
+        try:
+            self.wfile.flush()
+        except (OSError, ValueError):
+            pass
+
+    def finish(self):
+        self.wfile.write(b"0\r\n\r\n")
+        self.flush()
 
 
 def _make_handler(server):
@@ -366,6 +423,10 @@ def _make_handler(server):
             if real is None or not os.path.exists(real):
                 return self._send(404, b"Not found.")
             if os.path.isdir(real):
+                if "zip" in parse_qs(urlsplit(self.path).query):
+                    if not server.can_download:
+                        return self._send(403, b"Downloading is switched off.")
+                    return self._serve_zip(real)
                 if "json" in parse_qs(urlsplit(self.path).query):
                     return self._send(200, server.listing_json(real).encode("utf-8"), "application/json; charset=utf-8")
                 page = server.listing_page(rel, real).encode("utf-8")
@@ -373,6 +434,34 @@ def _make_handler(server):
             if not server.can_download:
                 return self._send(403, b"Downloading is switched off.")
             self._serve_file(real)
+
+        def _serve_zip(self, real):
+            """A folder packed into one ZIP while it is sent: nothing is made on the sharing PC first, and the other device just
+            gets a .zip (sent in pieces, so there is no size to announce up front)."""
+            name = server.zip_name(real)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Content-Disposition", "attachment; filename*=UTF-8''%s" % quote(name))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            server.log("Download folder: %s -> %s" % (name, self.client_address[0]))
+            out = _ChunkedOut(self.wfile)
+            try:
+                with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+                    for src, arc in server.zip_members(real):
+                        if server.check_expiry() or not server.can_download:
+                            raise ConnectionError("stopped")
+                        try:
+                            zf.write(src, arc)
+                        except OSError:
+                            continue                                 # a file that disappeared or is locked: the rest still comes
+                out.finish()
+                server.downloaded += 1
+            except (OSError, ConnectionError):
+                self.close_connection = True
 
         def _serve_file(self, real):
             size = os.path.getsize(real)

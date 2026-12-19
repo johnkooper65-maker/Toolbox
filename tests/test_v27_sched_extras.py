@@ -123,6 +123,23 @@ tags = [tool.h_tree.item(i, "tags") for i in tool.h_tree.get_children()]
 check("failed run is marked as a problem", tags[0] == ("problem",) or "problem" in tags[0], tags)
 tool.h_problems.set(True); tool.fill_history()
 check("only problems", len(tool.h_tree.get_children()) == 1)
+tool.h_problems.set(False); tool.fill_history()
+
+# ---- V36.1: clicking a flagged line says why
+ch = tool.h_tree.get_children()[0]
+tool.h_tree.selection_set(ch); pump(.2)
+why = tool.h_why.cget("text")
+check("V36.1 clicking a problem shows why it was flagged", "Flagged because" in why and "could not find the program" in why and "What to try" in why and "0x80070002" in why, why)
+check("V36.1 problem text is red", tool.h_why.cget("fg") == "#d9534f")
+ok_item = [i for i in tool.h_tree.get_children() if "problem" not in tool.h_tree.item(i, "tags")][0]
+tool.h_tree.selection_set(ok_item); pump(.2)
+check("V36.1 a fine line says so", "Nothing wrong" in tool.h_why.cget("text"))
+check("V36.1 explain_record engine", "event 103" in se.explain_record({"kind":"not started","result":None,"task":"x","when":"w"}) and "exit code 7" in se.explain_record({"kind":"ran","result":7,"task":"x","when":"w"}) and se.explain_record({"kind":"ran","result":0,"task":"x","when":"w"}) == "")
+check("V36.1 code table matches describe", all(se.describe_result(c) for c in se._WHY))
+from PIL import ImageGrab
+tool.h_tree.selection_set(tool.h_tree.get_children()[0]); pump(.3)
+tool.h_problems.set(True); tool.fill_history()
+
 tool.h_problems.set(False); tool.h_hide_ms.set(False); tool.history_filters_changed()
 check("show Windows' own tasks", len(tool.h_tree.get_children()) == 4)
 tool.h_task.set("\\Toolbox\\Backup"); tool.fill_history()

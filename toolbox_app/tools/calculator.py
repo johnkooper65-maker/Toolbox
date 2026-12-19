@@ -30,7 +30,7 @@ KEYS = (                                  # (label, text put in the box, kind)
 
 class CalculatorTool(BaseTool):
     TITLE = "Calculator"
-    TABS = [("calc", "Calculator"), ("units", "Unit converter"), ("distance", "Distance")]
+    TABS = [("calc", "Calculator"), ("units", "Unit converter"), ("distance", "Distance"), ("dates", "Dates")]
     fetch = staticmethod(ce.http_get)          # tests replace this (the exchange rate feeds)
     rates_path = None                         # None = the Toolbox's data folder
     ask_open = staticmethod(lambda parent: filedialog.askopenfilename(parent=parent, title="Choose a picture", filetypes=PICTURES))
@@ -46,14 +46,16 @@ class CalculatorTool(BaseTool):
         nb = ttk.Notebook(self.body)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
         self.notebook = nb
-        t_calc, t_units, t_dist = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
+        t_calc, t_units, t_dist, t_dates = tk.Frame(nb), tk.Frame(nb), tk.Frame(nb), tk.Frame(nb)
         nb.add(t_calc, text="  Calculator  ")
         nb.add(t_units, text="  Unit converter  ")
         nb.add(t_dist, text="  Distance  ")
-        self.register_tabs(nb, [("calc", t_calc), ("units", t_units), ("distance", t_dist)])
+        nb.add(t_dates, text="  Dates  ")
+        self.register_tabs(nb, [("calc", t_calc), ("units", t_units), ("distance", t_dist), ("dates", t_dates)])
         self._build_calc(t_calc)
         self._build_units(t_units)
         self._build_distance(t_dist)
+        self._build_dates(t_dates)
         self.start_polling()
         self.after(300, self.rates_check)
 
@@ -64,6 +66,82 @@ class CalculatorTool(BaseTool):
         cfg = load_config()
         cfg[PREFS_KEY] = self.prefs
         save_config(cfg)
+
+    # ================================================================================== tab 4: dates
+    def _build_dates(self, tab):
+        """Days between two dates, and a date plus or minus a span. Everything updates while you type."""
+        def head(text):
+            tk.Label(tab, text=text, font=(UI, 11, "bold"), anchor="w").pack(fill="x", padx=14, pady=(14, 2))
+
+        def date_row(parent, label, var):
+            r = tk.Frame(parent)
+            r.pack(fill="x", padx=14, pady=3)
+            tk.Label(r, text=label, width=14, anchor="w", font=(UI, 10)).pack(side="left")
+            e = tk.Entry(r, textvariable=var, width=18, font=(UI, 12))
+            e.pack(side="left", ipady=2)
+            tk.Button(r, text="Today", command=lambda: var.set(ce.format_iso(ce.parse_date("today")))).pack(side="left", padx=6)
+            return e
+
+        today = ce.format_iso(ce.parse_date("today"))
+        tk.Label(tab, text="Type a date like 2026-12-19, 19/12/2026 (day first) or 19 Dec 2026. \"today\", \"tomorrow\" and \"yesterday\" work too.",
+                 font=(UI, 9), fg="#888888", anchor="w").pack(fill="x", padx=14, pady=(10, 0))
+        head("How many days between two dates?")
+        self.d_from, self.d_to = tk.StringVar(value=today), tk.StringVar(value=today)
+        date_row(tab, "From", self.d_from)
+        date_row(tab, "To", self.d_to)
+        self.d_last = tk.BooleanVar(value=False)
+        tk.Checkbutton(tab, text="Count the last day too", variable=self.d_last, anchor="w", command=self.dates_now).pack(fill="x", padx=14)
+        self.d_diff_out = tk.Label(tab, text="", font=(UI, 13), anchor="w", justify="left", wraplength=760)
+        self.d_diff_out.pack(fill="x", padx=14, pady=(4, 0))
+        head("What date is it after (or before) a while?")
+        self.d_start = tk.StringVar(value=today)
+        date_row(tab, "Start", self.d_start)
+        r = tk.Frame(tab)
+        r.pack(fill="x", padx=14, pady=3)
+        self.d_sub = tk.StringVar(value="add")
+        tk.Radiobutton(r, text="Add", variable=self.d_sub, value="add", command=self.dates_now).pack(side="left")
+        tk.Radiobutton(r, text="Subtract", variable=self.d_sub, value="sub", command=self.dates_now).pack(side="left", padx=(0, 12))
+        self.d_amt = {}
+        for key, label in (("years", "years"), ("months", "months"), ("weeks", "weeks"), ("days", "days")):
+            v = tk.StringVar(value="0" if key != "days" else "30")
+            self.d_amt[key] = v
+            tk.Spinbox(r, from_=0, to=100000, width=7, textvariable=v, command=self.dates_now, font=(UI, 11)).pack(side="left")
+            tk.Label(r, text=label).pack(side="left", padx=(2, 10))
+            v.trace_add("write", lambda *a: self.dates_now())
+        self.d_work = tk.BooleanVar(value=False)
+        tk.Checkbutton(tab, text="Count work days only (skip Saturdays and Sundays) for the weeks and days", variable=self.d_work,
+                       anchor="w", command=self.dates_now).pack(fill="x", padx=14)
+        self.d_add_out = tk.Label(tab, text="", font=(UI, 13), anchor="w", justify="left", wraplength=760)
+        self.d_add_out.pack(fill="x", padx=14, pady=(4, 0))
+        for v in (self.d_from, self.d_to, self.d_start):
+            v.trace_add("write", lambda *a: self.dates_now())
+        self.dates_now()
+
+    def dates_now(self):
+        """Work out both answers from what is typed (a mistake is explained in place of the answer)."""
+        try:
+            a, b = ce.parse_date(self.d_from.get()), ce.parse_date(self.d_to.get())
+            self.d_diff_out.config(text="\n".join(ce.describe_diff(ce.date_diff(a, b, self.d_last.get()))), fg=self._fg())
+        except ce.CalcError as e:
+            self.d_diff_out.config(text=str(e), fg="#c0392b")
+        try:
+            start = ce.parse_date(self.d_start.get())
+            amounts = {}
+            for k, v in self.d_amt.items():
+                txt = (v.get() or "0").strip()
+                if not txt.isdigit():
+                    raise ce.CalcError("The %s must be a whole number (0 or more)." % k)
+                amounts[k] = int(txt)
+            end = ce.date_add(start, subtract=self.d_sub.get() == "sub", business=self.d_work.get(), **amounts)
+            self.d_add_out.config(text=ce.format_date(end), fg=self._fg())
+        except ce.CalcError as e:
+            self.d_add_out.config(text=str(e), fg="#c0392b")
+
+    def _fg(self):
+        """The normal text colour of the person's theme (an error shows red, then the colour goes back)."""
+        from toolbox_app import theme
+        pal = theme.LAST_PAL
+        return pal["fg"] if pal and "fg" in pal else self.d_diff_out.master.winfo_toplevel().option_get("foreground", "Label") or "#000000"
 
     # ================================================================================== tab 1: the calculator
     def _build_calc(self, tab):

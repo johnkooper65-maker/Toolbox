@@ -606,6 +606,8 @@ TAB_ENTRIES = {
                   "desc": "Convert kilograms to pounds, euros to dollars and many more lengths, weights, temperatures and speeds, with live exchange rates"},
         "distance": {"name": "Distance measurer", "short": "Distance measurer", "icon": "gauge", "colors": ("#7dd3fc", "#0369a1"),
                      "desc": "Open a picture or a map, give it a scale and measure lines, areas and angles on it"},
+        "dates": {"name": "Date calculator", "short": "Date calculator", "icon": "calculator", "colors": ("#7dd3fc", "#0369a1"),
+                  "desc": "Count the days between two dates, or find the date a number of days, weeks, months or years before or after another"},
     },
 }
 

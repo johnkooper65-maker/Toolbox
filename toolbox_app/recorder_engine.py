@@ -97,6 +97,165 @@ def peak_pairs(data, bins):
 
 
 # ============================================================================================ reading and writing files
+# ============================================================================================ effects (pure functions)
+FADE_CURVES = {"smooth": "Smooth (natural)", "linear": "Straight line", "fast": "Quick at first", "slow": "Slow at first"}
+EQ_BANDS = (("Bass", 100.0), ("Low mid", 400.0), ("Mid", 1500.0), ("High mid", 4000.0), ("Treble", 10000.0))   # name, centre in Hz
+EQ_PRESETS = {
+    "Flat": (0, 0, 0, 0, 0),
+    "Voice clarity": (-4, -1, 2, 4, 1),
+    "Warm": (3, 2, 0, -2, -3),
+    "Bright": (-2, -1, 0, 3, 5),
+    "Less boom": (-6, -2, 0, 0, 0),
+    "Phone call": (-12, -3, 4, 3, -10),
+}
+
+
+def fade_curve(n, kind="smooth"):
+    """n gain values from 0 to 1 (a fade in); use [::-1] for a fade out."""
+    t = np.linspace(0.0, 1.0, max(1, n), dtype=np.float32)
+    if kind == "linear":
+        return t
+    if kind == "fast":
+        return np.sqrt(t)
+    if kind == "slow":
+        return t ** 3
+    return (0.5 - 0.5 * np.cos(np.pi * t)).astype(np.float32)           # smooth: a half cosine, no click at either end
+
+
+def compress_audio(x, threshold_db=-18.0, ratio=3.0, attack_ms=10.0, release_ms=120.0, makeup_db=None, rate=RATE):
+    """A simple feed-forward compressor: sound above the threshold is turned down by `ratio` (3:1 = every 3 dB above the
+    threshold become 1 dB). The make-up gain brings the loudness back (None = automatic, so the peaks end up where they were)."""
+    x = np.asarray(x, dtype=np.float32)
+    if not len(x):
+        return x
+    ratio = max(1.0, float(ratio))
+    env = np.abs(x)
+    # follow the level with an attack / release smoother, done block-wise (fast enough for minutes of sound)
+    hop = max(1, int(rate * 0.002))
+    n_blocks = (len(env) + hop - 1) // hop
+    pad = np.zeros(n_blocks * hop - len(env), dtype=np.float32)
+    blocks = np.concatenate((env, pad)).reshape(n_blocks, hop).max(axis=1)
+    a_att = math.exp(-hop / (rate * max(0.5, attack_ms) / 1000.0))
+    a_rel = math.exp(-hop / (rate * max(1.0, release_ms) / 1000.0))
+    sm = np.empty(n_blocks, dtype=np.float32)
+    level = 0.0
+    for k in range(n_blocks):
+        b = float(blocks[k])
+        coef = a_att if b > level else a_rel
+        level = coef * level + (1.0 - coef) * b
+        sm[k] = level
+    db = 20.0 * np.log10(np.maximum(sm, 1e-6))
+    over = np.maximum(db - threshold_db, 0.0)
+    gain_db = -over * (1.0 - 1.0 / ratio)
+    g = from_db(gain_db).astype(np.float32)
+    g_full = np.repeat(g, hop)[: len(x)]
+    out = x * g_full
+    if makeup_db is None:
+        before = float(np.percentile(np.abs(x), 99.5))            # a few stray peaks must not decide how much to lift
+        after = float(np.percentile(np.abs(out), 99.5))
+        makeup = (before / after) if after > 1e-6 else 1.0
+        makeup = min(makeup, 8.0)
+    else:
+        makeup = from_db(makeup_db)
+    return np.clip(out * makeup, -1.0, 1.0).astype(np.float32)
+
+
+def _peaking(f0, gain_db, q, rate):
+    """Biquad coefficients (b, a) of a peaking EQ band (the RBJ cookbook)."""
+    A = 10 ** (gain_db / 40.0)
+    w0 = 2 * math.pi * min(f0, rate * 0.45) / rate
+    alpha = math.sin(w0) / (2 * q)
+    b = [1 + alpha * A, -2 * math.cos(w0), 1 - alpha * A]
+    a = [1 + alpha / A, -2 * math.cos(w0), 1 - alpha / A]
+    return np.array(b) / a[0], np.array(a) / a[0]
+
+
+def _shelf(f0, gain_db, rate, high):
+    A = 10 ** (gain_db / 40.0)
+    w0 = 2 * math.pi * min(f0, rate * 0.45) / rate
+    cs, sn = math.cos(w0), math.sin(w0)
+    alpha = sn / 2 * math.sqrt(2.0)
+    t = 2 * math.sqrt(A) * alpha
+    if not high:
+        b = [A * ((A + 1) - (A - 1) * cs + t), 2 * A * ((A - 1) - (A + 1) * cs), A * ((A + 1) - (A - 1) * cs - t)]
+        a = [(A + 1) + (A - 1) * cs + t, -2 * ((A - 1) + (A + 1) * cs), (A + 1) + (A - 1) * cs - t]
+    else:
+        b = [A * ((A + 1) + (A - 1) * cs + t), -2 * A * ((A - 1) + (A + 1) * cs), A * ((A + 1) + (A - 1) * cs - t)]
+        a = [(A + 1) - (A - 1) * cs + t, 2 * ((A - 1) - (A + 1) * cs), (A + 1) - (A - 1) * cs - t]
+    return np.array(b) / a[0], np.array(a) / a[0]
+
+
+def _biquad(x, b, a):
+    try:
+        from scipy.signal import lfilter
+        return lfilter(b, a, x).astype(np.float32)
+    except Exception:                                      # noqa: BLE001 - without scipy: a plain loop (slow, but right)
+        y = np.zeros(len(x), dtype=np.float64)
+        x1 = x2 = y1 = y2 = 0.0
+        for n, v in enumerate(x.astype(np.float64)):
+            o = b[0] * v + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2
+            x2, x1, y2, y1 = x1, v, y1, o
+            y[n] = o
+        return y.astype(np.float32)
+
+
+def equalize(x, gains_db, rate=RATE):
+    """A five band equaliser (EQ_BANDS): gains in dB, -12 .. +12 each. Bass and treble are shelves, the rest are bells."""
+    x = np.asarray(x, dtype=np.float32)
+    out = x
+    for k, ((_name, f0), g) in enumerate(zip(EQ_BANDS, gains_db)):
+        g = max(-18.0, min(18.0, float(g)))
+        if abs(g) < 0.05:
+            continue
+        if k == 0:
+            b, a = _shelf(f0 * 1.5, g, rate, high=False)
+        elif k == len(EQ_BANDS) - 1:
+            b, a = _shelf(f0 * 0.6, g, rate, high=True)
+        else:
+            b, a = _peaking(f0, g, 1.0, rate)
+        out = _biquad(out, b, a)
+    return np.clip(out, -1.0, 1.0).astype(np.float32)
+
+
+def spectrogram(x, rate=RATE, width=400, height=96, fmax=12000.0, floor_db=-90.0):
+    """A picture of the sound: rows = pitch (low at the bottom, up to fmax Hz), columns = time. Returns a uint8 array
+    (height, width) of 0..255 loudness. Pure numpy, so it also works in the tests."""
+    x = np.asarray(x, dtype=np.float32)
+    width, height = max(1, int(width)), max(2, int(height))
+    if len(x) < 64:
+        return np.zeros((height, width), dtype=np.uint8)
+    nfft = 1024
+    win = np.hanning(nfft).astype(np.float32)
+    # one frame per column, taken evenly over the whole piece
+    centres = np.linspace(nfft // 2, max(nfft // 2, len(x) - nfft // 2 - 1), width)
+    xp = np.concatenate((np.zeros(nfft // 2, dtype=np.float32), x, np.zeros(nfft // 2, dtype=np.float32)))
+    idx = centres.astype(np.int64)[:, None] + np.arange(nfft)[None, :]
+    frames = xp[np.clip(idx, 0, len(xp) - 1)] * win[None, :]
+    mag = np.abs(np.fft.rfft(frames, axis=1)) / (nfft / 4.0)
+    freqs = np.fft.rfftfreq(nfft, 1.0 / rate)
+    top = int(np.searchsorted(freqs, min(fmax, rate / 2.0)))
+    mag = mag[:, 1:max(top, 3)]                                     # (width, bins)
+    bins = mag.shape[1]
+    # squeeze / stretch the bins onto `height` rows (a log-ish axis would be nicer, but a straight one shows speech well)
+    src = np.linspace(0, bins - 1, height)
+    lo = np.floor(src).astype(int)
+    hi = np.minimum(lo + 1, bins - 1)
+    fr = (src - lo)[None, :]
+    rows = mag[:, lo] * (1 - fr) + mag[:, hi] * fr                  # (width, height)
+    db = 20.0 * np.log10(np.maximum(rows, 1e-9))
+    img = np.clip((db - floor_db) / (-floor_db), 0.0, 1.0)
+    return (img.T[::-1] * 255).astype(np.uint8)
+
+
+def spectrogram_colors(gray):
+    """A 0..255 loudness picture as an RGB uint8 picture (dark blue -> purple -> orange -> yellow)."""
+    t = gray.astype(np.float32) / 255.0
+    r = np.clip(t * 2.2 - 0.35, 0, 1)
+    g = np.clip(t * 2.0 - 1.0, 0, 1) ** 1.2
+    b = np.clip(0.25 + t * 1.2, 0, 1) * np.clip(1.6 - t * 1.6, 0, 1) + np.clip(t - 0.9, 0, 1) * 2
+    return (np.stack((r, g, np.clip(b, 0, 1)), axis=-1) * 255).astype(np.uint8)
+
+
 def find_ffmpeg():
     try:
         from toolbox_app import core
@@ -403,11 +562,35 @@ class Project:
             return x if m < 1e-6 else x * (from_db(peak_db) / m)
         return self.apply(i, a, b, fn)
 
-    def fade_in(self, i, a, b):
-        return self.apply(i, a, b, lambda x: x * np.linspace(0.0, 1.0, len(x), dtype=np.float32) ** 1.5)
+    def fade_in(self, i, a, b, seconds=None, curve=None):
+        """Fade in over the selection (or the whole track). `seconds` fades only that much of the start of it."""
+        return self.apply(i, a, b, lambda x: self._fade(x, seconds, curve, True))
 
-    def fade_out(self, i, a, b):
-        return self.apply(i, a, b, lambda x: x * np.linspace(1.0, 0.0, len(x), dtype=np.float32) ** 1.5)
+    def fade_out(self, i, a, b, seconds=None, curve=None):
+        return self.apply(i, a, b, lambda x: self._fade(x, seconds, curve, False))
+
+    @staticmethod
+    def _fade(x, seconds, curve, fade_in):
+        if curve is None:                                           # the original shape, kept for old callers
+            n = len(x)
+            ramp = np.linspace(0.0, 1.0, n, dtype=np.float32) ** 1.5
+            return x * (ramp if fade_in else ramp[::-1])
+        n = len(x) if not seconds else min(len(x), max(1, int(round(seconds * RATE))))
+        ramp = fade_curve(n, curve)
+        out = x.copy()
+        if fade_in:
+            out[:n] = out[:n] * ramp
+        else:
+            out[len(x) - n:] = out[len(x) - n:] * ramp[::-1]
+        return out
+
+    def compress(self, i, a, b, threshold_db=-18.0, ratio=3.0, attack_ms=10.0, release_ms=120.0, makeup_db=None):
+        """Even out the loudness: loud parts are turned down, then the whole is made up to loudness again."""
+        return self.apply(i, a, b, lambda x: compress_audio(x, threshold_db, ratio, attack_ms, release_ms, makeup_db))
+
+    def equalize(self, i, a, b, gains_db):
+        """The five band equaliser (EQ_BANDS) on the selection."""
+        return self.apply(i, a, b, lambda x: equalize(x, gains_db))
 
     def reverse(self, i, a, b):
         return self.apply(i, a, b, lambda x: x[::-1].copy())
@@ -487,6 +670,29 @@ class Project:
         self.checkpoint()
         self._replace(i, lo, hi, np.asarray(new_data, dtype=np.float32))
         return len(new_data)
+
+    def punch_in(self, i, a, b, new_data):
+        """Punch-in recording: the sound taken between a and b seconds (on the track's clock) is replaced by `new_data`.
+        The new take is made to fit that window exactly (a shorter take is padded with silence, a longer one is cut), so
+        everything after it stays where it was. Returns the number of samples written."""
+        t = self.tracks[i]
+        lo = int(round((a - t.offset) * RATE))
+        hi = int(round((b - t.offset) * RATE))
+        if hi <= lo:
+            return 0
+        new = np.asarray(new_data, dtype=np.float32)
+        n = hi - lo
+        new = new[:n] if len(new) >= n else np.concatenate((new, np.zeros(n - len(new), dtype=np.float32)))
+        self.checkpoint()
+        if lo < 0:                                    # the window starts before the track: it grows to the left
+            t.data = np.concatenate((np.zeros(-lo, dtype=np.float32), t.data))
+            t.offset = max(0.0, t.offset + lo / RATE)
+            hi -= lo
+            lo = 0
+        if hi > len(t.data):
+            t.data = np.concatenate((t.data, np.zeros(hi - len(t.data), dtype=np.float32)))
+        t.data = np.concatenate((t.data[:lo], new, t.data[hi:])).astype(np.float32)
+        return n
 
     def add_converted(self, i, a, b, new_data, label):
         """Put converted sound on a NEW track next to the original (so nothing is lost)."""

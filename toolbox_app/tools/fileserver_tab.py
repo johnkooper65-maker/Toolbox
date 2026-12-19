@@ -62,7 +62,7 @@ class FileServerTab(tk.Frame):
         perms = tk.Frame(top)
         perms.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         tk.Label(perms, text="People on your network can:").pack(side="left")
-        tk.Checkbutton(perms, text="Download files", variable=self.can_download, command=self.permissions_changed).pack(side="left", padx=(8, 0))
+        tk.Checkbutton(perms, text="Download files and folders (a folder comes as one ZIP)", variable=self.can_download, command=self.permissions_changed).pack(side="left", padx=(8, 0))
         tk.Checkbutton(perms, text="Upload files", variable=self.can_upload, command=self.permissions_changed).pack(side="left", padx=(8, 0))
         opts = tk.Frame(top)
         opts.grid(row=2, column=0, columnspan=3, sticky="w", pady=(8, 0))

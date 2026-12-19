@@ -209,9 +209,22 @@ n0 = FakeAI.calls
 check("start with the AI", tab.start() and until(lambda: not tab.busy) and FakeAI.calls > n0 and len(tab.results) == 1)
 # the same AI result twice (identical variants) is reported
 tab.versions.set("3")
-tab.engine.extend = staticmethod(lambda img, ext, mode, session, variant, progress=None, cancel=None: img.resize((img.width + sum(ext[0::2]), img.height + sum(ext[1::2]))))
+tab.engine.extend = staticmethod(lambda img, ext, mode, session, variant, progress=None, cancel=None, profile="auto": img.resize((img.width + sum(ext[0::2]), img.height + sum(ext[1::2]))))
 tab.back_to_edit(); tab.start(); until(lambda: not tab.busy)
 check("identical versions are not offered twice", len(tab.results) == 1 and "looked the same" in tab.status_var.get(), tab.status_var.get())
+tab.engine.extend = staticmethod(ee.extend)
+# V36.1: the picture type is passed to the engine
+seen_prof = []
+def spy(img, ext, mode, session, variant, progress=None, cancel=None, profile="auto"):
+    seen_prof.append(profile); return ee.extend(img, ext, mode, session, variant, progress=progress, cancel=cancel, profile=profile)
+tab.engine.extend = staticmethod(spy); tab.versions.set("1")
+check("V36.1 picture type box lists the three types", list(tab.profile_box.cget("values")) == [ee.PROFILES[k]["label"] for k in ee.PROFILE_ORDER] and tab.profile_key() == "auto")
+for key in ("photo", "anime"):
+    tab.set_profile(key); tab.back_to_edit(); tab.start(); until(lambda: not tab.busy)
+    check(f"V36.1 {key} chosen is used", seen_prof[-1] == key and tab.profile_note.get() == ee.PROFILES[key]["note"], (seen_prof, tab.profile_note.get()))
+tab.profile_box.set(ee.PROFILES["photo"]["label"]); tab.profile_box.event_generate("<<ComboboxSelected>>"); pump(.1) if "pump" in globals() else None
+check("V36.1 picking in the box changes the note", tab.profile_key() == "photo")
+tab.set_profile("auto")
 tab.engine.extend = staticmethod(ee.extend)
 # errors are shown, not raised
 def boom(*a, **k): raise ee.ExtendError("The AI could not process this picture (Test).")
@@ -221,7 +234,7 @@ check("an AI error is shown in plain words", "could not process" in tab.status_v
 tab.engine.extend = staticmethod(ee.extend)
 # cancel
 slow = threading.Event()
-def slow_extend(img, ext, mode, session, variant, progress=None, cancel=None):
+def slow_extend(img, ext, mode, session, variant, progress=None, cancel=None, profile="auto"):
     for _ in range(100):
         if cancel is not None and cancel.is_set():
             from toolbox_app.core import Cancelled; raise Cancelled()

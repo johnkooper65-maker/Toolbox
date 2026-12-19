@@ -50,6 +50,14 @@ BOOK_EXTS = {".epub", ".mobi", ".fb2"}                           # opened by the
 VIEW_KINDS = ("text", "archive", "binary", "model", "database", "sql")      # shown in the window itself (no picture or sound)
 HANDOFF = {"document": "PDF Editor", "book": "Book reader"}
 
+# "Send to" (a video playing in the viewer): the label and the tool (id, or id#tab) that opens with this file
+VIDEO_TARGETS = (("Video tools: cut it (Video trimmer)", "Video trimmer#trim"),
+                 ("Video tools: edit on a timeline", "Video trimmer#edit"),
+                 ("Make a GIF or trim it (GIF creator)", "GIF creator"),
+                 ("Turn the speech into text (Transcriber)", "Soundboard#transcribe"),
+                 ("Make it smaller (Compress)", "AI Upscaler#compress"),
+                 ("Convert it (File Converter)", "File Converter"))
+
 BG = "#101010"
 FG = "#e6e6e6"
 MUTED = "#8c8c8c"
@@ -288,6 +296,22 @@ def fit_zoom(iw, ih, vw, vh, grow=False):
         return 1.0
     z = min(vw / iw, vh / ih)
     return z if grow else min(1.0, z)
+
+
+def view_to_image(x, y, cx, cy, zoom, vw, vh):
+    """A point of the window as a point of the (rotated) picture, for the picture centred on (cx, cy) at this zoom."""
+    return cx + (x - vw / 2) / zoom, cy + (y - vh / 2) / zoom
+
+
+def ocr_region(box, cx, cy, zoom, vw, vh, iw, ih):
+    """A box dragged in the window (x0, y0, x1, y1) as a box of picture pixels, kept inside the picture. None when it is
+    too small (a click) or entirely outside the picture."""
+    x0, y0 = view_to_image(min(box[0], box[2]), min(box[1], box[3]), cx, cy, zoom, vw, vh)
+    x1, y1 = view_to_image(max(box[0], box[2]), max(box[1], box[3]), cx, cy, zoom, vw, vh)
+    x0, y0, x1, y1 = max(0, x0), max(0, y0), min(iw, x1), min(ih, y1)
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return None
+    return int(x0), int(y0), int(x1 + .999), int(y1 + .999)
 
 
 def clamp_center(cx, cy, iw, ih, vw, vh, zoom):
@@ -740,6 +764,10 @@ def draw_icon(c, name, cx, cy, color, tags, size=9):
         for i in (-1, 0, 1):
             c.create_line(cx - s * .2, cy + i * s * .65, cx + s * .95, cy + i * s * .65, **ln)
             c.create_oval(cx - s * .95, cy + i * s * .65 - 1.6, cx - s * .6, cy + i * s * .65 + 1.6, **kw)
+    elif name == "send":                         # an arrow leaving a box: "send this to a tool"
+        c.create_line(cx - s * .9, cy + s * .2, cx - s * .9, cy + s * .9, cx + s * .5, cy + s * .9, cx + s * .5, cy + s * .55, **ln)
+        c.create_line(cx - s * .3, cy + s * .35, cx + s * .9, cy - s * .75, **ln)
+        c.create_line(cx + s * .2, cy - s * .8, cx + s * .95, cy - s * .8, cx + s * .95, cy - s * .05, **ln)
     elif name == "cc":
         c.create_rectangle(cx - s * 1.05, cy - s * .75, cx + s * 1.05, cy + s * .75, outline=color, width=2, tags=tags)
         c.create_text(cx, cy, text="CC", fill=color, font=("Segoe UI", max(6, int(s * .7)), "bold"), tags=tags)
@@ -817,6 +845,13 @@ def nav_icon(kind, strong=False, size=56):
         d.line(pts, fill=ink, width=int(6 * u), joint="curve")
         for p in (pts[0], pts[2]):
             d.ellipse((p[0] - 3 * u, p[1] - 3 * u, p[0] + 3 * u, p[1] + 3 * u), fill=ink)
+    elif kind == "T":                                                 # "read the text": a scan frame around a letter
+        w = int(5 * u)
+        for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            x, y = c + sx * 28 * u, c + sy * 28 * u
+            d.line([(x - sx * 14 * u, y), (x, y), (x, y - sy * 14 * u)], fill=ink, width=w, joint="curve")
+        d.line([(c - 13 * u, c - 13 * u), (c + 13 * u, c - 13 * u)], fill=ink, width=w)
+        d.line([(c, c - 13 * u), (c, c + 15 * u)], fill=ink, width=w)
     elif kind == "P":                                                 # the Paint tool's logo
         from toolbox_app.paintlogo import glyph_paint
         g = int(size * k * 0.76)
@@ -914,6 +949,7 @@ class Viewer:
         self._thumb_q = None
         self._thumb_wanted = set()
         self._nav_imgs = {}
+        self.ocr_mode, self.ocr_box, self.ocr_win, self.ocr_busy = False, None, None, False
         self.nav_on = False
         self._gallery_job = None
 
@@ -983,6 +1019,7 @@ class Viewer:
         self._key("<g>", self.g_key)
         self._key("<h>", lambda: self.delay_by(0.1) if self.kind == "video" else None)
         self._key("<p>", self.toggle_playlist)
+        self._key("<t>", self.ocr_toggle)
         self._key("<n>", lambda: self.av_step(1))
         self._key("<b>", lambda: self.av_step(-1))
         self._key("<Home>", self.first)
@@ -1101,8 +1138,11 @@ class Viewer:
     def enter_key(self):
         if self.gallery:
             self.gallery_open(self.g_sel)
+        elif self.ocr_mode:
+            self.ocr_read(None)
 
     def load(self, path):
+        self.ocr_mode, self.ocr_box = False, None
         self.stop_media()
         self.close_gallery(redraw=False)
         self.path = path
@@ -1447,11 +1487,11 @@ class Viewer:
         """The see-through buttons and where they sit: Paint on every picture; arrows and gallery with 2+ pictures."""
         w, h = self.view_size()
         if len(self.pic_paths()) < 2:
-            return {"P": (w - 44, h - 44)}
-        return {"L": (44, h // 2), "R": (w - 44, h // 2), "G": (w - 44, h - 44), "P": (w - 116, h - 44)}
+            return {"T": (w - 116, h - 44), "P": (w - 44, h - 44)}
+        return {"L": (44, h // 2), "R": (w - 44, h // 2), "G": (w - 44, h - 44), "P": (w - 116, h - 44), "T": (w - 188, h - 44)}
 
     def nav_at(self, x, y):
-        """Which see-through button the mouse is over: 'L', 'R', 'G', 'P' or None."""
+        """Which see-through button the mouse is over: 'L', 'R', 'G', 'P', 'T' (read the text) or None."""
         for name, (cx, cy) in self.nav_centers().items():
             if (x - cx) ** 2 + (y - cy) ** 2 <= 32 ** 2:
                 return name
@@ -1478,6 +1518,117 @@ class Viewer:
             self.flash("Opening in Paint...")
         except Exception as e:                                        # noqa: BLE001
             self.say(f"Couldn't start Paint: {e}")
+
+    # ------------------------------------------------------------------ reading the text in a picture
+    def ocr_toggle(self):
+        """The text-reader button (or T): drag a box around some text in the picture and it is read out. Enter reads all of it."""
+        if self.kind not in ("image", "gif") or self.gallery or self.img is None:
+            return
+        if self.ocr_mode:
+            self.ocr_cancel()
+            return
+        self.ocr_mode = True
+        self.ocr_box = None
+        self.canvas.configure(cursor="crosshair")
+        self.flash("Drag a box around the text  -  Enter reads the whole picture  -  Esc cancels")
+
+    def ocr_cancel(self):
+        self.ocr_mode = False
+        self.ocr_box = None
+        self.canvas.delete("ocrbox")
+        self.canvas.configure(cursor="arrow")
+
+    def draw_ocr_box(self):
+        c = self.canvas
+        c.delete("ocrbox")
+        if not self.ocr_box:
+            return
+        x0, y0, x1, y1 = self.ocr_box
+        c.create_rectangle(x0, y0, x1, y1, outline="#000000", width=3, tags="ocrbox")
+        c.create_rectangle(x0, y0, x1, y1, outline=ACCENT, width=1, dash=(5, 3), tags="ocrbox")
+
+    def ocr_source(self, box):
+        """The picture (or the part inside the dragged box) to read, as a PIL image; None when the box misses the picture."""
+        src = self.current_frame()
+        if src is None:
+            return None
+        if self.rotation:
+            src = src.rotate(-self.rotation, expand=True)
+        if box is None:
+            return src.convert("RGB")
+        vw, vh = self.view_size()
+        reg = ocr_region(box, self.cx, self.cy, self.zoom, vw, vh, src.width, src.height)
+        if reg is None:
+            return None
+        return src.crop(reg).convert("RGB")
+
+    def ocr_read(self, box):
+        if self.ocr_busy or not self.ocr_mode:
+            return
+        im = self.ocr_source(box)
+        if im is None:
+            self.ocr_box = None
+            self.canvas.delete("ocrbox")
+            self.flash("Drag a bigger box around the text")
+            return
+        self.ocr_busy = True
+        self.flash("Reading the text...")
+        token = self._load_token
+
+        def work():
+            from toolbox_app import ocr_engine
+            try:
+                text, err = ocr_engine.recognize(im), ""
+            except Exception as e:                                    # noqa: BLE001
+                text, err = "", str(e) or "The text could not be read."
+            self.results.put(("ocr", text, token, err, None))          # (the window's own loop picks it up: no Tk calls from here)
+        threading.Thread(target=work, daemon=True).start()
+
+    def ocr_done(self, text, err, token):
+        self.ocr_busy = False
+        self.ocr_cancel()
+        if token != self._load_token:
+            return
+        self.show_ocr_result(text, err)
+
+    def show_ocr_result(self, text, err=""):
+        if self.ocr_win is not None:
+            try:
+                self.ocr_win.destroy()
+            except tk.TclError:
+                pass
+        win = tk.Toplevel(self.root)
+        self.ocr_win = win
+        win.title("Text from the picture  -  Toolbox viewer")
+        win.configure(bg=SURFACE)
+        win.geometry("520x360")
+        win.transient(self.root)
+        info = err or ("" if text.strip() else "No text was found in that part of the picture.")
+        box = tk.Text(win, wrap="word", bg=BG, fg=FG, insertbackground=FG, relief="flat", font=("Segoe UI", 11), padx=10, pady=8)
+        bar = tk.Frame(win, bg=SURFACE)
+        bar.pack(side="bottom", fill="x", padx=8, pady=6)
+        box.pack(fill="both", expand=True)
+        box.insert("1.0", text)
+        status = tk.Label(bar, text=info, bg=SURFACE, fg=MUTED, anchor="w", font=("Segoe UI", 9))
+
+        def copy():
+            data = box.get("1.0", "end-1c")
+            self.root.clipboard_clear()
+            self.root.clipboard_append(data)
+            status.configure(text="Copied.")
+        tk.Button(bar, text="Copy all", command=copy, padx=10).pack(side="left")
+        tk.Button(bar, text="Close", command=win.destroy, padx=10).pack(side="left", padx=6)
+        status.pack(side="left", fill="x", expand=True, padx=8)
+        self.ocr_text = text
+        if text.strip():
+            copy_sel = box.get("1.0", "end-1c")
+            try:
+                self.root.clipboard_clear()
+                self.root.clipboard_append(copy_sel)
+                status.configure(text="Copied to the clipboard too.")
+            except tk.TclError:
+                pass
+        win.focus_set()
 
     def g_key(self):
         if self.kind in ("image", "gif"):
@@ -1717,6 +1868,10 @@ class Viewer:
             name = self.nav_at(e.x, e.y)
             if name:
                 self._press = ("btn", name)
+            elif self.ocr_mode and self.img is not None:
+                self._press = ("ocr", (e.x, e.y))
+                self.ocr_box = (e.x, e.y, e.x, e.y)
+                self.draw_ocr_box()
             return
         if self.kind not in ("video", "audio") or not self.info:
             return
@@ -1746,6 +1901,10 @@ class Viewer:
             self.seek_to_x(e.x)
         elif self._press and self._press[0] == "vol":
             self.volume_to_x(e.x)
+        elif self._press and self._press[0] == "ocr":
+            sx, sy = self._press[1]
+            self.ocr_box = (sx, sy, e.x, e.y)
+            self.draw_ocr_box()
         elif self._press:
             return
         elif self.kind in ("image", "gif") and self.img is not None and not self.gallery and (
@@ -1775,6 +1934,8 @@ class Viewer:
                 self.press_button(name)
             elif kind == "codes":
                 codeview.show(self.root, self.codes)
+            elif kind == "ocr":
+                self.ocr_read(self.ocr_box)
             elif kind == "cell":
                 if gallery_cell_at(e.x, e.y, self.canvas.winfo_width(), self.g_scroll, len(self.pic_paths())) == name:
                     self.gallery_open(name)
@@ -1822,7 +1983,9 @@ class Viewer:
     def escape(self):
         if self.view is not None and hasattr(self.view, "escape") and self.view.escape():
             return
-        if self.fullscreen:
+        if self.ocr_mode:
+            self.ocr_cancel()
+        elif self.fullscreen:
             self.toggle_fullscreen()
         elif self.gallery:
             self.close_gallery()
@@ -1863,6 +2026,8 @@ class Viewer:
             self.toggle_gallery()
         elif name == "P":
             self.open_in_paint()
+        elif name == "T":
+            self.ocr_toggle()
         elif name == "play":
             self.toggle_pause()
         elif name == "rew":
@@ -1885,18 +2050,28 @@ class Viewer:
             self.jump_to_time()
         elif name == "cc":
             self.subtitle_menu()
+        elif name == "send":
+            self.send_menu()
         elif name == "to_mp3":
             self.send_to("MP3 Player")
         elif name == "to_board":
             self.send_to("Soundboard")
 
-    def send_to(self, tool_id):
+    def send_menu(self):
+        """The 'Send to' button of a video: a menu of the tools that can take this video."""
+        if self.kind != "video" or not self.path:
+            return
+        x, y = self.btn_anchor("send")
+        items = [(label, (lambda t=tid, l=label: self.send_to(t, l)), None) for label, tid in VIDEO_TARGETS]
+        self.popup_menu(items, x, max(0, y - 20 - 24 * len(items)))
+
+    def send_to(self, tool_id, label=""):
         """Audio view: open this song in the MP3 Player / the Soundboard (the sound here pauses so it isn't heard twice)."""
         if self.playing:
             self.toggle_pause()
         try:
             spawn_tool(tool_id, self.path)
-            self.flash(f"Sent to {tool_id}")
+            self.flash(f"Sent to {label or tool_id}")
         except Exception as e:                                        # noqa: BLE001
             self.flash(f"Couldn't open {tool_id}: {e}")
 
@@ -2500,6 +2675,8 @@ class Viewer:
         if video:
             x -= 46
             button("cc", "cc", x, 46, color=ACCENT if self.sub_i >= 0 else None)
+            x -= 46
+            button("send", "send", x, 46, color=ACCENT if self.hover == "send" else None)
         x -= 62
         if self.hover == "speed":
             c.create_rectangle(x + 2, yc - 14, x + 60, yc + 14, fill=blend(bar, ink, .16), outline="", tags="ctl")
@@ -2541,7 +2718,9 @@ class Viewer:
                 what, path, token, a, b = self.results.get_nowait()
             except queue.Empty:
                 break
-            if what == "thumb":
+            if what == "ocr":
+                self.ocr_done(path, a, token)
+            elif what == "thumb":
                 self.got_thumb(path, a)
             elif what == "error":
                 if token == self._load_token:

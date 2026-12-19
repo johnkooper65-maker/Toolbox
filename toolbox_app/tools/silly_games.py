@@ -1,5 +1,6 @@
 """Three more little games for the Silly window: Minesweeper (any size, any number of mines), Pong and a typing test. The rules
 live in toolbox_app/games_engine.py; this file is what you see and press."""
+import math
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -670,10 +671,9 @@ class TypingApp(App):
 
 # ------------------------------------------------------------------------------------------------ aim trainer
 class AimApp(App):
-    """A little osu!-style game: circles appear, a ring closes in on each one, click it when the ring reaches the circle (the mouse, or the Z and X keys).
-    Speed, size, difficulty and the length of a game are yours to set."""
+    """A little Aimlabs-style game: Gridshot (three targets up at all times), Flick (one far-away target at a time) and Tracking (stay on a moving target).
+    Click with the mouse (or the Z and X keys). Speed, size and the length of a game are yours to set."""
     BASE_W, BASE_H = 780, 440
-    colors = {"Perfect": "#4ade80", "Good": "#60a5fa", "OK": "#fbbf24", "Miss": "#f87171"}
 
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
@@ -684,14 +684,18 @@ class AimApp(App):
         self.clock = time.perf_counter                      # the tests give it their own clock
         self.game, self.phase, self.t0, self.mouse = None, "ready", 0.0, (0, 0)
         self.summary, self.record = None, False
+        self.mode_var = tk.StringVar(value=self.s.mode)
         self.speed_var = tk.IntVar(value=self.s.speed)
         self.size_var = tk.IntVar(value=self.s.size)
-        self.diff_var = tk.StringVar(value=self.s.difficulty)
         self.time_var = tk.StringVar(value=self._time_text(self.s.seconds))
         self.preset_var = tk.StringVar(value=self.s.preset_name())
         self._building = True
         bar = tk.Frame(self.frame)
         bar.pack(fill="x", pady=(6, 2))
+        tk.Label(bar, text="Mode").pack(side="left")
+        self.mode_box = ttk.Combobox(bar, textvariable=self.mode_var, values=list(ae.MODES), state="readonly", width=10)
+        self.mode_box.pack(side="left", padx=(4, 12))
+        self.mode_box.bind("<<ComboboxSelected>>", lambda e: self.changed())
         tk.Label(bar, text="Preset").pack(side="left")
         self.preset_box = ttk.Combobox(bar, textvariable=self.preset_var, values=list(ae.PRESETS) + ["Custom"], state="readonly", width=8)
         self.preset_box.pack(side="left", padx=(4, 12))
@@ -704,12 +708,8 @@ class AimApp(App):
         self.size_scale = tk.Scale(bar, from_=ae.SIZE_RANGE[0], to=ae.SIZE_RANGE[1], orient="horizontal", variable=self.size_var, length=110,
                                    showvalue=True, command=lambda v: self.changed())
         self.size_scale.pack(side="left", padx=(4, 12))
-        tk.Label(bar, text="Difficulty").pack(side="left")
-        self.diff_box = ttk.Combobox(bar, textvariable=self.diff_var, values=list(ae.DIFFICULTIES), state="readonly", width=8)
-        self.diff_box.pack(side="left", padx=(4, 12))
-        self.diff_box.bind("<<ComboboxSelected>>", lambda e: self.changed())
         tk.Label(bar, text="Game").pack(side="left")
-        self.time_box = ttk.Combobox(bar, textvariable=self.time_var, values=[self._time_text(d) for d in ae.DURATIONS], state="readonly", width=16)
+        self.time_box = ttk.Combobox(bar, textvariable=self.time_var, values=[self._time_text(d) for d in ae.DURATIONS], state="readonly", width=12)
         self.time_box.pack(side="left", padx=(4, 12))
         self.time_box.bind("<<ComboboxSelected>>", lambda e: self.changed())
         self.start_btn = tk.Button(bar, text="Start", width=8, font=("Segoe UI", 10, "bold"), command=self.start)
@@ -731,11 +731,11 @@ class AimApp(App):
     # ---- settings
     @staticmethod
     def _time_text(seconds):
-        return "%d seconds" % seconds if seconds else "Until my health is gone"
+        return "%d seconds" % seconds
 
     def read(self):
         secs = next((d for d in ae.DURATIONS if self._time_text(d) == self.time_var.get()), 60)
-        return ae.Settings(self.speed_var.get(), self.size_var.get(), self.diff_var.get(), secs)
+        return ae.Settings(self.mode_var.get(), self.speed_var.get(), self.size_var.get(), secs)
 
     def changed(self):
         if self._building:
@@ -749,10 +749,9 @@ class AimApp(App):
     def pick_preset(self):
         name = self.preset_var.get()
         if name in ae.PRESETS:
-            sp, sz, df = ae.PRESETS[name]
+            sp, sz = ae.PRESETS[name]
             self.speed_var.set(sp)
             self.size_var.set(sz)
-            self.diff_var.set(df)
             self.changed()
             self.preset_var.set(name)
 
@@ -764,23 +763,27 @@ class AimApp(App):
         w, h = self.canvas.winfo_width(), self.canvas.winfo_height()
         return (w, h) if w > 120 and h > 120 else self.base
 
+    def _controls(self, state, combo_state):
+        for widget in (self.speed_scale, self.size_scale):
+            widget.config(state=state)
+        for widget in (self.mode_box, self.preset_box, self.time_box):
+            widget.config(state=combo_state)
+
     def start(self):
         self.s = self.read()
         w, h = self.arena()
         self.game = ae.Game(self.s, w, h)
+        self.game.move(*self.mouse)
         self.phase, self.summary, self.record = "playing", None, False
         self.t0 = self.clock()
         self.start_btn.config(text="Restart")
-        for widget in (self.speed_scale, self.size_scale, self.preset_box, self.diff_box, self.time_box):
-            widget.config(state="disabled")
+        self._controls("disabled", "disabled")
         self.save()
         self.canvas.focus_set()
         self.draw()
 
     def stop_playing(self):
-        for widget, state in ((self.speed_scale, "normal"), (self.size_scale, "normal"), (self.preset_box, "readonly"),
-                              (self.diff_box, "readonly"), (self.time_box, "readonly")):
-            widget.config(state=state)
+        self._controls("normal", "readonly")
         self.start_btn.config(text="Play again")
 
     def now(self):
@@ -788,6 +791,8 @@ class AimApp(App):
 
     def moved(self, e):
         self.mouse = (e.x, e.y)
+        if self.game is not None and self.phase == "playing":
+            self.game.move(e.x, e.y)
 
     def press(self, e):
         self.canvas.focus_set()
@@ -845,48 +850,58 @@ class AimApp(App):
         elif self.phase == "over":
             self.draw_over(c, w, h)
 
+    @staticmethod
+    def _ball(c, x, y, r, body, rim):
+        """A target: a shaded ball with a bright dot, like the ones in Aimlabs."""
+        c.create_oval(x - r, y - r, x + r, y + r, fill=rim, outline="")
+        c.create_oval(x - r * 0.84, y - r * 0.84, x + r * 0.84, y + r * 0.84, fill=body, outline="")
+        c.create_oval(x - r * 0.52, y - r * 0.52, x + r * 0.52, y + r * 0.52, fill=_mix(body, "#ffffff", 0.35), outline="")
+        c.create_oval(x - r * 0.2, y - r * 0.2, x + r * 0.2, y + r * 0.2, fill=_mix(body, "#ffffff", 0.8), outline="")
+
     def draw_game(self, c, g, w, h):
         now = g.now
-        # circles that are still waiting: the oldest on top
-        for circle in reversed(g.active()):
-            a = g.alpha(circle, now)
-            r = circle.radius
-            ring = g.ring(circle, now)
-            col = _mix("#0d1117", "#38bdf8", 0.35 + 0.65 * a)
-            c.create_oval(circle.x - r, circle.y - r, circle.x + r, circle.y + r, fill=_mix("#0d1117", "#0ea5e9", 0.25 * a), outline=col, width=max(2, r / 8))
-            rr = r * (1 + 2.6 * ring)
-            if ring > 0:
-                c.create_oval(circle.x - rr, circle.y - rr, circle.x + rr, circle.y + rr, outline=_mix("#0d1117", "#ffffff", 0.35 + 0.6 * a), width=max(2, r / 14))
-            c.create_text(circle.x, circle.y, text=str(circle.number % 100 or 100), fill=_mix("#0d1117", "#ffffff", a), font=("Segoe UI", -max(10, int(r * 0.9)), "bold"))
+        for t in g.active():
+            if g.s.mode == "Tracking":
+                on = g.mouse is not None and math.hypot(g.mouse[0] - t.x, g.mouse[1] - t.y) <= t.radius
+                self._ball(c, t.x, t.y, t.radius, "#22c55e" if on else "#38bdf8", "#0f766e" if on else "#0c4a6e")
+            else:
+                fade = 1.0
+                if t.life:                                           # a Flick target fades away as its time runs out
+                    fade = ae.clamp(1.0 - max(0.0, (now - t.born) / t.life - 0.55) / 0.45 * 0.65, 0.35, 1.0)
+                pop = ae.clamp((now - t.born) / 0.08, 0.35, 1.0)    # it grows in for a moment
+                self._ball(c, t.x, t.y, t.radius * pop, _mix("#0d1117", "#38bdf8", fade), _mix("#0d1117", "#0c4a6e", fade))
         # what you just did
-        for t, pts, x, y in g.log:
-            age = now - t
-            if age < 0.6:
-                name = ae.JUDGEMENTS[pts]
-                f = age / 0.6
-                c.create_text(x, y - 6 - 26 * f, text=name, fill=_mix(self.colors[name], "#0d1117", f * 0.9), font=("Segoe UI", -16, "bold"))
-        # health bar, score, combo
-        c.create_rectangle(10, 8, w - 10, 18, fill="#1f2937", outline="")
-        c.create_rectangle(10, 8, 10 + (w - 20) * max(0.0, g.health), 18, fill=_mix("#f87171", "#4ade80", g.health), outline="")
-        c.create_text(12, 34, anchor="w", text="%d" % g.score, fill="#ffffff", font=("Segoe UI", -22, "bold"))
-        c.create_text(w - 12, 34, anchor="e", text="%.1f%%" % g.accuracy() if g.total() else "", fill="#cbd5e1", font=("Segoe UI", -16, "bold"))
-        if g.combo > 1:
+        for t0, kind, x, y, text in g.log:
+            age = now - t0
+            if age < 0.5:
+                f = age / 0.5
+                if kind == "hit":
+                    rr = g.radius * (1 + 0.8 * f)
+                    c.create_oval(x - rr, y - rr, x + rr, y + rr, outline=_mix("#4ade80", "#0d1117", f), width=3)
+                c.create_text(x, y - g.radius - 8 - 22 * f, text=text, fill=_mix("#4ade80" if kind == "hit" else "#f87171", "#0d1117", f * 0.9), font=("Segoe UI", -15, "bold"))
+        # score, accuracy, time
+        c.create_text(12, 20, anchor="w", text="%s" % format(int(g.score), ","), fill="#ffffff", font=("Segoe UI", -22, "bold"))
+        c.create_text(w - 12, 20, anchor="e", text="%.0f%%" % g.accuracy() if (g.total() > 1 or g.s.mode == "Tracking") and now > 0.5 else "", fill="#cbd5e1",
+                      font=("Segoe UI", -16, "bold"))
+        left = max(0.0, g.s.seconds - now)
+        c.create_text(w / 2, 20, text="%d" % int(left + 0.999), fill="#cbd5e1", font=("Segoe UI", -20, "bold"))
+        c.create_rectangle(10, 36, w - 10, 40, fill="#1f2937", outline="")
+        c.create_rectangle(10, 36, 10 + (w - 20) * (left / g.s.seconds), 40, fill="#38bdf8", outline="")
+        if g.combo > 1 and g.s.mode != "Tracking":
             c.create_text(12, h - 14, anchor="sw", text="%dx" % g.combo, fill="#fbbf24", font=("Segoe UI", -26, "bold"))
-        if g.s.seconds:
-            left = max(0.0, g.s.seconds - now)
-            c.create_text(w / 2, 34, text="%d" % int(left + 0.999), fill="#cbd5e1", font=("Segoe UI", -20, "bold"))
 
     def draw_ready(self, c, w, h):
-        c.create_text(w / 2, h / 2 - 70, text="Aim trainer", fill="#ffffff", font=("Segoe UI", -34, "bold"))
-        c.create_text(w / 2, h / 2 - 22, justify="center", fill="#cbd5e1", font=("Segoe UI", -16),
-                      text="Circles appear one after another. A ring closes in on each one:\nclick it just as the ring reaches the circle (or press Z or X).\n"
-                           "Missing costs health. Set the speed, size and difficulty above, then press Start.")
+        c.create_text(w / 2, h / 2 - 90, text="Aim trainer", fill="#ffffff", font=("Segoe UI", -34, "bold"))
+        c.create_text(w / 2, h / 2 - 36, justify="center", fill="#cbd5e1", font=("Segoe UI", -16),
+                      text="%s: %s\nClick with the mouse (or press Z or X). Pick the mode, speed and size above, then press Start." % (self.s.mode, ae.MODE_HELP[self.s.mode]),
+                      width=max(300, w - 80))
         best = self.best.get(self.s.key())
         if isinstance(best, dict):
             c.create_text(w / 2, h / 2 + 52, fill="#fbbf24", font=("Segoe UI", -16, "bold"),
                           text="Your best with these settings: %s  (%s, %.1f%%)" % (format(best.get("score", 0), ","), best.get("grade", "-"), best.get("accuracy", 0)))
-        c.create_oval(w / 2 - 28, h / 2 + 96, w / 2 + 28, h / 2 + 152, outline="#38bdf8", width=4, fill="#0c4a6e", tags="startcircle")
-        c.create_text(w / 2, h / 2 + 124, text="GO", fill="#ffffff", font=("Segoe UI", -18, "bold"), tags="startcircle")
+        self._ball(c, w / 2, h / 2 + 124, 30, "#38bdf8", "#0c4a6e")
+        for item in c.find_all()[-4:]:
+            c.addtag_withtag("startcircle", item)
         c.tag_bind("startcircle", "<ButtonPress-1>", lambda e: self.start())
 
     def draw_over(self, c, w, h):
@@ -895,12 +910,15 @@ class AimApp(App):
         c.create_text(w / 2 - 150, h / 2 - 70, text=s["grade"], fill={"SS": "#fde047", "S": "#fde047", "A": "#4ade80", "B": "#60a5fa"}.get(s["grade"], "#cbd5e1"),
                       font=("Segoe UI", -86, "bold"))
         c.create_text(w / 2 + 40, h / 2 - 100, anchor="w", text=format(s["score"], ","), fill="#ffffff", font=("Segoe UI", -34, "bold"))
-        c.create_text(w / 2 + 40, h / 2 - 60, anchor="w", text="%.1f%% accuracy" % s["accuracy"], fill="#cbd5e1", font=("Segoe UI", -16))
-        c.create_text(w / 2 + 40, h / 2 - 36, anchor="w", text="best combo %d" % s["max_combo"], fill="#cbd5e1", font=("Segoe UI", -16))
-        c.create_text(w / 2, h / 2 + 10, text="Perfect %d    Good %d    OK %d    Miss %d" % (s["perfect"], s["good"], s["ok"], s["miss"]),
-                      fill="#e5e7eb", font=("Segoe UI", -16, "bold"))
-        why = "Time's up." if s["reason"] == "time" else "Your health ran out."
-        c.create_text(w / 2, h / 2 + 46, text=why + ("  New best!" if self.record else ""), fill="#fbbf24" if self.record else "#9ca3af", font=("Segoe UI", -16, "bold"))
+        c.create_text(w / 2 + 40, h / 2 - 60, anchor="w", text="%.1f%% %s" % (s["accuracy"], "on target" if s["mode"] == "Tracking" else "accuracy"), fill="#cbd5e1", font=("Segoe UI", -16))
+        if s["mode"] == "Tracking":
+            c.create_text(w / 2 + 40, h / 2 - 36, anchor="w", text="%.1f s on the target" % s["on_target"], fill="#cbd5e1", font=("Segoe UI", -16))
+            line = "%s  (%d seconds)" % (s["mode"], self.s.seconds)
+        else:
+            c.create_text(w / 2 + 40, h / 2 - 36, anchor="w", text="average %d ms  •  best streak %d" % (s["avg_ms"], s["max_combo"]), fill="#cbd5e1", font=("Segoe UI", -16))
+            line = "Hits %d    Missed clicks %d    Too slow %d" % (s["hits"], s["stray"], s["miss"])
+        c.create_text(w / 2, h / 2 + 10, text=line, fill="#e5e7eb", font=("Segoe UI", -16, "bold"))
+        c.create_text(w / 2, h / 2 + 46, text="Time's up." + ("  New best!" if self.record else ""), fill="#fbbf24" if self.record else "#9ca3af", font=("Segoe UI", -16, "bold"))
         c.create_text(w / 2, h / 2 + 100, text="Press Play again (above) to go again.", fill="#9ca3af", font=("Segoe UI", -14))
 
     def retheme(self):

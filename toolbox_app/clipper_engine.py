@@ -33,7 +33,7 @@ NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
 SEGMENT = 1.0                                  # seconds in one piece (a clip can start / end at a piece edge, so it is exact to about a second)
 RATE, CHANNELS = 48000, 2
 BUFFER_CHOICES = (15, 30, 60, 120, 300)
-FPS_CHOICES = (30, 60)
+FPS_CHOICES = (30, 60, 90, 120, 144, 165, 240)
 HEIGHT_CHOICES = (0, 1440, 1080, 720, 480)     # 0 = the screen's own size
 QUALITY_CHOICES = ("high", "balanced", "small")
 ENCODER_CHOICES = ("auto", "nvidia", "amd", "intel", "cpu")
@@ -47,9 +47,9 @@ CLIP_EXT = ".mp4"
 KEY_SAVE, KEY_RECORD, KEY_SHOW = "save", "record", "show"
 
 DEFAULTS = {
-    "buffer_seconds": 30, "fps": 30, "height": 1080, "quality": "balanced", "encoder": "auto",
+    "buffer_seconds": 30, "fps": 60, "height": 1080, "quality": "balanced", "encoder": "auto",
     "target": "screen", "window_title": "", "cursor": True,
-    "audio_system": True, "audio_mic": False, "system_gain": 1.0, "mic_gain": 1.0,
+    "audio_system": True, "audio_mic": False, "mic_device": "", "fast_grabber": True, "system_gain": 1.0, "mic_gain": 1.0,
     "folder": "", "buffer_on_start": False, "max_record_minutes": 30,
     "hotkeys": {KEY_SAVE: {"id": "|key:f8", "label": "F8"},
                 KEY_RECORD: {"id": "alt|key:f8", "label": "Alt+F8"},
@@ -105,10 +105,11 @@ def clean(raw):
     out["encoder"] = _pick(raw.get("encoder"), ENCODER_CHOICES, DEFAULTS["encoder"])
     out["target"] = _pick(raw.get("target"), TARGET_CHOICES, DEFAULTS["target"])
     out["window_title"] = str(raw.get("window_title") or "")[:200]
-    for k in ("cursor", "audio_system", "audio_mic", "buffer_on_start", "toast", "toast_sound", "show_game"):
+    for k in ("cursor", "audio_system", "audio_mic", "fast_grabber", "buffer_on_start", "toast", "toast_sound", "show_game"):
         out[k] = bool(raw[k]) if k in raw else DEFAULTS[k]
     out["system_gain"] = _num(raw.get("system_gain"), 0.0, 4.0, 1.0)
     out["mic_gain"] = _num(raw.get("mic_gain"), 0.0, 4.0, 1.0)
+    out["mic_device"] = str(raw.get("mic_device") or "")[:200]        # "" = the computer's default microphone
     out["folder"] = str(raw.get("folder") or "")
     m = int(_num(raw.get("max_record_minutes"), 1, 10000, DEFAULTS["max_record_minutes"]))
     out["max_record_minutes"] = m if m in MAX_RECORD_MINUTES else DEFAULTS["max_record_minutes"]
@@ -261,14 +262,42 @@ def segment_pattern(workdir):
     return os.path.join(workdir, "seg_%06d.ts")
 
 
+_DDAGRAB = {}
+
+
+def has_ddagrab(ffmpeg, run=None):
+    """Whether this ffmpeg has the ddagrab screen grabber (ffmpeg 6 and newer, Windows). Remembered per ffmpeg."""
+    if ffmpeg in _DDAGRAB:
+        return _DDAGRAB[ffmpeg]
+    ok = False
+    if sys.platform.startswith("win") or run is not None:
+        try:
+            out = (run or _run)([ffmpeg, "-hide_banner", "-filters"])
+            ok = "ddagrab" in (out if isinstance(out, str) else getattr(out, "stdout", "") or "")
+        except Exception:                                      # noqa: BLE001
+            ok = False
+    _DDAGRAB[ffmpeg] = ok
+    return ok
+
+
+def use_ddagrab(ffmpeg, settings):
+    """ddagrab is used for the main screen at more than 60 frames a second (when this ffmpeg has it); everything else uses gdigrab."""
+    return int(settings["fps"]) > 60 and settings["target"] == "screen" and bool(settings.get("fast_grabber", True)) and has_ddagrab(ffmpeg)
+
+
 def capture_command(ffmpeg, settings, encoder, workdir, geometry=None, audio=False, source=None):
     """The ffmpeg command that records the screen into one-second pieces in `workdir`.
     `geometry` = (primary, desktop) as screen_geometry() gives it; `audio` = the sound comes in as raw 48 kHz stereo on stdin;
     `source` = a list of input options that replaces the screen (the tests use a made-up picture)."""
     fps = int(settings["fps"])
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+    fast = False
     if source is not None:
         cmd += list(source)
+    elif use_ddagrab(ffmpeg, settings):
+        # the Windows desktop-duplication grabber: it can really keep up with 90 - 240 frames a second (gdigrab tops out around 60)
+        fast = True
+        cmd += ["-f", "lavfi", "-i", "ddagrab=output_idx=0:framerate=%d:draw_mouse=%d" % (fps, 1 if settings["cursor"] else 0)]
     else:
         prim, virt = geometry or screen_geometry()
         cmd += ["-thread_queue_size", "512", "-f", "gdigrab", "-framerate", str(fps), "-draw_mouse", "1" if settings["cursor"] else "0"]
@@ -279,7 +308,7 @@ def capture_command(ffmpeg, settings, encoder, workdir, geometry=None, audio=Fal
             cmd += ["-offset_x", str(x), "-offset_y", str(y), "-video_size", f"{w}x{h}", "-i", "desktop"]
     if audio:
         cmd += ["-thread_queue_size", "512", "-f", "s16le", "-ar", str(RATE), "-ac", str(CHANNELS), "-i", "pipe:0"]
-    vf = []
+    vf = ["hwdownload", "format=bgra"] if fast else []
     if int(settings["height"]) > 0:
         vf.append(f"scale=-2:'min({int(settings['height'])},ih)'")
     else:
@@ -384,10 +413,22 @@ class PcmMixer(threading.Thread):
 class LiveAudio:
     """Listens to the computer's sound (a WASAPI loopback) and / or the microphone through audio_engine's backend and feeds a PcmMixer."""
 
-    def __init__(self, backend, mixer, system=True, mic=False):
+    def __init__(self, backend, mixer, system=True, mic=False, mic_name=""):
         self.backend, self.mixer, self.want_system, self.want_mic = backend, mixer, system, mic
+        self.mic_name = mic_name or ""
         self.handles = []
         self.error = ""
+
+    def pick_mic(self):
+        """The microphone that was chosen in the settings (by name); the computer's default one when none was chosen or it is not plugged in."""
+        if self.mic_name:
+            try:
+                for d in self.backend.inputs():
+                    if d.name == self.mic_name:
+                        return d
+            except Exception:                                   # noqa: BLE001
+                pass
+        return self.backend.default_input()
 
     def start(self):
         from toolbox_app import audio_engine as ae
@@ -400,7 +441,7 @@ class LiveAudio:
                     raise ClipperError("The computer's sound can't be recorded here (no speaker output with a loopback was found).")
                 opened.append(("system", loop))
             if self.want_mic:
-                mic = self.backend.default_input()
+                mic = self.pick_mic()
                 if mic is None:
                     raise ClipperError("No microphone was found.")
                 opened.append(("mic", mic))
@@ -616,7 +657,7 @@ class Recorder:
             self.mixer = PcmMixer(self.proc.stdin)
             self.mixer.set_gain("system", self.settings["system_gain"])
             self.mixer.set_gain("mic", self.settings["mic_gain"])
-            self.live = LiveAudio(self.audio_backend, self.mixer, self.settings["audio_system"], self.settings["audio_mic"])
+            self.live = LiveAudio(self.audio_backend, self.mixer, self.settings["audio_system"], self.settings["audio_mic"], self.settings.get("mic_device", ""))
             try:
                 self.live.start()
             except ClipperError as e:                           # the picture is more important than the sound: go on without it, and say so
@@ -973,20 +1014,109 @@ def combo_from_tk(keysym, state):
     return {"id": sk.combo_id(ordered, key), "label": sk.combo_label(ordered, label)}
 
 
+def _vk_of(key_id):
+    """The Windows virtual-key code of a saved key id ("key:f8", "vk:67", "key:space"), or None."""
+    kind, _, name = key_id.partition(":")
+    if kind == "vk" and name.isdigit():
+        return int(name)
+    if kind == "key":
+        if re.fullmatch(r"f\d{1,2}", name) and 1 <= int(name[1:]) <= 24:
+            return 0x70 + int(name[1:]) - 1
+        return {"space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "insert": 0x2D, "delete": 0x2E, "home": 0x24, "end": 0x23,
+                "page_up": 0x21, "page_down": 0x22, "pause": 0x13, "print_screen": 0x2C, "scroll_lock": 0x91}.get(name)
+    return None
+
+
+MOD_VKS = {"ctrl": (0x11,), "alt": (0x12,), "shift": (0x10,), "win": (0x5B, 0x5C)}
+
+
+class KeyPoller:
+    """The second pair of eyes: a thread that asks Windows 'is this key down?' (GetAsyncKeyState) about 120 times a second.
+    Some games (full screen ones, ones with an anti-cheat) take the keyboard hook away from other programs; the answer to that question is still there,
+    so the shortcuts keep working in them. Only Windows; `state(vk)` can be replaced by the tests."""
+
+    def __init__(self, on_combo, tracker):
+        self.on_combo, self.tracker = on_combo, tracker
+        self.thread = None
+        self.stop_flag = threading.Event()
+        self.state = self._real_state
+        self.down = set()
+
+    @staticmethod
+    def _real_state(vk):
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(vk) & 0x8000)
+
+    @staticmethod
+    def available():
+        return sys.platform == "win32"
+
+    def binds(self):
+        """[(name, key vk, required modifiers)] of the shortcuts that can be polled."""
+        out = []
+        for name, b in dict(self.tracker.binds).items():
+            held, _, key = b["id"].partition("|")
+            vk = _vk_of(key)
+            if vk is not None:
+                out.append((name, vk, frozenset(m for m in held.split("+") if m)))
+        return out
+
+    def poll_once(self):
+        """One look at the keyboard: fires every shortcut that has just been pressed."""
+        mods_now = frozenset(m for m, vks in MOD_VKS.items() if any(self.state(v) for v in vks))
+        for name, vk, mods in self.binds():
+            active = self.state(vk) and mods_now == mods
+            if active and name not in self.down:
+                self.down.add(name)
+                if self.tracker.capture is None:                   # (while a new shortcut is being picked the normal keyboard hook gets it)
+                    self.on_combo(name)
+            elif not active and name in self.down and not self.state(vk):
+                self.down.discard(name)
+
+    def start(self):
+        if self.thread is not None or not self.available():
+            return False
+        self.stop_flag.clear()
+
+        def run():
+            while not self.stop_flag.wait(1 / 120.0):
+                try:
+                    self.poll_once()
+                except Exception:                                  # noqa: BLE001 - the poller must go on
+                    pass
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+        return True
+
+    def stop(self):
+        self.stop_flag.set()
+        self.thread = None
+        self.down.clear()
+
+
 class ClipKeys:
-    """Watches the keyboard (in every program) for the Clipper's shortcuts. `on_fire(name)` is called from another thread: it only puts a request on a queue."""
+    """Watches the keyboard (in every program) for the Clipper's shortcuts. `on_fire(name)` is called from another thread: it only puts a request on a queue.
+    Two watchers: the keyboard hook (pynput) and a poller (KeyPoller) for games that take the hook away; a shortcut both see only counts once."""
 
     def __init__(self, on_fire):
         self.on_fire = on_fire
         self.tracker = sk.ComboTracker(self._pressed)
         self.keys = sk.GlobalKeys(self.tracker)
+        self.poller = KeyPoller(self._pressed, self.tracker)
         self.running = False
         self.fired = []
+        self._last = ("", 0.0)
+        self._lock = threading.Lock()
 
     def apply(self, hotkeys):
         self.tracker.binds = {name: {"id": k["id"], "label": k["label"]} for name, k in hotkeys.items()}
 
     def _pressed(self, name):
+        with self._lock:
+            now = time.monotonic()
+            if name == self._last[0] and now - self._last[1] < 0.4:    # the hook and the poller both saw it
+                return
+            self._last = (name, now)
         self.fired.append(name)
         try:
             self.on_fire(name)
@@ -995,13 +1125,16 @@ class ClipKeys:
 
     def start(self):
         if not self.running:
-            self.running = self.keys.start()
+            hooked = self.keys.start()
+            polled = self.poller.start()
+            self.running = bool(hooked or polled)
         return self.running
 
     def stop(self):
         self.keys.stop()
+        self.poller.stop()
         self.running = False
 
     @staticmethod
     def available():
-        return sk.GlobalKeys.available()
+        return sk.GlobalKeys.available() or KeyPoller.available()

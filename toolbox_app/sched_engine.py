@@ -348,6 +348,56 @@ def record_is_problem(rec):
     return rec.get("result") not in (None, 0)
 
 
+# What a result code means, and what to try. {code: (what happened, what to do)}
+_WHY = {
+    1: ("The program ran but ended with an error (exit code 1).", "Run the program by hand with the same arguments and read what it says."),
+    2147942402: ("Windows could not find the program the task starts.", "The program was moved, renamed or deleted, or its path is wrong. Edit the task and pick the program again."),
+    2147942667: ("The folder the task starts in does not exist.", "Edit the task and fix \"Start in\", or make the folder again."),
+    2147942405: ("Windows refused access (access denied).", "The task's user is not allowed to run the program or to open its files. Try \"Run with highest privileges\" or another user."),
+    2147750687: ("The task was told to start while it was still running from the last time.", "Make the run shorter, or space the triggers further apart."),
+    2147943645: ("The task needs somebody to be signed in, and nobody was.", "Set the task to \"Run whether the user is logged on or not\", or only run it when you are signed in."),
+    2147943726: ("Windows could not sign in as the task's user (wrong or changed password).", "Edit the task and enter the password again."),
+    2147946720: ("The request was refused by the operator or administrator.", "Run the task as an administrator, or ask whoever manages this PC."),
+    267014: ("Somebody (or something) stopped the task before it finished.", "If that was not you, check the task's time limit in its settings."),
+    3221225786: ("The program was closed from outside while it was running (the console window was closed or Ctrl+C was used).", "Let the task finish, or make the program quit on its own."),
+    3221225477: ("The program crashed (memory access violation).", "Update or reinstall the program; run it by hand to see if it crashes there too."),
+    3221225781: ("The program could not start because a DLL it needs is missing.", "Reinstall the program or its runtime (for example the Visual C++ redistributable)."),
+    3221225794: ("The program could not start because something it needs failed to start.", "Reinstall the program or its runtime, then try again."),
+}
+
+
+def explain_record(rec, task=None):
+    """Why a line of the history counts as a problem, in plain words: what Windows reported, what it usually means and what
+    to try. '' for a line that is fine. `task` (the task's own details) adds the program that was meant to start."""
+    if not rec or not record_is_problem(rec):
+        return ""
+    kind, code = rec.get("kind"), rec.get("result")
+    lines = []
+    if kind == "not started":
+        lines.append("Flagged because Windows could not start the task (Task Scheduler event 103).")
+        lines.append("Windows does not say exactly why. The usual causes: the program or folder is gone, the user is not signed in, or the password changed.")
+    elif kind == "stopped":
+        lines.append("Flagged because the task was stopped before it finished (Task Scheduler event 111).")
+        lines.append("Either somebody stopped it, or it ran longer than the time limit in its settings.")
+    elif kind == "failed":
+        lines.append("Flagged because Windows reported the run as failed (Task Scheduler event 202).")
+    else:
+        lines.append("Flagged because the task ended with a result other than 0 (0 means all went well).")
+    if code is not None and code != 0:
+        why = _WHY.get(int(code))
+        lines.append(f"Result: {describe_result(code)}  (code 0x{int(code):X}, {int(code)}).")
+        if why:
+            lines.append(why[0])
+            lines.append("What to try: " + why[1])
+        elif int(code) < 0x10000:
+            lines.append(f"The program itself ended with exit code {int(code)}. What that means is up to the program: run it by hand and read what it prints.")
+        else:
+            lines.append("Windows has no plain-words meaning for this code. Searching for the code number often finds it.")
+    if task and task.get("program"):
+        lines.append("The task starts: " + (task["program"] + (" " + task["args"] if task.get("args") else "")).strip())
+    return "\n".join(lines)
+
+
 class HistoryNotes:
     """Toolbox's own short notes about when each task last ran (kept in a small file). Windows' own history is switched
     off on most PCs, so every time the task list is read, a task whose 'last run' changed gets a line here."""

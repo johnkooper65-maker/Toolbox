@@ -691,6 +691,149 @@ def currency_label(code):
     return "%s - %s" % (code, name)
 
 
+# ================================================================================================ dates
+import calendar
+import datetime as _dt
+
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+_MONTH_KEYS = {m.lower(): i + 1 for i, m in enumerate(MONTHS)}
+_MONTH_KEYS.update({m[:3].lower(): i + 1 for i, m in enumerate(MONTHS)})
+_MONTH_KEYS["sept"] = 9
+
+
+def parse_date(text, today=None):
+    """A date from what was typed: 2026-12-19, 19/12/2026 (day first), 19 Dec 2026, Dec 19 2026, 19 December 2026, today, tomorrow,
+    yesterday. Raises CalcError (with a message to show) when it is not a real date."""
+    today = today or _dt.date.today()
+    t = (text or "").strip().lower().replace(",", " ")
+    t = re.sub(r"\s+", " ", t)
+    if not t:
+        raise CalcError("Type a date, like 2026-12-19 or 19 Dec 2026.")
+    if t in ("today", "now"):
+        return today
+    if t == "tomorrow":
+        return today + _dt.timedelta(days=1)
+    if t == "yesterday":
+        return today - _dt.timedelta(days=1)
+    y = m = d = None
+    mt = re.fullmatch(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", t)
+    if mt:
+        y, m, d = int(mt.group(1)), int(mt.group(2)), int(mt.group(3))
+    else:
+        mt = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", t)
+        if mt:
+            d, m, y = int(mt.group(1)), int(mt.group(2)), int(mt.group(3))          # day first
+        else:
+            mt = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)? ([a-z]+) (\d{4})", t)
+            if mt and mt.group(2) in _MONTH_KEYS:
+                d, m, y = int(mt.group(1)), _MONTH_KEYS[mt.group(2)], int(mt.group(3))
+            else:
+                mt = re.fullmatch(r"([a-z]+) (\d{1,2})(?:st|nd|rd|th)? (\d{4})", t)
+                if mt and mt.group(1) in _MONTH_KEYS:
+                    m, d, y = _MONTH_KEYS[mt.group(1)], int(mt.group(2)), int(mt.group(3))
+    if y is None:
+        raise CalcError("I can't read \"%s\" as a date. Try 2026-12-19 or 19 Dec 2026." % (text or "").strip())
+    try:
+        return _dt.date(y, m, d)
+    except ValueError:
+        raise CalcError("%s is not a real date." % (text or "").strip()) from None
+
+
+def format_iso(d):
+    return "%04d-%02d-%02d" % (d.year, d.month, d.day)
+
+
+def format_date(d):
+    return "%s %d %s %d" % (d.strftime("%A"), d.day, MONTHS[d.month - 1], d.year)
+
+
+def add_months(d, months):
+    """d moved by whole months; the day is kept, or the last day of the month when that month is shorter (31 Jan + 1 month = 28/29 Feb)."""
+    idx = d.year * 12 + (d.month - 1) + int(months)
+    y, m = divmod(idx, 12)
+    if not 1 <= y + 0 <= 9999:
+        raise CalcError("That date is too far away.")
+    return _dt.date(y, m + 1, min(d.day, calendar.monthrange(y, m + 1)[1]))
+
+
+def business_days_between(a, b):
+    """Weekdays (Mon - Fri) from a up to but not including b (negative when b is before a)."""
+    if b < a:
+        return -business_days_between(b, a)
+    days = (b - a).days
+    full, extra = divmod(days, 7)
+    n = full * 5
+    wd = a.weekday()
+    for k in range(extra):
+        if (wd + k) % 7 < 5:
+            n += 1
+    return n
+
+
+def add_business_days(d, n):
+    """d moved by n weekdays (Saturdays and Sundays are skipped); n may be negative."""
+    step = 1 if n >= 0 else -1
+    left = abs(int(n))
+    try:
+        while left:
+            d += _dt.timedelta(days=step)
+            if d.weekday() < 5:
+                left -= 1
+    except OverflowError:
+        raise CalcError("That date is too far away.") from None
+    return d
+
+
+def date_diff(a, b, include_last=False):
+    """How far apart two dates are, as numbers: days (b - a, signed, +1 day if the last day counts too), the same as weeks and days,
+    the calendar way (years, months, days - the way an age is told), and the weekdays in between."""
+    sign = 1 if b >= a else -1
+    lo, hi = (a, b) if sign > 0 else (b, a)
+    days = (hi - lo).days + (1 if include_last else 0)
+    # years / months / days: the biggest whole steps first
+    years = hi.year - lo.year
+    if add_months(lo, years * 12) > hi:
+        years -= 1
+    months = (hi.year - lo.year) * 12 + hi.month - lo.month - years * 12
+    if add_months(lo, years * 12 + months) > hi:
+        months -= 1
+    rest = (hi - add_months(lo, years * 12 + months)).days + (1 if include_last else 0)
+    return {"days": sign * days, "abs_days": days, "weeks": days // 7, "extra_days": days % 7, "years": years, "months": months,
+            "rest_days": rest, "business_days": abs(business_days_between(lo, hi + _dt.timedelta(days=1 if include_last else 0))),
+            "before": sign < 0}
+
+
+def date_add(d, years=0, months=0, weeks=0, days=0, subtract=False, business=False):
+    """d plus (or minus) a span. Years and months go first (clamped to the end of a short month), then weeks and days. With
+    business=True the weeks and days count weekdays only."""
+    k = -1 if subtract else 1
+    out = add_months(d, k * (int(years) * 12 + int(months)))
+    n = k * (int(weeks) * 7 + int(days))
+    if business:
+        n = k * (int(weeks) * 5 + int(days))
+        return add_business_days(out, n)
+    try:
+        return out + _dt.timedelta(days=n)
+    except OverflowError:
+        raise CalcError("That date is too far away.") from None
+
+
+def describe_diff(diff):
+    """The answer of date_diff as plain sentences (a list of lines)."""
+    n = diff["abs_days"]
+    lines = ["%s day%s" % (format(n, ","), "" if n == 1 else "s") + (" (the first one before the second)" if diff["before"] and n else "")]
+    if n >= 7:
+        lines.append("%d week%s and %d day%s" % (diff["weeks"], "" if diff["weeks"] == 1 else "s", diff["extra_days"], "" if diff["extra_days"] == 1 else "s"))
+    parts = []
+    for val, word in ((diff["years"], "year"), (diff["months"], "month"), (diff["rest_days"], "day")):
+        if val:
+            parts.append("%d %s%s" % (val, word, "" if val == 1 else "s"))
+    if parts and (diff["years"] or diff["months"]):
+        lines.append(", ".join(parts))
+    lines.append("%s working day%s (Monday to Friday)" % (format(diff["business_days"], ","), "" if diff["business_days"] == 1 else "s"))
+    return lines
+
+
 # ================================================================================================ measuring a picture
 LENGTH_UNITS = {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0, "in": 0.0254, "ft": 0.3048, "yd": 0.9144, "mi": 1609.344}
 SCALE_MODES = ("line", "pixels", "map")

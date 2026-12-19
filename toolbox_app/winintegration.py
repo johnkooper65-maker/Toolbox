@@ -14,8 +14,10 @@ MARK = "ToolboxManaged"                                  # a value on every key 
 MENU_KEY = "Toolbox"                                     # the cascading menu's key name under each file type's "shell"
 ASSOC_PATH = "SystemFileAssociations\\"
 
+VIEW_TOOL = "@view"                                      # not a tool: Toolbox's own quick viewer (main.py --view <file>)
 # the things on the menu: (sort key, label, tool id). "Tool#tab" opens that tool on that tab.
 ITEMS = {
+    "viewer": ("000", "Open with Toolbox viewer", VIEW_TOOL),
     "book": ("00", "Read in Book reader", "Book reader"),
     "pdf": ("01", "Open with PDF editor", "PDF Editor"),
     "converter": ("02", "Open with Converter", "File Converter"),
@@ -86,6 +88,8 @@ def command_for(tool_id, target=None, args=None):
     """What Windows runs for one menu item: Toolbox, told which tool to open and which file."""
     if target is None:
         target, args = system.app_launch_parts()
+    if tool_id == VIEW_TOOL:                              # the viewer opens in its own small window, over nothing else of Toolbox's
+        return f'"{target}" ' + (args + " " if args else "") + '--view "%1"'
     return f'"{target}" ' + (args + " " if args else "") + f'--tool "{tool_id}" "%1"'
 
 
@@ -163,21 +167,33 @@ def _lock_state(w):
     return have, good
 
 
+def viewer_extensions():
+    """Every kind of file the quick viewer opens in a window of its own (pictures, GIFs, video, sound, text, archives,
+    documents, 3D models, databases, scripts ...): they all get "Open with Toolbox viewer"."""
+    from toolbox_app import viewer as v
+    return frozenset().union(v.IMAGE_EXTS, v.GIF_EXTS, v.VIDEO_EXTS, v.AUDIO_EXTS, v.TEXT_EXTS, v.ARCHIVE_EXTS,
+                             v.DOCUMENT_EXTS, v.MODEL_EXTS, v.SQL_EXTS, v.DATABASE_EXTS, v.BOOK_EXTS)
+
+
 def items_for(ext):
     """The item keys shown for this kind of file (in menu order), or ()."""
     ext = ext.lower()
+    found = ()
     for exts, items in GROUPS.values():
         if ext in exts:
             found = [k for k in items if not (k == "compress" and ext in NO_COMPRESS)]
             for extra in EXTRA.get(ext, ()):
                 at = next((i for i, k in enumerate(found) if ITEMS[k][0] > ITEMS[extra][0]), len(found))
                 found.insert(at, extra)
-            return tuple(found)
-    return ()
+            break
+    found = list(found)
+    if ext in viewer_extensions() and "viewer" not in found:
+        found.insert(0, "viewer")
+    return tuple(found)
 
 
 def all_extensions():
-    return sorted({e for exts, _items in GROUPS.values() for e in exts})
+    return sorted({e for exts, _items in GROUPS.values() for e in exts} | set(viewer_extensions()))
 
 
 def menu_keys(ext, command_builder=None, icon=None):

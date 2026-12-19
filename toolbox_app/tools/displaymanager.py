@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from toolbox_app import display_engine as de
+from toolbox_app import theme
 from toolbox_app.core import BaseTool, load_config, save_config
 
 SETTINGS_KEY = "displaymanager"
@@ -324,6 +325,7 @@ class DisplayManagerTool(BaseTool):
         if not self.favorites:
             tk.Label(self.fav_frame, text="Nothing here yet. Pick a setting above and press \"Add to favourites\".",
                      fg="#888888").pack(anchor="w")
+            self.theme_favorites()
             return
         for i, fav in enumerate(self.favorites):
             cell = tk.Frame(self.fav_frame)
@@ -333,12 +335,19 @@ class DisplayManagerTool(BaseTool):
                 (fav["width"], fav["height"], fav["hz"])
             btn = tk.Button(cell, text=f"{fav['width']}×{fav['height']}\n{fav['hz']} Hz", width=13,
                             state="normal" if supported and self.modes else "disabled",
-                            relief="sunken" if current else "raised",
+                            font=("Segoe UI", 9, "bold") if current else ("Segoe UI", 9),      # bold = the one in use (the theme gives it the accent colour)
                             command=lambda f=fav: self.use_favorite(f))
             btn.pack(side="left")
             tk.Button(cell, text="✕", width=2, command=lambda f=fav: self.remove_favorite(f)).pack(side="left", padx=(2, 0))
         for c in range(FAV_COLUMNS):
             self.fav_frame.columnconfigure(c, weight=1)
+        self.theme_favorites()
+
+    def theme_favorites(self):
+        """The buttons are made after the tool was themed, so they get the user's theme here (they used to stay light grey)."""
+        pal = theme.LAST_PAL
+        if pal and "surface" in pal:
+            theme.apply_theme_tree(self.fav_frame, pal, pal["surface"])
 
     def save(self):
         try:

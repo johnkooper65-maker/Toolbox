@@ -45,7 +45,7 @@ TILES = (("fireplace", "Virtual Fireplace", "A cosy crackling fire for your scre
                                          "Needs 18+ on and your key."),
          ("hacker", "Hacker screen", "Full-screen green code racing past. Any key closes it."),
          ("typing", "Typing test", "How many words a minute? Pick 15 to 120 seconds and keep your best."),
-         ("aim", "Aim trainer", "Circles and closing rings, like osu!. Set the speed, the size and how hard it is."),
+         ("aim", "Aim trainer", "An Aimlabs-style trainer: Gridshot, Flick and Tracking. Set the speed and the size of the targets."),
          ("dualsense", "DualSense trackpad", "Use a connected PlayStation controller's touch pad as a laptop trackpad."),
          ("achievements", "Achievements", "The useless achievements you can collect."),
          ("hammer", "The Hammer", "Put cracks in the Toolbox. They do nothing."))

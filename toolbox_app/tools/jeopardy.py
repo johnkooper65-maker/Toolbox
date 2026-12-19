@@ -277,6 +277,8 @@ class JeopardyTool(BaseTool):
         self.undo_btn.pack(side="right", padx=(6, 0))
         self.full_btn = tk.Button(bar, text="⛶ Full screen", command=self.toggle_fullscreen, padx=8)
         self.full_btn.pack(side="right", padx=(6, 0))
+        self.host_btn = tk.Button(bar, text="👁 Host window", command=self.open_host_window, padx=8)
+        self.host_btn.pack(side="right", padx=(6, 0))
         self.canvas = tk.Canvas(f, height=520, highlightthickness=0, bg="#000000", takefocus=1)
         self.canvas.pack(fill="x", padx=10, pady=(0, 6))
         f.bind("<Configure>", lambda e: self.fit_canvas(), add="+")
@@ -285,6 +287,8 @@ class JeopardyTool(BaseTool):
             self.canvas.bind(seq, lambda e, n=name: self.stage.key(n))
         for d in "12345678":
             self.canvas.bind(d, lambda e, n=d: self.stage.key(n))
+        self.canvas.bind("h", lambda e: self.stage.key("h"))
+        self.host_win = None
         self.canvas.bind("<F11>", lambda e: self.toggle_fullscreen())
         self.fullscreen = False
 
@@ -324,6 +328,8 @@ class JeopardyTool(BaseTool):
             self.notebook.select(self.tab_games)
         elif name == "edit_score":
             self.edit_score(kw.get("team", 0))
+        elif name == "hostwin":
+            self.open_host_window()
         elif name == "settings" and self.stage and self.stage.game and self.game and self.game["id"] == self.stage.game["id"]:
             self.game["settings"].update({k: self.stage.game["settings"][k] for k in ("sound", "animations")})
             self._load_rules()
@@ -338,6 +344,71 @@ class JeopardyTool(BaseTool):
         if val is not None:
             s.adjust(team, val - s.scores[team])
             self.stage.dirty = True
+
+    # ---- the host's own window: the open clue with its answer, on a second screen the players do not look at
+    def open_host_window(self):
+        win = getattr(self, "host_win", None)
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    win.deiconify()
+                    win.lift()
+                    return win
+            except tk.TclError:
+                pass
+        win = self.host_win = tk.Toplevel(self)
+        win.title("Jeopardy: host window (the players must not see this)")
+        win.geometry("900x620+80+80")
+        try:
+            win.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        self._host_labels = {}
+        col = je.THEMES["Classic blue"]
+        win.configure(bg="#10131a")
+        top = tk.Frame(win, bg="#10131a")
+        top.pack(fill="x", padx=18, pady=(14, 0))
+        self._host_labels["cat"] = tk.Label(top, text="", bg="#10131a", fg="#9aa4b2", font=("Segoe UI", 14, "bold"), anchor="w")
+        self._host_labels["cat"].pack(side="left")
+        self._host_labels["val"] = tk.Label(top, text="", bg="#10131a", fg="#fbbf24", font=("Segoe UI", 14, "bold"), anchor="e")
+        self._host_labels["val"].pack(side="right")
+        self._host_labels["q"] = tk.Label(win, text="", bg="#10131a", fg="#e5e7eb", font=("Segoe UI", 18), wraplength=840, justify="left", anchor="w")
+        self._host_labels["q"].pack(fill="x", padx=18, pady=(18, 8))
+        tk.Label(win, text="ANSWER", bg="#10131a", fg="#9aa4b2", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x", padx=18)
+        self._host_labels["a"] = tk.Label(win, text="", bg="#10131a", fg="#34d399", font=("Segoe UI", 34, "bold"), wraplength=840, justify="left", anchor="w")
+        self._host_labels["a"].pack(fill="x", padx=18, pady=(0, 8))
+        self._host_labels["scores"] = tk.Label(win, text="", bg="#10131a", fg="#9aa4b2", font=("Segoe UI", 12), wraplength=840, justify="left", anchor="w")
+        self._host_labels["scores"].pack(side="bottom", fill="x", padx=18, pady=12)
+        self._host_last = None
+        self._host_poll()
+        return win
+
+    def _host_poll(self):
+        win = getattr(self, "host_win", None)
+        try:
+            if win is None or not win.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        info = self.stage.host_info() if self.stage else None
+        s = self.stage.session if self.stage else None
+        scores = "    ".join(f"{t['name']}: {'-' if sc < 0 else ''}${abs(sc):,}" for t, sc in zip(self.stage.game["teams"], s.scores)) if s and self.stage.game else ""
+        key = (repr(info), scores)
+        if key != self._host_last:
+            self._host_last = key
+            L = self._host_labels
+            if info:
+                L["cat"].config(text=info["category"].upper())
+                L["val"].config(text=info["value"])
+                L["q"].config(text=info["question"])
+                L["a"].config(text=info["answer"] or "(no answer written)")
+            else:
+                L["cat"].config(text="No clue is open")
+                L["val"].config(text="")
+                L["q"].config(text="")
+                L["a"].config(text="")
+            L["scores"].config(text=scores)
+        win.after(200, self._host_poll)
 
     def leave_fullscreen(self):
         if getattr(self, "fullscreen", False):

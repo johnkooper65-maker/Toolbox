@@ -901,7 +901,9 @@ def summary(node):
         return f"{as_float(p.get('seconds'), 5):g} s"
     if t == "scan":
         return "quarantine on" if p.get("quarantine") else "just report"
-    return b["desc"][:30]
+    if t == "start":
+        return "press Run to begin"
+    return b["desc"]
 
 
 # ------------------------------------------------------------------------------ running
