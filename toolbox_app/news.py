@@ -30,6 +30,7 @@ NEWS = {
     "36.1": (
         "Calculator", "Calculator::dates",
         "Clipper", "Jeopardy",
+        "Video trimmer", "Video trimmer::edit",
         "Mic tools", "Mic tools::recorder",
         "Paint", "Paint::extend",
         "Silly", "Silly/aim",
@@ -48,8 +49,8 @@ CHANGES = {
     "Wiki": "New tool: a grid of wikis in a built-in browser, with a bookmark shelf you can arrange by dragging. Add your own wikis.",
     "Clipper": "Keep the last seconds of your screen with a hotkey. Now the hotkey also works in full-screen games, the default is 60 frames a second with choices up to 240, and you can pick which microphone is recorded. Clips play in the Toolbox viewer.",
     "Jeopardy": "Build your own game board and play it with teams. Now: a tidier start screen, buttons to take money away before a clue is revealed, a host window that shows the answer only to the host, and names and amounts that stay inside their boxes.",
-    "Video trimmer": "Now called Video tools. It has a new Edit tab: a video editor with a timeline, like Premiere Pro.",
-    "Video trimmer::edit": "New: a video editor with a media bin, timeline, cuts, fades, text, music, transitions and mp4 export.",
+    "Video trimmer": "Now called Video tools, with an Edit tab: a video editor with a timeline. Now you can drop files in from Explorer, and portrait videos and phone photos show upright.",
+    "Video trimmer::edit": "Drop videos, pictures and sounds in from Explorer. Portrait videos and phone photos show upright in a taller preview, and the timeline scrubs, trims, reorders, zooms and scrolls properly.",
     "Mic tools": "The Recorder has a spectrogram view, punch-in recording and normalize, compress, equalizer and fade effects. The Soundboard now mutes itself with a message when the microphone and speakers start to howl.",
     "Mic tools::recorder": "New: a spectrogram view, punch-in recording (re-record just a selected part), and Normalize, Compressor, Equalizer and Fade in / out effects for every track.",
     "Paint": "Extend canvas has picture types now (Real photo, Anime / cartoon), and the AI looks at more of your picture.",

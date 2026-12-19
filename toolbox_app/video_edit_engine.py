@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 from toolbox_app import trim_engine as te
 from toolbox_app.core import Cancelled, find_ffmpeg
@@ -337,8 +337,7 @@ class Project:
             if p.suffix.lower() not in IMAGE_EXTS:
                 raise EditError("That file can't be added.")
             try:
-                with Image.open(p) as im:
-                    w, h = im.size
+                w, h = image_size(p)
             except Exception:                                           # noqa: BLE001
                 raise EditError("That picture could not be opened.") from None
             c = Clip(p, 0, IMAGE_SECONDS, IMAGE_SECONDS * 20, w, h, False, True)
@@ -384,10 +383,14 @@ class Project:
             self.clips[0].trans_kind = "cut"
         return gone is not None
 
-    def move(self, index, to):
+    def move(self, index, to, record=True):
+        """Put clip `index` at place `to`. record=False: no undo step of its own (a drag makes one step, then moves many times)."""
         if not (0 <= index < len(self.clips)) or not (0 <= to < len(self.clips)) or index == to:
             return False
-        self.push()
+        if record:
+            self.push()
+        else:
+            self.dirty = True
         c = self.clips.pop(index)
         self.clips.insert(to, c)
         self.clips[0].trans_kind = "cut"
@@ -605,7 +608,7 @@ def export_command(project, out, ffmpeg=None, quality="Medium", fmt="mp4", previ
     for i, (c, _a, _b) in enumerate(lay):
         d = c.duration
         if c.image:
-            cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{c.end - c.start:.3f}", "-i", c.path]
+            cmd += ["-loop", "1", "-framerate", str(fps), "-t", f"{c.end - c.start:.3f}", "-i", upright_path(c.path, workdir)]
             n = n_in
             n_in += 1
         else:
@@ -616,7 +619,7 @@ def export_command(project, out, ffmpeg=None, quality="Medium", fmt="mp4", previ
             n = inputs[c.path]
         v = f"[{n}:v]"
         if c.image:
-            v += f"trim=duration={c.end - c.start:.3f},setpts=PTS-STARTPTS"
+            v += f"trim=duration={c.end - c.start:.3f},setpts=(PTS-STARTPTS)/{c.speed:.6f}"
         else:
             v += f"trim=start={c.start:.3f}:end={c.end:.3f},setpts=(PTS-STARTPTS)/{c.speed:.6f}"
         v += f",fps={fps}"
@@ -762,14 +765,70 @@ def export(project, out, quality="Medium", fmt="mp4", progress=None, stop=None, 
 
 
 # ============================================================================================ one picture of the project
+_PIC_CACHE = {}                                                          # (path, mtime, size, wanted width) -> a small upright copy
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+        return st.st_mtime_ns, st.st_size
+    except OSError:
+        return 0, 0
+
+
+def image_size(path):
+    """(width, height) of a picture the way it is SEEN: phone photos carry a 'turn me' note (EXIF) that sideways-stored pictures need."""
+    with Image.open(path) as im:
+        w, h = im.size
+        try:
+            turned = im.getexif().get(0x0112, 1) in (5, 6, 7, 8)
+        except Exception:                                                # noqa: BLE001
+            turned = False
+    return (h, w) if turned else (w, h)
+
+
+def _picture(path, width):
+    """The picture, upright, as RGB. Big photos are made smaller first (and remembered) so scrubbing stays quick."""
+    key = (str(path),) + _stamp(path) + (int(width),)
+    hit = _PIC_CACHE.get(key)
+    if hit is not None:
+        return hit.copy()
+    try:
+        with Image.open(path) as im:
+            pic = ImageOps.exif_transpose(im).convert("RGB")
+    except Exception:                                                    # noqa: BLE001
+        return None
+    want = max(64, int(width) * 2)
+    if max(pic.size) > want * 2:                                         # far more pixels than the preview can show
+        pic.thumbnail((want * 2, want * 2))
+    if len(_PIC_CACHE) >= 12:
+        _PIC_CACHE.pop(next(iter(_PIC_CACHE)))
+    _PIC_CACHE[key] = pic
+    return pic.copy()
+
+
+def upright_path(path, workdir=None):
+    """A picture file ffmpeg will show the right way up: the file itself, or (when it carries a 'turn me' note) a turned copy."""
+    try:
+        with Image.open(path) as im:
+            orient = im.getexif().get(0x0112, 1)
+            if orient in (None, 0, 1):
+                return str(path)
+            fixed = ImageOps.exif_transpose(im).convert("RGB")
+    except Exception:                                                    # noqa: BLE001
+        return str(path)
+    folder = workdir or tempfile.gettempdir()
+    mt, size = _stamp(path)
+    out = os.path.join(folder, "tbx_upright_%x_%x_%x.png" % (abs(hash(str(path))) & 0xFFFFFFFF, mt & 0xFFFFFFFF, size))
+    if not os.path.isfile(out):
+        fixed.save(out)
+    return out
+
+
 def _source_frame(c, local, width, ffmpeg=None):
     """The picture of one clip at `local` seconds into the clip (before speed)."""
     if c.image:
-        try:
-            with Image.open(c.path) as im:
-                return im.convert("RGB")
-        except Exception:                                                # noqa: BLE001
-            return None
+        return _picture(c.path, width)
     info = te.MediaInfo(c.path, "video", max(c.src_duration, c.end), c.width, c.height)
     pic = te.frame_at(info, c.start + local * c.speed, max_width=width, ffmpeg=ffmpeg)
     return pic.convert("RGB") if pic is not None else None
@@ -845,13 +904,13 @@ def frame_at(project, t, width=640, ffmpeg=None):
     return out.convert("RGB")
 
 
-def thumbnail(clip, width=120, ffmpeg=None):
-    """A small picture of the start of a clip, for the timeline."""
+def thumbnail(clip, width=120, ffmpeg=None, height=None):
+    """A small picture of the start of a clip, for the timeline (height: it also fits this tall, for upright pictures)."""
     pic = _source_frame(clip, 0.0, width, ffmpeg)
     if pic is None:
         return None
     pic = pic.copy()
-    pic.thumbnail((width, width))
+    pic.thumbnail((width, height or width))
     return pic
 
 

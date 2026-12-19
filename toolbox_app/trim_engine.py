@@ -112,6 +112,13 @@ def parse_probe(text):
                 out["fps"] = float(fps.group(1))
         elif " Audio:" in line:
             out["has_audio"] = True
+    turn = re.search(r"rotation of (-?[\d.]+) degrees", text) or re.search(r"\brotate\s*:\s*(-?\d+)", text)
+    if turn and out["has_video"]:                          # a phone video stored sideways with a 'turn me' note: ffmpeg shows it upright, so the size is the turned one
+        try:
+            if int(round(float(turn.group(1)))) % 180 == 90:
+                out["width"], out["height"] = out["height"], out["width"]
+        except ValueError:
+            pass
     return out
 
 

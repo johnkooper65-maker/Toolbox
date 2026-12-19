@@ -5,7 +5,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from toolbox_app import dpi, resizer
+from toolbox_app import dpi, filedrop, resizer
 from toolbox_app import trim_engine as te
 from toolbox_app import transcribe_engine as tre
 from toolbox_app.core import BaseTool, Cancelled, load_config, log_error, open_folder, save_config
@@ -142,6 +142,7 @@ class VideoTrimTool(BaseTool):
         self._build(self.trim_scroll.inner)
         self.editor = VideoEditor(self.edit_scroll.inner, self)
         self.editor.pack(fill="both", expand=True)
+        filedrop.register(self.trim_scroll.inner, self._trim_drop, tree=True)      # a video dropped from Explorer opens here too
         self.start_polling()
 
     # ------------------------------------------------------------ building the window
@@ -307,6 +308,13 @@ class VideoTrimTool(BaseTool):
                                           initialdir=self.cfg.get("last_dir") or str(Path.home()))
         if path:
             self.open_file(path)
+
+    def _trim_drop(self, paths, _widget=None, _x=0, _y=0):
+        for p in paths:
+            if Path(p).is_file() and Path(p).suffix.lower() in te.VIDEO_EXTS + (te.GIF_EXT,):
+                self.open_file(p)
+                return
+        self.status.configure(text="Drop a video or a GIF here to trim it.", fg="#666666")
 
     def open_file(self, path):
         """Open this video or GIF (also what the launcher calls when a file is sent here)."""

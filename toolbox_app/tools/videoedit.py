@@ -15,11 +15,14 @@ import tempfile
 import threading
 import time
 import tkinter as tk
+import types
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from PIL import Image, ImageTk
 
+from toolbox_app import filedrop
 from toolbox_app import trim_engine as te
 from toolbox_app import video_edit_engine as ve
 from toolbox_app.core import Cancelled, find_ffmpeg, log_error, open_folder
@@ -27,6 +30,7 @@ from toolbox_app.core import Cancelled, find_ffmpeg, log_error, open_folder
 RULER_H, TRACK_V, TRACK_T, TRACK_A = 24, 62, 26, 26
 GAP = 4
 EDGE = 7
+VIEW_H = {"wide": 270, "square": 340, "tall": 470}                  # how tall the preview is for a wide / square / upright picture size
 COL_CLIP, COL_CLIP_SEL = "#3b5bdb", "#5c7cfa"
 COL_IMAGE, COL_TEXT, COL_TEXT_SEL, COL_MUSIC, COL_MUSIC_SEL = "#2f9e44", "#e8590c", "#ff922b", "#0c8599", "#22b8cf"
 COL_HEAD = "#fa5252"
@@ -59,6 +63,15 @@ class VideoEditor(tk.Frame):
         self.q = queue.Queue()
         self.thumbs = {}
         self.frame_photo = None
+        self.frame_img = None                            # the last picture of the preview (PIL), drawn at whatever size the box is now
+        self._photo_key = None
+        self._frame_w = 0                                # the width the last preview picture was made at
+        self._rerender_job = None
+        self._canvas_user = False                        # the person picked the picture size: a first clip must not change it
+        self._ghost = None
+        self._font_cache = {}
+        self._auto_job = None
+        self._last_xy = (0, 0)
         self.pal = None
         self.playing = False
         self.exporting = False
@@ -70,9 +83,10 @@ class VideoEditor(tk.Frame):
         self._frame_busy = False
         self._frame_want = None
         self._drag = None
+        self.drop_ok = False
         self._building = False
         self.stop = threading.Event()
-        self.status_var = tk.StringVar(value="Import a video, then drag it down or double-click it to put it on the timeline.")
+        self.status_var = tk.StringVar(value="Drop videos, pictures or sounds here from Explorer (or use + Import media), then double-click one in the list to put it on the timeline.")
         self._build()
         self.after(60, self._poll)
         self.refresh()
@@ -119,10 +133,10 @@ class VideoEditor(tk.Frame):
         tk.Button(bin_, text="Add to the timeline", command=self.add_selected_media, padx=8).pack(fill="x", padx=8, pady=(6, 8))
         center = tk.Frame(mid)
         center.pack(side="left", fill="both", expand=True, padx=8)
-        self.view = tk.Canvas(center, width=480, height=270, bg="#0b0b0e", highlightthickness=0, bd=0)
+        self.view = tk.Canvas(center, width=480, height=VIEW_H["wide"], bg="#0b0b0e", highlightthickness=0, bd=0)
         self.view._keep_colors = True
         self.view.pack(fill="both", expand=True)
-        self.view.bind("<Configure>", lambda e: self._draw_view())
+        self.view.bind("<Configure>", self._view_configured)
         self.view.bind("<ButtonPress-1>", self._view_press)
         self.view.bind("<B1-Motion>", self._view_drag)
         self.view.bind("<ButtonRelease-1>", self._view_release)
@@ -158,11 +172,11 @@ class VideoEditor(tk.Frame):
         self.zoom.pack(side="left", padx=4)
         self.snap_var = tk.BooleanVar(value=True)
         tk.Checkbutton(bar, text="Snap", variable=self.snap_var).pack(side="left", padx=8)
-        self.tl_hint = tk.Label(bar, text="Space plays \u00b7 S cuts \u00b7 Del removes \u00b7 drag a clip to move it, drag its ends to trim", font=("Segoe UI", 8), fg="#666666")
+        self.tl_hint = tk.Label(bar, text="Space plays \u00b7 S cuts \u00b7 Del removes \u00b7 drag the ruler to scrub \u00b7 drag a clip to move it, its ends to trim \u00b7 Ctrl+wheel zooms", font=("Segoe UI", 8), fg="#666666")
         self.tl_hint.pack(side="right")
         box = tk.Frame(tl)
         box.pack(fill="x", pady=(4, 0))
-        self.tl = tk.Canvas(box, height=RULER_H + TRACK_V + TRACK_T + TRACK_A + GAP * 4 + 4, highlightthickness=0, bd=0, bg="#16181d")
+        self.tl = tk.Canvas(box, height=RULER_H + TRACK_V + TRACK_T + TRACK_A + GAP * 4 + 4, highlightthickness=0, bd=0, bg="#16181d", xscrollincrement=1)
         self.tl._keep_colors = True
         self.tl.pack(fill="x")
         self.hbar = ttk.Scrollbar(box, orient="horizontal", command=self.tl.xview)
@@ -173,6 +187,8 @@ class VideoEditor(tk.Frame):
         self.tl.bind("<ButtonRelease-1>", self._tl_release)
         self.tl.bind("<Motion>", self._tl_hover)
         self.tl.bind("<Button-3>", self._tl_menu)
+        self.tl.bind("<Control-MouseWheel>", self._tl_ctrl_wheel)
+        self.tl.scroll_px = self._tl_wheel_px              # the wheel scrolls the timeline sideways (the shared wheel handler asks this)
         self.tl.bind("<Configure>", lambda e: self.draw_timeline())
         self.status = tk.Label(self, textvariable=self.status_var, anchor="w", justify="left", wraplength=1000, font=("Segoe UI", 9), fg="#666666")
         self.status.pack(fill="x", padx=10, pady=(6, 0))
@@ -188,6 +204,7 @@ class VideoEditor(tk.Frame):
             w.bind("<Right>", lambda e: (self.step(1), "break")[1])
             w.bind("<Home>", lambda e: (self.seek(0), "break")[1])
             w.bind("<End>", lambda e: (self.seek(self.project.duration), "break")[1])
+        self.drop_ok = filedrop.register(self, self._on_drop, self._drop_enter, self._drop_leave, tree=True)
 
     def _canvas_name(self):
         for name, size in ve.CANVAS.items():
@@ -203,6 +220,8 @@ class VideoEditor(tk.Frame):
         self.project = ve.Project()
         self.sel, self.head = None, 0.0
         self.preview_key = None
+        self.frame_img = None
+        self._canvas_user = False
         self.refresh()
         self.status_var.set("A new, empty project.")
         return True
@@ -229,6 +248,8 @@ class VideoEditor(tk.Frame):
         self.stop_play()
         self.project = pr
         self.sel, self.head = None, 0.0
+        self.frame_img = None
+        self._canvas_user = True                                          # a saved project knows its own picture size
         self.media = []
         for p in dict.fromkeys([c.path for c in pr.clips] + [m.path for m in pr.music]):
             self.media.append({"path": p, "kind": self._kind(p), "info": None})
@@ -288,6 +309,105 @@ class VideoEditor(tk.Frame):
             self.status_var.set(f"Imported {len(added)} file{'s' if len(added) != 1 else ''}. Double-click one to put it on the timeline.")
         return added
 
+    # ---- files dropped from Explorer
+    def _drop_enter(self, _w=None):
+        try:
+            self.view.configure(highlightthickness=3, highlightbackground=COL_HEAD, highlightcolor=COL_HEAD)
+        except tk.TclError:
+            pass
+
+    def _drop_leave(self, _w=None):
+        try:
+            self.view.configure(highlightthickness=0)
+        except tk.TclError:
+            pass
+
+    def _on_drop(self, paths, widget=None, x_root=0, y_root=0):
+        """Where it landed decides what happens: on the Media list = import only; on the timeline = at that spot; anywhere else = at the end."""
+        where, t = "end", None
+        if widget is not None and self._inside(widget, self.bin):
+            where = "bin"
+        elif widget is not None and self._inside(widget, self.tl):
+            where, t = "time", self._t(self.tl.canvasx(x_root - self.tl.winfo_rootx()))
+        return self.drop_files(paths, where, t)
+
+    @staticmethod
+    def _inside(widget, parent):
+        w = widget
+        while w is not None:
+            if w is parent:
+                return True
+            w = getattr(w, "master", None)
+        return False
+
+    def _is_media(self, path):
+        ext = Path(path).suffix.lower()
+        if ext in te.VIDEO_EXTS + ve.IMAGE_EXTS + ve.AUDIO_EXTS + (".gif",):
+            return True
+        try:                                                              # an unusual extension: ask ffmpeg whether it is a video
+            te.probe(path)
+            return True
+        except (te.TrimError, OSError, ValueError):
+            return False
+
+    def drop_files(self, paths, where="end", t=None):
+        """Import files (and put them on the timeline unless where == "bin"). Folders give the media files inside them. A project file opens.
+        Returns the list of files that were taken."""
+        if self.exporting:
+            self.status_var.set("An export is running: wait for it to finish (or cancel it), then drop the files again.")
+            return []
+        files, projects = [], []
+        for p in paths or []:
+            p = str(p)
+            if os.path.isdir(p):
+                try:
+                    inside = sorted(os.path.join(p, n) for n in os.listdir(p))
+                except OSError:
+                    continue
+                files += [q for q in inside if os.path.isfile(q)]
+            elif os.path.isfile(p):
+                files.append(p)
+        take, skipped = [], []
+        for p in files:
+            if p.lower().endswith(ve.EXT):
+                projects.append(p)
+            elif self._is_media(p):
+                take.append(p)
+            else:
+                skipped.append(p)
+        if projects and not take:
+            self.open_project(projects[0])
+            return []
+        if not take:
+            self.status_var.set("Nothing there I can use. Drop videos, pictures or sounds." if skipped else "Nothing was dropped.")
+            return []
+        self.stop_play()
+        self.import_media(take)
+        if where == "bin":
+            self.status_var.set(f"Imported {len(take)} file{'s' if len(take) != 1 else ''}. Double-click one to put it on the timeline.")
+            return take
+        index = None
+        if where == "time" and t is not None and self.project.clips:
+            lay = self.project.layout()
+            index = len(lay)
+            for j, (_c, a, b) in enumerate(lay):
+                if t < (a + b) / 2.0:                                     # the first half of a clip: before it; the second half: after it
+                    index = j
+                    break
+        done = 0
+        for p in take:
+            kind = self._kind(p)
+            if kind == "audio":
+                ok = self.add_media(p, start=t if where == "time" and t is not None else None, quiet=True)
+            else:
+                ok = self.add_media(p, index=index if index is not None else len(self.project.clips), quiet=True)
+                if ok and index is not None:
+                    index += 1
+            done += 1 if ok else 0
+        if done:
+            self.status_var.set(f"Added {done} file{'s' if done != 1 else ''} to the timeline." + (f" ({len(skipped)} other file{'s' if len(skipped) != 1 else ''} skipped.)" if skipped else ""))
+        return take
+
     def open_file(self, path):
         """A video sent here from the Video trimmer, the Clipper or Explorer: import it and put it on the timeline."""
         self.import_media([path])
@@ -314,34 +434,36 @@ class VideoEditor(tk.Frame):
                 return m["info"]
         return te.probe(path)
 
-    def add_media(self, path, at_end=False):
+    def add_media(self, path, at_end=False, index=None, start=None, quiet=False):
+        """Put a file on the timeline. index: the place among the clips (default: after the selected one / at the end),
+        start: where music begins (seconds), quiet: say what went wrong in the status line instead of a pop-up."""
         kind = self._kind(path)
         try:
             if kind == "audio":
                 info = self._audio_info(path)
-                self.project.add_music(path, info, self.head if self.project.clips else 0.0)
+                at = start if start is not None else (self.head if self.project.clips else 0.0)
+                self.project.add_music(path, info, max(0.0, at))
                 self.sel = ("music", len(self.project.music) - 1)
-            elif kind == "image":
-                at = self._insert_index()
-                i = self.project.add_clip(path, index=len(self.project.clips) if at_end else at)
-                self.sel = ("clip", i)
             else:
-                info = self._info(path)
-                i = self.project.add_clip(info, index=len(self.project.clips) if at_end else self._insert_index())
+                if index is None:
+                    index = len(self.project.clips) if at_end else self._insert_index()
+                info = path if kind == "image" else self._info(path)
+                i = self.project.add_clip(info, index=index)
                 self.sel = ("clip", i)
         except (te.TrimError, ve.EditError) as e:
-            messagebox.showwarning("Video tools", str(e), parent=self)
-            return False
-        if len(self.project.clips) == 1 and self.project.clips[0].width:
-            c = self.project.clips[0]                                    # the first clip decides the picture size (like Premiere's "new sequence from clip")
-            if c.width >= c.height and c.width >= 1920:
-                self.project.canvas = (1920, 1080)
-            elif c.height > c.width:
-                self.project.canvas = (1080, 1920)
-            elif c.width >= 1280:
-                self.project.canvas = (1280, 720)
+            if quiet:
+                self.status_var.set(f"{Path(path).name}: {e}")
             else:
-                self.project.canvas = (1280, 720)
+                messagebox.showwarning("Video tools", str(e), parent=self)
+            return False
+        if kind != "audio" and len(self.project.clips) == 1 and self.project.clips[0].width and not self._canvas_user:
+            c = self.project.clips[0]                                    # the first clip decides the picture size (like Premiere's "new sequence from clip")
+            if c.height > c.width * 1.05:
+                self.project.canvas = (1080, 1920)
+            elif c.width > c.height * 1.05:
+                self.project.canvas = (1920, 1080) if c.width >= 1920 else (1280, 720)
+            else:
+                self.project.canvas = (1080, 1080)
         self.refresh()
         return True
 
@@ -405,6 +527,8 @@ class VideoEditor(tk.Frame):
         size = ve.CANVAS.get(name, self.project.canvas)
         if tuple(size) != tuple(self.project.canvas) or fps != self.project.fps:
             self.project.set_canvas(size, fps)
+            self._canvas_user = True
+            self.frame_img = None
             self.refresh()
 
     def add_text(self):
@@ -427,7 +551,22 @@ class VideoEditor(tk.Frame):
             self.stop_play()
         self.update_time()
         self.draw_timeline()
+        self._reveal_head()
         self.request_frame()
+
+    def _reveal_head(self):
+        """Scroll the timeline so the playhead is in view (jumping to the end of a long project, stepping past the edge)."""
+        try:
+            width = float(str(self.tl.cget("scrollregion")).split()[2])
+            view = self.tl.winfo_width()
+            if width <= view + 1:
+                return
+            left = self.tl.canvasx(0)
+            hx = self._x(self.head)
+            if hx < left + 16 or hx > left + view - 16:
+                self.tl.xview_moveto(max(0.0, min(hx - view / 2.0, width - view)) / width)
+        except (tk.TclError, ValueError, IndexError):
+            pass
 
     def step(self, frames):
         self.seek(self.head + frames / float(self.project.fps))
@@ -442,7 +581,8 @@ class VideoEditor(tk.Frame):
         self._frame_want = None
         proj = ve.Project()
         proj.load_dict(self.project.to_dict())
-        width = max(160, min(960, self.view.winfo_width() or 480))
+        width = max(160, min(960, self._box()[0]))                     # as wide as the picture box (not the whole canvas: an upright picture is narrow)
+        self._frame_w = width
 
         def work():
             try:
@@ -453,20 +593,67 @@ class VideoEditor(tk.Frame):
             self.q.put(("frame", t, img))
         threading.Thread(target=work, daemon=True).start()
 
+    def _box(self):
+        """(width, height) of the picture inside the preview: the picture size, as big as fits (upright ones are narrow)."""
+        w, h = max(40, self.view.winfo_width()), max(30, self.view.winfo_height())
+        cw, ch = self.project.canvas
+        k = min(w / cw, h / ch)
+        return max(2, int(cw * k)), max(2, int(ch * k))
+
+    def _fit_view_height(self):
+        """An upright picture size needs a taller preview (the page scrolls if the window is short)."""
+        cw, ch = self.project.canvas
+        want = VIEW_H["tall"] if ch > cw * 1.05 else VIEW_H["wide"] if cw > ch * 1.05 else VIEW_H["square"]
+        try:
+            if int(float(self.view.cget("height"))) != want:
+                self.view.configure(height=want)
+        except tk.TclError:
+            pass
+
+    def _view_configured(self, _e=None):
+        self._draw_view()
+        if self._rerender_job:
+            try:
+                self.after_cancel(self._rerender_job)
+            except (tk.TclError, ValueError):
+                pass
+        self._rerender_job = self.after(150, self._rerender)
+
+    def _rerender(self):
+        """The box changed size: make the picture again at the new size when the old one is clearly too small / too big."""
+        self._rerender_job = None
+        if self.playing:
+            return
+        try:
+            pw = self._box()[0]
+        except tk.TclError:
+            return
+        want = max(160, min(960, pw))
+        if self.project.clips and abs(want - self._frame_w) > 0.15 * max(1, self._frame_w):
+            self.request_frame()
+
+    def _set_frame(self, img):
+        self.frame_img = img
+        self._photo_key = None
+
     def _draw_view(self):
         c = self.view
         c.delete("all")
         w, h = max(40, c.winfo_width()), max(30, c.winfo_height())
-        cw, ch = self.project.canvas
-        k = min(w / cw, h / ch)
-        pw, ph = int(cw * k), int(ch * k)
+        pw, ph = self._box()
         self.view_box = ((w - pw) // 2, (h - ph) // 2, pw, ph)
         x, y = self.view_box[0], self.view_box[1]
         c.create_rectangle(x, y, x + pw, y + ph, fill=self.project.background, outline="#333333")
-        if self.frame_photo is not None:
+        if self.frame_img is not None:
+            key = (id(self.frame_img), pw, ph)
+            if self._photo_key != key or self.frame_photo is None:
+                pic = self.frame_img if self.frame_img.size == (pw, ph) else self.frame_img.resize((pw, ph), Image.BILINEAR)
+                self.frame_photo = ImageTk.PhotoImage(pic)
+                self._photo_key = key
             c.create_image(x, y, anchor="nw", image=self.frame_photo)
         elif not self.project.clips:
-            c.create_text(w / 2, h / 2, text="Nothing on the timeline yet", fill="#8b8f98", font=("Segoe UI", 11))
+            c.create_text(w / 2, h / 2, text="Nothing on the timeline yet\nDrop videos, pictures or sounds here, or use + Import media" if self.drop_ok
+                          else "Nothing on the timeline yet\nUse + Import media", fill="#8b8f98", font=("Segoe UI", 11), justify="center", width=max(120, w - 30))
         if self.sel and self.sel[0] == "text" and self.sel[1] < len(self.project.texts):
             t = self.project.texts[self.sel[1]]
             if t.start <= self.head < t.end:
@@ -510,6 +697,8 @@ class VideoEditor(tk.Frame):
         return max(0.0, (x - 10) / self.pps)
 
     def _zoom_changed(self, v):
+        if abs(float(v) - self.pps) < 0.5:                                  # zoom_to already did it
+            return
         self.pps = float(v)
         self.draw_timeline()
 
@@ -551,11 +740,15 @@ class VideoEditor(tk.Frame):
                 tx = x1 + th.width() + 8
             else:
                 tx = x1 + 6
-            c.create_text(tx, a + 14, text=clip.label, anchor="w", fill="#ffffff", font=("Segoe UI", 9, "bold"), width=max(10, x2 - tx - 4))
+            room = x2 - tx - 6
+            c.create_text(tx, a + 14, text=self._fit_text(clip.label, ("Segoe UI", 9, "bold"), room), anchor="w", fill="#ffffff", font=("Segoe UI", 9, "bold"))
             fx = clip.effect_text()
             if fx:
-                c.create_text(tx, a + 30, text=fx, anchor="w", fill="#dbe4ff", font=("Segoe UI", 8), width=max(10, x2 - tx - 4))
-            c.create_text(tx, b - 12, text=ve.format_time(clip.duration), anchor="w", fill="#c5d0ff", font=("Segoe UI", 8))
+                c.create_text(tx, a + 30, text=self._fit_text(fx, ("Segoe UI", 8), room), anchor="w", fill="#dbe4ff", font=("Segoe UI", 8))
+            c.create_text(tx, b - 12, text=self._fit_text(ve.format_time(clip.duration), ("Segoe UI", 8), room), anchor="w", fill="#c5d0ff", font=("Segoe UI", 8))
+            if sel and x2 - x1 > 4 * EDGE:                                  # grips: the ends you can drag to trim
+                c.create_rectangle(x1 + 1, a + 4, x1 + 4, b - 4, fill="#ffffff", outline="")
+                c.create_rectangle(x2 - 4, a + 4, x2 - 1, b - 4, fill="#ffffff", outline="")
             if clip.trans_kind != "cut" and i > 0:
                 c.create_polygon(x1, a + 2, x1 + 14, a + 2, x1, a + 16, fill="#ffd43b", outline="")
             self.blocks.append(("clip", i, x1, x2, a, b))
@@ -565,19 +758,45 @@ class VideoEditor(tk.Frame):
             x1, x2 = self._x(tx.start), self._x(tx.end)
             sel = self.sel == ("text", i)
             c.create_rectangle(x1, a + 2, x2, b - 2, fill=COL_TEXT_SEL if sel else COL_TEXT, outline="#ffffff" if sel else "")
-            c.create_text(x1 + 5, (a + b) / 2, text=tx.text.replace("\n", " "), anchor="w", fill="#ffffff", font=("Segoe UI", 8, "bold"), width=max(10, x2 - x1 - 8))
+            c.create_text(x1 + 5, (a + b) / 2, text=self._fit_text(tx.text.replace("\n", " "), ("Segoe UI", 8, "bold"), x2 - x1 - 10), anchor="w", fill="#ffffff", font=("Segoe UI", 8, "bold"))
             self.blocks.append(("text", i, x1, x2, a, b))
         a, b = self.rows["a"]
         for i, m in enumerate(self.project.music):
             x1, x2 = self._x(m.start), self._x(m.start + m.duration)
             sel = self.sel == ("music", i)
             c.create_rectangle(x1, a + 2, x2, b - 2, fill=COL_MUSIC_SEL if sel else COL_MUSIC, outline="#ffffff" if sel else "")
-            c.create_text(x1 + 5, (a + b) / 2, text="\u266A " + m.label, anchor="w", fill="#ffffff", font=("Segoe UI", 8, "bold"), width=max(10, x2 - x1 - 8))
+            c.create_text(x1 + 5, (a + b) / 2, text=self._fit_text("\u266A " + m.label, ("Segoe UI", 8, "bold"), x2 - x1 - 10), anchor="w", fill="#ffffff", font=("Segoe UI", 8, "bold"))
             self.blocks.append(("music", i, x1, x2, a, b))
+        if self._ghost is not None:                                            # while a clip is dragged: where it would sit under the pointer
+            gx1, gx2 = self._x(self._ghost[0]), self._x(self._ghost[1])
+            va, vb = self.rows["v"]
+            c.create_rectangle(gx1, va + 1, gx2, vb - 1, outline="#ffffff", dash=(4, 3), width=2)
         # the playhead
         hx = self._x(self.head)
         c.create_line(hx, 0, hx, int(c["height"]), fill=COL_HEAD, width=2)
         c.create_polygon(hx - 6, 0, hx + 6, 0, hx, 10, fill=COL_HEAD, outline="")
+
+    def _tkfont(self, spec):
+        f = self._font_cache.get(spec)
+        if f is None:
+            f = self._font_cache[spec] = tkfont.Font(root=self, font=spec)
+        return f
+
+    def _fit_text(self, text, spec, px):
+        """`text` cut with ... to fit `px` pixels on one line."""
+        f = self._tkfont(spec)
+        if px <= 0:
+            return ""
+        if f.measure(text) <= px:
+            return text
+        lo, hi = 0, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if f.measure(text[:mid] + "\u2026") <= px:
+                lo = mid
+            else:
+                hi = mid - 1
+        return (text[:lo] + "\u2026") if lo else ""
 
     def _thumb(self, clip):
         key = (clip.path, clip.start)
@@ -588,7 +807,7 @@ class VideoEditor(tk.Frame):
 
         def work():
             try:
-                img = ve.thumbnail(proj_clip, 96)
+                img = ve.thumbnail(proj_clip, 96, height=TRACK_V - 8)
             except Exception:                                          # noqa: BLE001
                 img = None
             self.q.put(("thumb", key, img))
@@ -609,40 +828,58 @@ class VideoEditor(tk.Frame):
         near = min(pts, key=lambda p: abs(p - t))
         return near if abs(near - t) * self.pps < 8 else t
 
+    def _head_hit(self, cx, cy):
+        """On the red line (a few pixels either side) and its flag: grab the playhead."""
+        return abs(cx - self._x(self.head)) <= 5 and 0 <= cy <= int(float(self.tl.cget("height")))
+
     def _tl_press(self, e):
         self.tl.focus_set()
         cx, cy = self.tl.canvasx(e.x), self.tl.canvasy(e.y)
-        if cy <= RULER_H:
+        self._last_xy = (e.x, e.y)
+        if cy <= RULER_H or self._head_hit(cx, cy):                        # the ruler / the red line: drag to scrub
             self._drag = {"mode": "head"}
             self.seek(self._snap(self._t(cx)))
+            self._auto_scroll_on()
             return
         hit = self._block_at(e.x, e.y)
-        if hit is None:
+        if hit is None:                                                    # an empty spot: nothing selected, the playhead goes there (and follows the drag)
             self.sel = None
             self._drag = {"mode": "head"}
             self.seek(self._t(cx))
             self.refresh_inspector()
+            self.refresh_buttons()
+            self._auto_scroll_on()
             return
         kind, i, left, right = hit
         self.sel = (kind, i)
         mode = "move"
-        if kind == "clip" and left < EDGE:
+        if left < EDGE:
             mode = "in"
-        elif kind == "clip" and right < EDGE:
+        elif right < EDGE:
             mode = "out"
-        elif kind in ("text", "music") and left < EDGE:
-            mode = "in"
-        elif kind in ("text", "music") and right < EDGE:
-            mode = "out"
-        self._drag = {"mode": mode, "kind": kind, "i": i, "x0": cx, "pushed": False, "moved": False}
+        d = {"mode": mode, "kind": kind, "i": i, "x0": cx, "pushed": False, "moved": False, "changed": False}
+        pr = self.project
+        if kind == "clip":
+            c, a, b = pr.layout()[i]
+            d.update(a0=a, orig_start=c.start, orig_end=c.end, grab=self._t(cx) - a, dur=b - a, solo=len(pr.clips) == 1)
+            if mode == "move":
+                self.seek(self._t(cx))                                     # a click on a clip puts the playhead there, so S cuts right where you clicked
+        elif kind == "text" and mode == "move":
+            tx = pr.texts[i]
+            if not (tx.start <= self.head < tx.end):
+                self.seek(tx.start)
+        self._drag = d
         self.refresh_inspector()
+        self.refresh_buttons()
         self.draw_timeline()
         self.request_frame()
+        self._auto_scroll_on()
 
     def _tl_motion(self, e):
         d = self._drag
         if not d:
             return
+        self._last_xy = (e.x, e.y)
         cx = self.tl.canvasx(e.x)
         if d["mode"] == "head":
             self.seek(self._snap(self._t(cx)))
@@ -651,29 +888,44 @@ class VideoEditor(tk.Frame):
             return
         d["moved"] = True
         kind, i, mode = d["kind"], d["i"], d["mode"]
-        t = self._snap(self._t(cx))
         pr = self.project
+        t = self._t(cx)
         if kind == "clip":
             if mode in ("in", "out"):
+                c, a, b = pr.layout()[i]
+                t = self._snap(t, ignore=(a, b))
                 if not d["pushed"]:
                     pr.push()
                     d["pushed"] = True
-                c, a, b = pr.layout()[i]
+                # worked out from where the clip was when the drag began, so the same mouse position always gives the same trim
                 if mode == "in":
-                    c.start = min(max(0.0, c.start + (t - a) * c.speed), c.end - ve.MIN_CLIP)
+                    c.start = min(max(0.0, d["orig_start"] + (t - d["a0"]) * c.speed), c.end - ve.MIN_CLIP)
                 else:
-                    c.end = max(c.start + ve.MIN_CLIP, min(c.src_duration or 1e9, c.start + (t - a) * c.speed))
+                    c.end = max(c.start + ve.MIN_CLIP, min(c.src_duration or 1e9, c.start + (t - d["a0"]) * c.speed))
                 c.clean()
+                d["changed"] = True
+            elif d["solo"]:
+                self._ghost = None
+                self.seek(t)                                               # nothing to reorder with one clip: the drag scrubs instead
+                return
             else:
                 lay = pr.layout()
-                centre = t
-                target = i
-                for j, (_c, a, b) in enumerate(lay):
-                    if j != i and a <= centre < b:
-                        target = j
+                centre = t - d["grab"] + d["dur"] / 2.0                    # where the middle of the dragged clip is now
+                self._ghost = (centre - d["dur"] / 2.0, centre + d["dur"] / 2.0)
+                at, slots = 0.0, []
+                others = [jb - ja for j, (_c, ja, jb) in enumerate(lay) if j != i]
+                for k in range(len(others) + 1):                            # the places this clip could take; each is as far along as the clips before it are long
+                    slots.append(at + d["dur"] / 2.0)                       # (the middle of the clip if it sat there)
+                    if k < len(others):
+                        at += others[k]
+                target = min(range(len(slots)), key=lambda k: abs(slots[k] - centre))      # the place nearest to where it is held
                 if target != i:
-                    pr.move(i, target)
+                    if not d["pushed"]:
+                        pr.push()
+                        d["pushed"] = True
+                    pr.move(i, target, record=False)
                     d["i"] = target
+                    d["changed"] = True
                     self.sel = ("clip", target)
         elif kind == "text":
             tx = pr.texts[i]
@@ -685,10 +937,11 @@ class VideoEditor(tk.Frame):
                 tx.start = max(0.0, self._snap(self._t(cx) - (d["x0"] - self._x(tx.start)) / self.pps))
                 tx.end = tx.start + length
             elif mode == "in":
-                tx.start = min(t, tx.end - 0.1)
+                tx.start = min(self._snap(t), tx.end - 0.1)
             else:
-                tx.end = max(t, tx.start + 0.1)
+                tx.end = max(self._snap(t), tx.start + 0.1)
             tx.clean()
+            d["changed"] = True
         else:
             m = pr.music[i]
             if not d["pushed"]:
@@ -697,32 +950,108 @@ class VideoEditor(tk.Frame):
             if mode == "move":
                 m.start = max(0.0, self._snap(self._t(cx) - (d["x0"] - self._x(m.start)) / self.pps))
             elif mode == "in":
-                nt = min(max(0.0, t), m.start + m.duration - ve.MIN_CLIP)
+                nt = min(max(0.0, self._snap(t)), m.start + m.duration - ve.MIN_CLIP)
                 delta = nt - m.start
-                m.src_start = min(m.src_end - ve.MIN_CLIP, m.src_start + delta)
+                m.src_start = min(m.src_end - ve.MIN_CLIP, max(0.0, m.src_start + delta))
                 m.start = nt
             else:
-                m.src_end = max(m.src_start + ve.MIN_CLIP, min(m.src_duration or 1e9, m.src_start + (t - m.start)))
+                m.src_end = max(m.src_start + ve.MIN_CLIP, min(m.src_duration or 1e9, m.src_start + (self._snap(t) - m.start)))
             m.clean()
+            d["changed"] = True
         pr.dirty = True
         self.preview_key = None
+        self.head = min(self.head, self.project.duration)
         self.draw_timeline()
         self.update_time()
         self.refresh_inspector_values()
 
     def _tl_release(self, _e):
         d, self._drag = self._drag, None
-        if d and d.get("moved"):
+        self._ghost = None
+        self._auto_scroll_off()
+        if d and d.get("changed"):
             self.refresh()
+        elif d:
+            self.draw_timeline()
+
+    # dragging near the left / right edge of the timeline scrolls it along
+    def _auto_scroll_on(self):
+        if self._auto_job is None:
+            self._auto_job = self.after(40, self._auto_scroll)
+
+    def _auto_scroll_off(self):
+        if self._auto_job is not None:
+            try:
+                self.after_cancel(self._auto_job)
+            except (tk.TclError, ValueError):
+                pass
+            self._auto_job = None
+
+    def _auto_scroll(self):
+        self._auto_job = None
+        if not self._drag:
+            return
+        try:
+            x, y = self._last_xy
+            w = self.tl.winfo_width()
+            dx = 0
+            if x > w - 26:
+                dx = min(40, x - (w - 26))
+            elif x < 26:
+                dx = -min(40, 26 - x)
+            if dx:
+                before = self.tl.canvasx(0)
+                self.tl.xview_scroll(dx, "units")
+                if self.tl.canvasx(0) != before:
+                    self._tl_motion(types.SimpleNamespace(x=x, y=y))
+            self._auto_job = self.after(40, self._auto_scroll)
+        except tk.TclError:
+            self._auto_job = None
+
+    # the wheel: sideways scroll; Ctrl + wheel zooms around the pointer
+    def _tl_wheel_px(self, px):
+        try:
+            lo, hi = self.tl.xview()
+        except tk.TclError:
+            return False
+        if lo <= 0.0 and hi >= 1.0:
+            return False                                                   # it all fits: let the page scroll instead
+        self.tl.xview_scroll(int(px), "units")
+        return True
+
+    def _tl_ctrl_wheel(self, e):
+        step = 1.25 if e.delta > 0 else 0.8
+        new = int(round(self.pps * step))
+        if new == int(round(self.pps)):
+            new += 1 if e.delta > 0 else -1
+        self.zoom_to(new, e.x)
+        return "break"
+
+    def zoom_to(self, pps, anchor_x=None):
+        """Zoom the timeline (pixels per second), keeping the time under `anchor_x` (a window x) where it is."""
+        new = int(max(10, min(300, pps)))
+        if new == int(round(self.pps)):
+            return
+        ax = self.tl.winfo_width() / 2.0 if anchor_x is None else anchor_x
+        t = self._t(self.tl.canvasx(ax))
+        self.pps = float(new)
+        self.zoom.set(new)
+        self.draw_timeline()
+        try:
+            width = float(str(self.tl.cget("scrollregion")).split()[2])
+            self.tl.xview_moveto(max(0.0, self._x(t) - ax) / max(1.0, width))
+        except (tk.TclError, ValueError, IndexError):
+            pass
 
     def _tl_hover(self, e):
         hit = self._block_at(e.x, e.y)
         cur = "arrow"
-        if hit is not None:
+        cx, cy = self.tl.canvasx(e.x), self.tl.canvasy(e.y)
+        if cy <= RULER_H or self._head_hit(cx, cy):
+            cur = "hand2" if cy <= RULER_H else "sb_h_double_arrow"
+        elif hit is not None:
             _k, _i, left, right = hit
             cur = "sb_h_double_arrow" if (left < EDGE or right < EDGE) else "fleur"
-        elif self.tl.canvasy(e.y) <= RULER_H:
-            cur = "hand2"
         try:
             self.tl.configure(cursor=cur)
         except tk.TclError:
@@ -982,7 +1311,7 @@ class VideoEditor(tk.Frame):
         threading.Thread(target=work, daemon=True).start()
 
     def _start_play(self):
-        W = max(160, min(960, self.view.winfo_width() or 480))
+        W = max(160, min(960, self._box()[0]))
         cw, ch = self.project.canvas
         H = ve.even(W * ch / float(cw))
         W = ve.even(W)
@@ -1082,8 +1411,7 @@ class VideoEditor(tk.Frame):
                 break
         if raw is not None:
             try:
-                img = Image.frombytes("RGB", (st["W"], st["H"]), raw)
-                self.frame_photo = ImageTk.PhotoImage(img)
+                self._set_frame(Image.frombytes("RGB", (st["W"], st["H"]), raw))
                 self._draw_view()
             except (ValueError, tk.TclError):
                 pass
@@ -1215,7 +1543,7 @@ class VideoEditor(tk.Frame):
         if kind == "frame":
             self._frame_busy = False
             if msg[2] is not None and not self.playing:
-                self.frame_photo = ImageTk.PhotoImage(msg[2])
+                self._set_frame(msg[2])
                 self._draw_view()
             if self._frame_want is not None and not self.playing:
                 self.request_frame()
@@ -1280,10 +1608,15 @@ class VideoEditor(tk.Frame):
         self.canvas_var.set(self._canvas_name())
         self.fps_var.set(str(self.project.fps))
         self.head = max(0.0, min(self.head, self.project.duration))
+        if not self.project.clips:
+            self.frame_img = None
+        self._fit_view_height()
         self.update_time()
         self.draw_timeline()
         self._draw_view()
         self.request_frame()
+        if self.drop_ok:
+            filedrop.register(self.insp_inner, self._on_drop, self._drop_enter, self._drop_leave, tree=True)
 
     def refresh_buttons(self):
         pr = self.project
