@@ -8,6 +8,7 @@ import tkinter as tk
 
 from toolbox_app import access, arcade_audio, dpi
 from toolbox_app import silly_more as sm
+from toolbox_app import slots_upgrades as su
 from toolbox_app.silly_base import App
 
 W, H = 640, 520                                            # the machine is drawn in these units and scaled to the window
@@ -166,16 +167,7 @@ def draw_symbol(p, name, cx, cy, s, t=0.0):
         p.line([pt(-.2, -.22 - r / s), pt(-.2, -.22 + r / s)], "#ffffff", s * .02)
 
 
-def short_number(n):
-    """A number for the little displays on the machine: whole up to 99,999,999, then 123.4M, 1.23B, 1.23T (the full number is in the text below)."""
-    n = int(n)
-    if abs(n) < 10 ** 8:
-        return "%d" % n
-    for unit, size in (("T", 10 ** 12), ("B", 999950000), ("M", 10 ** 6)):
-        if abs(n) >= size:
-            v = n / float(10 ** 9 if unit == "B" else size)
-            return ("%.1f%s" if v >= 100 else "%.2f%s") % (v, unit) if unit != "T" or v < 1000 else "%.2e" % n
-    return "%d" % n
+short_number = su.short_number
 
 
 # ------------------------------------------------------------------------------------------------ the app
@@ -188,7 +180,13 @@ class SlotsApp(App):
     def __init__(self, tool, parent):
         super().__init__(tool, parent)
         self.machine = sm.SlotMachine()
-        self.machine.load(tool.cfg.get("slots"))
+        saved = tool.cfg.get("slots")
+        self.machine.load(saved)
+        self.shop = None
+        self.auto_lever = bool(isinstance(saved, dict) and saved.get("auto_lever"))
+        self.auto_buyer = bool(isinstance(saved, dict) and saved.get("auto_buyer"))
+        self._last_auto = time.perf_counter()
+        self._last_buy = time.perf_counter()
         self.rng = random.Random()
         self.spinning = False
         self.shown_credits = self.machine.credits
@@ -255,14 +253,17 @@ class SlotsApp(App):
         arcade_audio.set_enabled(self.sound_on.get())
         tk.Checkbutton(bar, text="Sound", variable=self.sound_on, command=self.sound_changed).pack(side="right")
         tk.Label(left, text="Fake money only. Nothing here is real.", fg="#888888", anchor="w").pack(fill="x")
+        self.main = main
+        self.left = left
         right = tk.Frame(main)
+        self.right = right
         right.pack(side="left", anchor="n", pady=8)
         sw = tk.Frame(right)
         sw.pack(anchor="w", fill="x")
-        self.view_pay = tk.Button(sw, text="Paytable", command=lambda: self.show_side("pay"))
-        self.view_pay.pack(side="left", padx=(0, 2))
-        self.view_up = tk.Button(sw, text="Upgrades", command=lambda: self.show_side("up"))
-        self.view_up.pack(side="left")
+        self.shop_btn = tk.Button(sw, text="Upgrades", command=lambda: self.open_shop("up"))
+        self.shop_btn.pack(side="left", padx=(0, 2))
+        self.prestige_btn = tk.Button(sw, text="Prestige web", command=lambda: self.open_shop("web"))
+        self.prestige_btn.pack(side="left")
         self.side = tk.Frame(right)
         self.side.pack(anchor="w", fill="x", pady=(6, 0))
         pay = self.pay_frame = tk.Frame(self.side)
@@ -284,16 +285,7 @@ class SlotsApp(App):
         self.two_label.pack(anchor="w", pady=(6, 0))
         tk.Label(pay, text="Rows, columns and both diagonals all count. Every pattern you turn on is one more bet.", fg="#888888",
                  justify="left", wraplength=dpi.px(190)).pack(anchor="w", pady=(2, 0))
-        up = self.up_frame = tk.Frame(self.side)
-        self.up_note = tk.Label(up, text="", fg="#888888", justify="left", wraplength=dpi.px(210))
-        self.up_note.pack(anchor="w", pady=(0, 4))
-        self.up_buttons = {}
-        for uid in sm.UPGRADE_IDS:
-            b = tk.Button(up, text=uid, justify="left", anchor="w", wraplength=dpi.px(200), command=lambda u=uid: self.buy(u))
-            b.pack(anchor="w", fill="x", pady=1)
-            self.up_buttons[uid] = b
-        self.side_view = ""
-        self.show_side("pay" if not (tool.cfg.get("slots") or {}).get("up") else "up")
+        self.pay_frame.pack(anchor="w", fill="x")
         self.stats = tk.Label(right, text="", fg="#888888", justify="left")
         self.stats.pack(anchor="w", pady=(10, 0))
         self._key_ids = []
@@ -302,6 +294,9 @@ class SlotsApp(App):
             self._key_ids.append((top, seq, top.bind(seq, self.on_key, add="+")))
         self.draw_minis()
         self.refresh()
+        if self.machine.offline_gain:
+            self.msg.config(text="Your Night shift made %s credits while the Toolbox was closed." % short_number(self.machine.offline_gain))
+            self.shown_credits = self.machine.credits
         self.later(60, self.resized)
         self.tick()
 
@@ -328,6 +323,8 @@ class SlotsApp(App):
         return None
 
     def close(self):
+        if self.shop is not None:
+            self.shop.stop()
         for top, seq, fid in self._key_ids:
             try:
                 top.unbind(seq, fid)
@@ -338,7 +335,9 @@ class SlotsApp(App):
         super().close()
 
     def save(self):
-        self.tool.cfg["slots"] = self.machine.state()
+        st = self.machine.state()
+        st["auto_lever"], st["auto_buyer"] = bool(self.auto_lever), bool(self.auto_buyer)
+        self.tool.cfg["slots"] = st
         self.tool.save()
 
     def draw_minis(self):
@@ -385,16 +384,28 @@ class SlotsApp(App):
             p.line([(i, 496), (i - 18, 520)], "#0b1a10", 1)
         x0, y0, x1, y1 = BODY                                            # the cabinet
         p.rect(x0 - 6, y0 - 6, x1 + 6, y1 + 6, "#0a0405")
+        tier = self.machine.machine_tier()
+        top_c, bot_c, trim_d, trim = self.TIER_LOOK[min(tier, len(self.TIER_LOOK) - 1)]
         for i in range(24):
             ya = y0 + (y1 - y0) * i / 24.0
-            p.rect(x0, ya, x1, ya + (y1 - y0) / 24.0 + 1, mix("#8c1424", "#4a0a14", i / 23.0))
-        p.rect(x0, y0, x1, y1, "", GOLD_D, 3)
-        p.rect(x0 + 6, y0 + 6, x1 - 6, y1 - 6, "", GOLD, 2)
+            p.rect(x0, ya, x1, ya + (y1 - y0) / 24.0 + 1, mix(top_c, bot_c, i / 23.0))
+        p.rect(x0, y0, x1, y1, "", trim_d, 3)
+        p.rect(x0 + 6, y0 + 6, x1 - 6, y1 - 6, "", trim, 2)
+        if tier >= 3:                                                              # lamps down both sides (more of them on a better machine)
+            for j in range(min(12, 3 + tier * 2)):
+                ly = y0 + 40 + j * (y1 - y0 - 80) / max(1, min(12, 3 + tier * 2) - 1)
+                p.circle(x0 + 3, ly, 3, trim)
+                p.circle(x1 - 3, ly, 3, trim)
+        if tier >= 6:                                                              # a crown on the top
+            for j, hh in enumerate((10, 18, 10)):
+                cx = 318 + (j - 1) * 24
+                p.poly([(cx - 9, y0 - 6), (cx, y0 - 6 - hh), (cx + 9, y0 - 6)], trim)
         p.rect(x0 + 8, y0 + 8, x0 + 16, y1 - 8, "#b82a3c", stipple="gray25")        # a shine down the left side
         p.rect(x0 + 18, y0 + 18, x1 - 18, 90, "#0c0c0a", GOLD_D, 3)                 # the sign
         p.rect(x0 + 22, y0 + 22, x1 - 22, 86, "#16260f", GOLD, 1)
-        p.text(318, 65, "LUCKY CLOVER", 24, "#06210a", anchor="center")
-        p.text(316, 63, "LUCKY CLOVER", 24, "#7dff8a", anchor="center")
+        title, tcol = self.sign()
+        p.text(318, 65, title, 24 if len(title) < 15 else 19, "#06210a", anchor="center")
+        p.text(316, 63, title, 24 if len(title) < 15 else 19, tcol, anchor="center")
         draw_symbol(p, "clover", x0 + 50, 63, 26)                                   # inside the sign, not over its frame
         draw_symbol(p, "clover", x1 - 50, 63, 26)
         p.rect(x0 + 18, 96, x1 - 18, GY, PANEL, GOLD_D, 2)                           # the hood above the grid (the numbers go here)
@@ -650,23 +661,58 @@ class SlotsApp(App):
             return
         self.later(self.FRAME if busy else 110, self.tick)
 
+    # (body top, body bottom, trim dark, trim) by machine tier
+    TIER_LOOK = (("#8c1424", "#4a0a14", GOLD_D, GOLD), ("#8c1424", "#4a0a14", GOLD_D, GOLD), ("#8c1424", "#4a0a14", "#a37a1a", "#f2c84a"),
+                 ("#7a1230", "#3e0820", "#b8860b", "#ffd84a"), ("#12486e", "#08203a", "#2a8aaa", "#6ef0ff"), ("#4a5a6a", "#202a36", "#8a98a8", "#e0eef8"),
+                 ("#5a4a7a", "#2a2040", "#b8a8d8", "#f0e6ff"), ("#8a6a10", "#4a3404", "#c9a227", "#ffe48a"), ("#0f4a5a", "#062a36", "#3ac8e0", "#bff4ff"),
+                 ("#303038", "#101014", "#c8c8d8", "#ffffff"))
+    SIGNS = (("LUCKY CLOVER", "#7dff8a"), ("LUCKY CLOVER", "#7dff8a"), ("LUCKY CLOVER II", "#7dff8a"), ("LUCKY CLOVER DELUXE", "#9dffb0"),
+             ("LUCKY CLOVER NEON", "#6ef0ff"), ("LUCKY CLOVER CHROME", "#d8f0ff"), ("LUCKY CLOVER MARBLE", "#f0e6ff"),
+             ("LUCKY CLOVER GOLD", "#ffe48a"), ("LUCKY CLOVER CRYSTAL", "#bff4ff"), ("LUCKY CLOVER PLATINUM", "#ffffff"))
+
+    def sign(self):
+        """The name on the sign and its colour: the machine gets bigger and better with the Machine nodes of the prestige web."""
+        return self.SIGNS[min(self.machine.machine_tier(), len(self.SIGNS) - 1)]
+
     def passive_income(self, now):
-        """Auto income and Interest: every half second the credits they made go on the machine (not while the reels turn)."""
+        """The generators and the interest: every half second the credits they made go on the machine (not while the reels turn).
+        Also the automation of the prestige web: the auto lever and the auto buyer."""
         last = getattr(self, "_idle_t", now)
+        m = self.machine
         if self.spinning:
             self._idle_t = now
             return
-        if now - last < 0.5:
-            return
-        self._idle_t = now
-        got = self.machine.idle(min(now - last, 5.0))
-        if got:
-            self.shown_credits = self.machine.credits
-            self.achieve("peak", self.machine.credits)
-            self.refresh()
-            if now - getattr(self, "_saved_t", 0.0) > 15:
-                self._saved_t = now
-                self.save()
+        if now - last >= 0.5:
+            self._idle_t = now
+            got = m.idle(min(now - last, 5.0))
+            if got:
+                self.shown_credits = m.credits
+                self.achieve("peak", m.credits)
+                self.refresh()
+                if now - getattr(self, "_saved_t", 0.0) > 15:
+                    self._saved_t = now
+                    self.save()
+        pb = m.pbonus()
+        if self.auto_buyer and pb["autobuy"] and now - self._last_buy >= 0.6:
+            self._last_buy = now
+            uid = m.auto_buy()
+            if uid:
+                self.shown_credits = m.credits
+                self.achieve("upgrades", len(m.owned))
+                if uid in su.GEN_IDS:
+                    self.achieve("income", m.generators())
+                if uid == "omega":
+                    self.achieve("golden")
+                if m.maxed():
+                    self.achieve("maxed")
+                self.sfx("tick")
+                self.refresh()
+                if self.shop_open():
+                    self.shop.refresh_cells()
+        if self.auto_lever and pb["lever"] > 0 and now - self._last_auto >= pb["lever"]:
+            self._last_auto = now
+            if self.ok() and m.can_spin():
+                self.spin()
 
     def draw_dyn_safe(self):
         k, ox, oy = self.view_k()
@@ -788,8 +834,10 @@ class SlotsApp(App):
     # ---------------------------------------------------------------- buttons
     def refresh(self):
         m = self.machine
-        self.info.config(text="Credits: %d      Bet per line: %d      Lines: %d      Total bet: %d" % (
-            self.shown_credits, m.bet, m.lines, m.total_bet()))
+        cr = int(self.shown_credits)
+        self.info.config(text="Credits: %s      Bet per line: %s      Lines: %d      Total bet: %s" % (
+            cr if cr < 10 ** 9 else short_number(cr), m.bet if m.bet < 10 ** 9 else short_number(m.bet), m.lines,
+            m.total_bet() if m.total_bet() < 10 ** 9 else short_number(m.total_bet())))
         self.pay_note.config(text="three in a row on one pattern, with %d credits on each pattern (%d patterns = %d in all)" % (
             m.bet, m.lines, m.total_bet()))
         mult = m.pay_mult()
@@ -803,39 +851,45 @@ class SlotsApp(App):
         self.refill_btn.config(state="normal" if not busy and not m.can_spin() else "disabled")
         self.stats.config(text="Spins: %d\nBiggest win: %d\nPlayed: %d\nWon: %d" % (m.spins, m.biggest, m.spent, m.won)
                           + ("\nIncome: %s a second" % format(int(m.income()), ",") if m.income() >= 1 else ""))
-        self.refresh_upgrades()
+        self.refresh_shop_buttons()
 
-    def show_side(self, which):
-        """The right column shows the paytable or the upgrades."""
-        self.side_view = which
-        self.pay_frame.pack_forget()
-        self.up_frame.pack_forget()
-        (self.up_frame if which == "up" else self.pay_frame).pack(anchor="w", fill="x")
-        self.view_pay.config(relief="sunken" if which == "pay" else "raised")
-        self.view_up.config(relief="sunken" if which == "up" else "raised")
-
-    def refresh_upgrades(self):
+    def refresh_shop_buttons(self):
         m = self.machine
-        self.up_note.config(text="Win credits, spend them here. Prices go up with every level, the last upgrade costs %s." % format(
-            sm.upgrade_cost("golden", 0), ","))
-        affordable = 0
-        for uid, b in self.up_buttons.items():
-            name, top = sm.UPGRADE[uid][1], sm.UPGRADE[uid][2]
-            lv = m.level(uid)
-            cost = m.cost_of(uid)
-            if cost is None:
-                b.config(text="%s  (max)\n%s" % (name, sm.upgrade_text(uid, lv)), state="disabled")
-            else:
-                nxt = sm.upgrade_text(uid, lv + 1)
-                b.config(text="%s  (%d/%d)\nNext: %s  -  %s" % (name, lv, top, nxt, format(cost, ",")),
-                         state="normal" if m.credits >= cost and not self.spinning else "disabled")
-                if m.credits >= cost:
-                    affordable += 1
-        self.view_up.config(text="Upgrades" + (" (%d)" % affordable if affordable else ""))
+        ready = len(m.buyable())
+        self.shop_btn.config(text="Upgrades" + (" (%d)" % ready if ready else ""))
+        gain = m.token_gain()
+        self.prestige_btn.config(text="Prestige web" + (" (+%d)" % gain if gain else (" (%d)" % m.tokens if m.tokens else "")))
 
-    def buy(self, uid):
-        """Buy the next level of an upgrade with the credits."""
+    # ---------------------------------------------------------------- the shop
+    def open_shop(self, tab="up"):
+        """The machine makes room for the shop (the upgrade grid and the prestige web); the machine keeps earning in the background."""
+        from toolbox_app.tools import slots_shop
+        if self.shop is None:
+            self.shop = slots_shop.SlotsShop(self, self.main)
+        self.left.pack_forget()
+        self.right.pack_forget()
+        self.shop.pack(fill="both", expand=True)
+        self.shop.show(tab)
+        self.shop.start()
+        return True
+
+    def close_shop(self):
+        if self.shop is not None:
+            self.shop.stop()
+            self.shop.pack_forget()
+        self.left.pack(side="left", fill="both", expand=True, padx=(4, 8), pady=4)
+        self.right.pack(side="left", anchor="n", pady=8)
+        self._geom = None
+        self.refresh()
+        return True
+
+    def shop_open(self):
+        return self.shop is not None and self.shop.winfo_manager() != ""
+
+    def buy_upgrade(self, uid):
+        """Buy an upgrade with credits (the shop calls this when you click one)."""
         if self.spinning:
+            self.msg.config(text="Wait for the reels to stop.")
             return False
         m = self.machine
         paid = m.buy(uid)
@@ -844,17 +898,54 @@ class SlotsApp(App):
             return False
         self.shown_credits = m.credits
         self.sfx("coin")
-        self.msg.config(text="Bought %s (level %d): %s." % (sm.UPGRADE[uid][1], m.level(uid), sm.upgrade_text(uid, m.level(uid))))
-        self.achieve("upgrades", 1, True)
-        if uid == "income" or uid == "interest":
-            self.achieve("income", m.level("income"))
-        if uid == "golden":
+        u = su.UPGRADE[uid]
+        self.msg.config(text="Bought %s: %s" % (u["name"], u["desc"]))
+        self.achieve("upgrades", len(m.owned))
+        if uid in su.GEN_IDS:
+            self.achieve("income", m.generators())
+        if uid == "omega":
             self.achieve("golden")
         if m.maxed():
             self.achieve("maxed")
         self.refresh()
         self.save()
         return True
+
+    def buy_node(self, nid):
+        """Spend Clover tokens on a node of the prestige web."""
+        m = self.machine
+        paid = m.buy_node(nid)
+        if paid is None:
+            self.sfx("error")
+            return False
+        self.sfx("good2")
+        n = su.NODES[nid]
+        self.msg.config(text="Prestige: %s. %s" % (n["name"], n["desc"]))
+        self.achieve("nodes", len(m.nodes))
+        if len(m.nodes) >= len(su.NODES) - 1:
+            self.achieve("webmaster")
+        self._geom = None                                   # (a Machine node can change how the machine looks)
+        self.refresh()
+        self.save()
+        return True
+
+    def do_ascend(self):
+        """The reset itself (the shop shows the flash and then calls this)."""
+        m = self.machine
+        before = m.token_gain()
+        got = m.ascend()
+        if not got:
+            return 0
+        self.shown_credits = m.credits
+        self.disp_credits = float(m.credits)
+        self.sfx("jackpot")
+        self.msg.config(text="You ascended: +%d Clover tokens. A new run begins." % got)
+        self.achieve("ascensions", m.ascensions)
+        self.achieve("tokens", m.claimed)
+        self._geom = None
+        self.refresh()
+        self.save()
+        return got
 
     def change_bet(self, d):
         if self.spinning:
@@ -989,6 +1080,8 @@ class SlotsApp(App):
                 self.sfx("good")
         else:
             self.msg.config(text="No win this time." + ("  Cashback: %d." % res["cash"] if res.get("cash") else ""))
+        if res.get("bonus"):
+            self.msg.config(text=self.msg.cget("text") + "  Spin bonus: +%s." % short_number(res["bonus"]))
         if res.get("lucky"):
             self.msg.config(text=self.msg.cget("text") + "  Lucky spin: doubled!")
             self.achieve("lucky", 1, True)

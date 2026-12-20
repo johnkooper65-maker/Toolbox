@@ -2,9 +2,11 @@
 reactions), searching Xvideos / Pornhub by tags, Tic-tac-toe with four levels, the slot machine and the "hacker screen"
 text. The window code lives in tools/silly.py."""
 import random
+import time
 import re
 import urllib.parse
 
+from toolbox_app import slots_upgrades as su
 from toolbox_app.silly_engine import SillyError
 
 # ================================================================ more GIF sources
@@ -308,64 +310,10 @@ def line_win(symbols, bet, two=None):
     return 0
 
 
-# ---- the upgrades (the slot machine is an incremental game: you start with 100 credits, a refill only gives 50, and what you win buys upgrades,
-# from 80 credits up to the last one that costs 1,000,000,000)
+# ---- the incremental part (the upgrades and the prestige web are in slots_upgrades.py)
 START_CREDITS = 100
 REFILL_BASE = 50                                           # what "Refill credits" gives (it adds this to what you have, it is no fresh start)
-INCOME = (0, 1, 3, 8, 25, 80, 250, 800, 2500, 8000, 25000, 80000, 250000, 800000, 2500000, 8000000)   # credits per second at each level of Auto income
-# (id, name, highest level, price of level 1, price growth per level)
-UPGRADES = (
-    ("refill", "Bigger refill", 10, 80, 2.4),
-    ("payout", "Fatter payouts", 20, 120, 2.15),
-    ("income", "Auto income", 15, 200, 2.45),
-    ("cherry", "Cherry bonus", 10, 250, 3.2),
-    ("cashback", "Cashback", 10, 400, 3.5),
-    ("lucky", "Lucky spin", 10, 1000, 4.2),
-    ("betshare", "Higher stakes", 5, 2000, 6.0),
-    ("interest", "Interest", 10, 5000, 3.6),
-    ("golden", "Golden machine", 1, 1000000000, 1.0),
-)
-UPGRADE_IDS = tuple(u[0] for u in UPGRADES)
-UPGRADE = {u[0]: u for u in UPGRADES}
-TOTAL_LEVELS = sum(u[2] for u in UPGRADES)
-
-
-def _round2(x):
-    """A price with two significant digits (1234567 -> 1200000)."""
-    n = len(str(int(x)))
-    step = 10 ** (n - 2) if n > 2 else 1
-    return int(round(x / float(step)) * step)
-
-
-def upgrade_cost(uid, level):
-    """What the next level costs when `level` levels are bought already (None when it is at its highest level)."""
-    _id, _name, top, base, growth = UPGRADE[uid]
-    if level >= top:
-        return None
-    return _round2(base * growth ** level)
-
-
-def upgrade_text(uid, level):
-    """What `level` of an upgrade does, in a few words ('+30% on every win')."""
-    if uid == "refill":
-        return "Refill gives %d" % (REFILL_BASE + 25 * level)
-    if uid == "payout":
-        return "+%d%% on every win" % (10 * level)
-    if uid == "income":
-        return "%s credits a second" % format(INCOME[level], ",")
-    if uid == "cherry":
-        return "two cherries pay x%d" % (TWO_CHERRIES + level)
-    if uid == "cashback":
-        return "%d%% of a lost bet comes back" % (2 * level)
-    if uid == "lucky":
-        return "%d%% chance to double a win" % (2 * level)
-    if uid == "betshare":
-        return "bet up to %d%% of your credits" % (75 + 5 * level)
-    if uid == "interest":
-        return "%.2f%% of your credits a second" % (0.01 * level)
-    if uid == "golden":
-        return "every win x2"
-    return ""
+MAX_CREDITS = 10 ** 30
 
 
 class SlotMachine:
@@ -382,64 +330,186 @@ class SlotMachine:
         self.won = 0
         self.spins = 0
         self.biggest = 0
-        self.up = {}                                       # upgrade id -> level
+        self.owned = set()                                 # the ids of the upgrades bought in this run (slots_upgrades.UPGRADES)
+        self.nodes = set()                                 # the ids of the nodes of the prestige web that are bought (kept for good)
         self.refills = 0
         self.frac = 0.0                                    # the part of a credit that the auto income and the interest have made so far
         self.passive = 0                                   # credits made by the auto income and the interest in all
+        self.run_best = int(credits)                       # the most this run was worth (credits + what the upgrades cost) so far
+        self.banked = 0                                    # what the earlier runs were worth in all
+        self.claimed = 0                                   # the Clover tokens that were given so far (all ascensions)
+        self.tokens = 0                                    # the Clover tokens that can be spent now
+        self.ascensions = 0
+        self.spent_on_upgrades = 0                         # what the upgrades of this run cost
+        self.offline_gain = 0                              # credits made while the Toolbox was closed (set by load(), shown once)
+        self._bc = self._pc = None
 
-    # ---- the upgrades
-    def level(self, uid):
-        return int(self.up.get(uid, 0))
+    # ---- the bonuses (cached until something is bought)
+    def bonus(self):
+        if self._bc is None:
+            self._bc = su.bonus(self.owned)
+        return self._bc
+
+    def pbonus(self):
+        if self._pc is None:
+            self._pc = su.prestige_bonus(self.nodes)
+        return self._pc
+
+    def _changed(self):
+        self._bc = self._pc = None
 
     def refill_amount(self):
-        return REFILL_BASE + 25 * self.level("refill")
+        return REFILL_BASE + int(self.bonus()["refill_add"])
+
+    def omega(self):
+        return 2 if self.bonus()["omega"] else 1
 
     def pay_mult(self):
-        return (1 + 0.10 * self.level("payout")) * (2 if self.level("golden") else 1)
+        return (1 + self.bonus()["win_pct"] + self.pbonus()["win_pct"]) * self.omega()
 
     def two_cherries(self):
-        return TWO_CHERRIES + self.level("cherry")
+        return TWO_CHERRIES + int(self.bonus()["cherry"])
 
-    def income(self):
-        """Credits a second from Auto income plus Interest."""
-        return INCOME[self.level("income")] + 0.0001 * self.level("interest") * self.credits
+    def cashback_share(self):
+        return self.bonus()["cashback"] + self.pbonus()["cashback"]
+
+    def lucky_chance(self):
+        return min(0.9, self.bonus()["lucky"] + self.pbonus()["lucky"])
 
     def share(self):
-        return MAX_BET_SHARE + 0.05 * self.level("betshare")
+        return min(1.0, MAX_BET_SHARE + self.bonus()["betshare"])
 
+    def income_mult(self):
+        """Everything that multiplies the income: Marketing, Franchise, the web, the tokens, the Omega machine."""
+        b, pb = self.bonus(), self.pbonus()
+        return (1 + b["income_pct"] + pb["income_pct"]) * (1 + su.TOKEN_PER_LIFETIME * self.claimed) * self.omega()
+
+    def flat_income(self):
+        """Credits a second from the generators (the interest is not in this)."""
+        return self.bonus()["income_flat"] * self.income_mult()
+
+    def interest_rate(self):
+        return self.bonus()["interest"] + self.pbonus()["interest"]
+
+    def income(self):
+        """Credits a second: the generators plus the interest on the credits."""
+        return self.flat_income() + self.interest_rate() * self.credits
+
+    def spin_bonus(self):
+        """What every spin pays on top: some seconds of the income of the generators."""
+        return int(self.bonus()["spin_secs"] * self.flat_income())
+
+    def machine_tier(self):
+        """How big and fancy the machine looks: 0 at the start, up to 9 (the nodes of the Machine branch, and one for the first ascension)."""
+        return min(9, self.pbonus()["machine_nodes"] + (1 if self.ascensions else 0))
+
+    # ---- buying
     def cost_of(self, uid):
-        return upgrade_cost(uid, self.level(uid))
+        u = su.UPGRADE.get(uid)
+        return None if u is None or uid in self.owned else u["cost"]
+
+    def locked_by(self, uid):
+        return su.locked_by(self.owned, uid)
 
     def can_buy(self, uid):
         c = self.cost_of(uid)
-        return c is not None and self.credits >= c
+        return c is not None and self.credits >= c and self.locked_by(uid) is None
 
     def buy(self, uid):
-        """Buy the next level of an upgrade. Returns the price paid, or None (maxed out, not enough credits)."""
-        if uid not in UPGRADE:
+        """Buy an upgrade. Returns the price paid, or None (unknown, bought already, the one before it is missing, not enough credits)."""
+        if not self.can_buy(uid):
             return None
-        c = self.cost_of(uid)
-        if c is None or self.credits < c:
-            return None
+        c = su.UPGRADE[uid]["cost"]
         self.credits -= c
-        self.up[uid] = self.level(uid) + 1
+        self.spent_on_upgrades += c
+        self.owned.add(uid)
+        self._changed()
         self.set_bet(self.bet)
         return c
 
+    def buyable(self):
+        """The ids of the upgrades that can be bought right now, cheapest first."""
+        return [u["id"] for u in su.UPGRADES if self.can_buy(u["id"])]
+
+    def auto_buy(self):
+        """The Auto buyer: buy the cheapest upgrade that can be bought. Returns its id (or None)."""
+        for u in su.UPGRADES:
+            if self.can_buy(u["id"]):
+                self.buy(u["id"])
+                return u["id"]
+            if u["cost"] > self.credits:
+                break
+        return None
+
     def maxed(self):
-        return all(self.level(u) >= UPGRADE[u][2] for u in UPGRADE_IDS)
+        return len(self.owned) >= len(su.UPGRADES)
+
+    def generators(self):
+        return len(self.owned & su.GEN_IDS)
+
+    def note_worth(self):
+        """The best this run was worth so far (credits plus the price of the upgrades): what the tokens are worked out from."""
+        self.run_best = max(self.run_best, self.credits + self.spent_on_upgrades)
 
     def idle(self, seconds):
-        """Time went by: Auto income and Interest add credits. Returns the whole credits added now."""
+        """Time went by: the generators and the interest add credits. Returns the whole credits added now."""
         rate = self.income()
         if rate <= 0 or seconds <= 0:
             return 0
         self.frac += rate * seconds
         got = int(self.frac)
         self.frac -= got
-        self.credits += got
+        self.credits = min(MAX_CREDITS, self.credits + got)
         self.passive += got
+        self.note_worth()
         return got
+
+    # ---- prestige
+    def token_gain(self):
+        """The Clover tokens an ascension would give now."""
+        return max(0, su.tokens_for(self.banked + self.run_best, self.pbonus()["token_pct"]) - self.claimed)
+
+    def ascend(self):
+        """Start over (credits and upgrades go) for the Clover tokens. Returns the tokens given (0 = nothing happened)."""
+        g = self.token_gain()
+        if g < 1:
+            return 0
+        self.banked += self.run_best
+        self.claimed += g
+        self.tokens += g
+        self.ascensions += 1
+        self.owned = set()
+        self.spent_on_upgrades = 0
+        self._changed()
+        self.credits = START_CREDITS + int(self.pbonus()["start_credits"])
+        self.run_best = self.credits
+        self.frac = 0.0
+        self.bet = 5
+        self.set_bet(self.bet)
+        return g
+
+    def credits_after_ascend(self):
+        """The credits a new run starts with."""
+        return START_CREDITS + int(self.pbonus()["start_credits"])
+
+    def node_cost(self, nid):
+        n = su.NODES.get(nid)
+        return None if n is None or nid in self.nodes or nid == su.CENTER else n["cost"]
+
+    def can_buy_node(self, nid):
+        c = self.node_cost(nid)
+        return c is not None and self.tokens >= c and su.can_reach(self.nodes, nid)
+
+    def buy_node(self, nid):
+        """Spend Clover tokens on a node of the web. Returns the price, or None."""
+        if not self.can_buy_node(nid):
+            return None
+        c = su.NODES[nid]["cost"]
+        self.tokens -= c
+        self.nodes.add(nid)
+        self._changed()
+        self.set_bet(self.bet)
+        return c
 
     def total_bet(self):
         return self.bet * self.lines
@@ -520,17 +590,17 @@ class SlotMachine:
         mult = self.pay_mult()
         if mult != 1:
             total = int(round(total * mult))
-        lucky = bool(total) and self.rng.random() < 0.02 * self.level("lucky")
+        lucky = bool(total) and self.rng.random() < self.lucky_chance()
         if lucky:
             total *= 2
-        cash = 0
-        if not total:
-            cash = int(cost * 0.02 * self.level("cashback"))
-        self.credits += total + cash
+        cash = 0 if total else int(cost * self.cashback_share())
+        extra = self.spin_bonus()
+        self.credits = min(MAX_CREDITS, self.credits + total + cash + extra)
         self.won += total
         self.biggest = max(self.biggest, total)
+        self.note_worth()
         return {"positions": list(self.positions), "rows": rows, "wins": wins, "win": total, "credits": self.credits, "lucky": lucky, "cash": cash,
-                "mult": mult}
+                "mult": mult, "bonus": extra}
 
     def refill(self):
         """Out of credits: a few more pretend credits (50 to begin with, more with the Bigger refill upgrade). It adds to what is left."""
@@ -552,24 +622,48 @@ class SlotMachine:
 
     def state(self):
         return {"credits": self.credits, "bet": self.bet, "lines": self.lines, "spent": self.spent, "won": self.won,
-                "spins": self.spins, "biggest": self.biggest, "up": dict(self.up), "refills": self.refills, "passive": self.passive}
+                "spins": self.spins, "biggest": self.biggest, "owned": sorted(self.owned), "nodes": sorted(self.nodes), "refills": self.refills,
+                "passive": self.passive, "run_best": self.run_best, "banked": self.banked, "claimed": self.claimed, "tokens": self.tokens,
+                "ascensions": self.ascensions, "spent_up": self.spent_on_upgrades, "at": time.time()}
 
-    def load(self, data):
+    def load(self, data, now=None):
         if not isinstance(data, dict):
             return
+
+        def whole(key, top=MAX_CREDITS):
+            v = data.get(key, 0)
+            return max(0, min(top, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else 0
+
         try:
-            self.credits = max(0, min(10 ** 15, int(data.get("credits", START_CREDITS))))
+            self.credits = whole("credits") if "credits" in data else START_CREDITS
             bet = data.get("bet")
-            self.bet = bet if isinstance(bet, int) and not isinstance(bet, bool) and 1 <= bet <= 10 ** 9 else 5
-            self.spent, self.won = int(data.get("spent", 0)), int(data.get("won", 0))
-            self.spins, self.biggest = int(data.get("spins", 0)), int(data.get("biggest", 0))
-            self.refills, self.passive = max(0, int(data.get("refills", 0))), max(0, int(data.get("passive", 0)))
-            up = data.get("up")
-            self.up = {}
-            for uid, lv in (up.items() if isinstance(up, dict) else ()):
-                if uid in UPGRADE and isinstance(lv, int) and not isinstance(lv, bool) and lv > 0:
-                    self.up[uid] = min(lv, UPGRADE[uid][2])
-        except (TypeError, ValueError):
+            self.bet = bet if isinstance(bet, int) and not isinstance(bet, bool) and 1 <= bet <= MAX_CREDITS else 5
+            self.spent, self.won = whole("spent"), whole("won")
+            self.spins, self.biggest = whole("spins"), whole("biggest")
+            self.refills, self.passive = whole("refills"), whole("passive")
+            self.banked, self.claimed, self.tokens = whole("banked"), whole("claimed"), whole("tokens")
+            self.ascensions = whole("ascensions")
+            self.spent_on_upgrades = whole("spent_up")
+            owned = data.get("owned")
+            self.owned = {u for u in owned if isinstance(u, str) and u in su.UPGRADE} if isinstance(owned, list) else set()
+            nodes = data.get("nodes")
+            self.nodes = {n for n in nodes if isinstance(n, str) and n in su.NODES and n != su.CENTER} if isinstance(nodes, list) else set()
+            self._changed()
+            if self.credits <= 0:
+                self.credits = START_CREDITS
+            self.run_best = max(whole("run_best"), self.credits + self.spent_on_upgrades)
+            # offline income (the Night shift nodes): a share of the income of the generators for the time the Toolbox was closed
+            pb = self.pbonus()
+            at = data.get("at")
+            now = time.time() if now is None else now
+            self.offline_gain = 0
+            if pb["offline"] > 0 and isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < now:
+                secs = min(now - at, pb["offline_hours"] * 3600)
+                self.offline_gain = int(self.flat_income() * secs * pb["offline"])
+                self.credits = min(MAX_CREDITS, self.credits + self.offline_gain)
+                self.passive += self.offline_gain
+                self.note_worth()
+        except (TypeError, ValueError, OverflowError):
             pass
         if self.credits <= 0:
             self.credits = START_CREDITS
