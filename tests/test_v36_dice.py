@@ -17,7 +17,9 @@ ids = [r[1] for r in de.REWARDS]; days = [r[0] for r in de.REWARDS]
 check("47 rewards, in order, unique", len(de.REWARDS) == 47 and days == sorted(set(days)) and len(set(ids)) == 47)
 check("seven dice rewards", [r for r in ids if r in de.DICE_REWARDS] == list(de.DICE_REWARDS) and set(de.DICE_REWARDS) <= set(ids))
 tables = (de.BACKS, de.FELTS, de.FACES, de.TRAILS)
-check("every look points at a real reward", all(v[1] is None or v[1] in ids for t in tables for v in t.values()) and all(v[1] is None or v[1] in ids for v in de.WIN_FX.values()))
+from toolbox_app import slots_meta as _sm
+ids_ok = set(ids) | set(_sm.UNLOCK_IDS)                 # (the slot machine gives some looks too)
+check("every look points at a real reward", all(v[1] is None or v[1] in ids_ok for t in tables for v in t.values()) and all(v[1] is None or v[1] in ids_ok for v in de.WIN_FX.values()))
 check("every new reward unlocks something (a look, a shower, a die)", all(
     r[1] in de.DICE_REWARDS or r[1] in de.SHIELD_REWARDS or r[1] in de.REWARD_SKINS or any(v[1] == r[1] for t in tables for v in t.values()) or any(v[1] == r[1] for v in de.WIN_FX.values())
     or r[1] in ("trail", "four_colour", "logo_rgb", "trail_styles", "arcade_gold", "centurion", "custom_back", "year") for r in de.REWARDS))
@@ -67,7 +69,7 @@ check("a die turns the challenge into something else", new and (new["game"], new
 check("the store gives that challenge from now on", daily_store.challenge(today) == new and daily_store.dice_thrown(today) == 1)
 check("the die is used up", daily_store.state()["dice"] == 2 and daily_store.state()["dice_used"] == 1)
 check("the hints start again with the new challenge", daily_store.hints_left(today) == daily_store.HINT_LIMIT)
-check("other days are not touched", daily_store.challenge("2026-12-20") == de.challenge("2026-12-20", 0) and daily_store.dice_roll_of("2026-12-20") is None)
+check("other days are not touched", daily_store.challenge("2027-01-09") == de.challenge("2027-01-09", 0) and daily_store.dice_roll_of("2027-01-09") is None)
 new2 = daily_store.throw_die(today, random.Random(2))
 check("a second die rolls again from the new one", new2 and (new2["game"], new2["level"]) != (new["game"], new["level"]) and daily_store.dice_thrown(today) == 2 and daily_store.state()["dice"] == 1)
 # FIXDAILY on a rolled challenge: the same game and level, another deal

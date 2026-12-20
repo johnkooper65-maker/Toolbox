@@ -28,6 +28,10 @@ SCHEMES = {
     "Sunset": (18, 0.38, "#ea580c"),
     "Berry": (305, 0.26, "#c026d3"),
     "Graphite": (215, 0.07, "#64748b"),
+    "Casino": (350, 0.34, "#c81e3a"),                     # these four are won in the slot machine (slots_unlocks.SCHEME_UNLOCKS)
+    "Cosmic": (262, 0.40, "#7c5cff"),
+    "Singularity": (275, 0.10, "#b9b9ff"),
+    "Winter": (200, 0.30, "#3fa7d6"),
 }
 # name -> colour; None = whatever the scheme's own accent is
 ACCENTS = {"Auto": None, "Blue": "#2563eb", "Purple": "#7c3aed", "Pink": "#db2777", "Red": "#dc2626",

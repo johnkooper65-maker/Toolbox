@@ -112,6 +112,8 @@ BACKS = {                                              # id -> (name, reward tha
     "granite": ("Granite", "back_stone", "#3b3f46", "#9aa3ad"),
     "marble": ("Marble", "back_stone", "#d9dde2", "#7f8895"),
     "solar": ("Solar", "year", "#7a4a00", "#ffcc33"),          # drawn as a sunburst of golds (CardArt.back)
+    "royale": ("Casino royale", "su_back_royale", "#7a0f1f", "#ffd86b"),   # (won in the slot machine)
+    "cosmic": ("Cosmic", "su_back_cosmic", "#07032a", "#9fe9ff"),
 }
 FELTS = {                                              # id -> (name, reward, table colour, empty-slot line)
     "green": ("Green", None, "#0d4a2b", "#1d7a47"),
@@ -130,6 +132,8 @@ FELTS = {                                              # id -> (name, reward, ta
     "ink": ("Ink", "felts4", "#0a1020", "#2c3f6a"),
     "moss": ("Moss", "felts4", "#16361c", "#4a8a52"),
     "sand": ("Sand", "felts4", "#6a5a3a", "#c2ac7a"),
+    "casino": ("Casino red", "su_felt_casino", "#6a0f1a", "#c23a4a"),     # (won in the slot machine)
+    "cosmos": ("Cosmic", "su_felt_cosmic", "#0a0630", "#4a3fb0"),
 }
 FACES = {                                              # id -> (name, reward, face colour)
     "classic": ("Classic cream", None, "#f6f4ea"),
@@ -165,15 +169,22 @@ TRAILS = {                                             # id -> (name, reward, gl
     "clouds": ("Clouds", "trail_sky", ("\u2601",), ("#ffffff", "#dfe9f2", "#bcd0e0")),
     "moons": ("Moons", "trail_sky", ("\u263e", "\u2606"), ("#fff1a8", "#ffffff", "#cfd8ff")),
     "notes": ("Music notes", "trail_fire", ("\u266a", "\u266b"), ("#ffffff", "#ffd23a", "#9fd4e4", "#ff9fb0")),
+    "coins": ("Gold coins", "su_trail_coins", ("$",), ("#ffd23a", "#fff1a8", "#ffb000")),                    # (won in the slot machine)
+    "clovers": ("Lucky clovers", "su_trail_clover", ("\u2618",), ("#5adf6a", "#9aff9a", "#2fbf4a")),
+    "galaxy": ("Galaxy", "su_trail_galaxy", ("\u2726", "\u2727", "\u00b7"), ("#b06bff", "#6ab8ff", "#ffffff", "#ff8fe0")),
+    "flakes": ("Snowfall", "su_trail_snow", ("\u2745", "\u2746"), ("#ffffff", "#d6f0ff", "#a8dcff")),
 }
 WIN_FX = {"gold": ("Golden", "gold_win"), "rainbow": ("Rainbow", "rainbow_win"), "fireworks": ("Fireworks", "fireworks_win"),
-          "candy": ("Candy", "candy_win"), "off": ("No sparkles", None)}   # id -> (name, reward)
+          "candy": ("Candy", "candy_win"), "jackpot": ("Jackpot", "su_fx_jackpot"), "supernova": ("Supernova", "su_fx_supernova"),
+          "off": ("No sparkles", None)}   # id -> (name, reward)
 RAINBOW = ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")
 GOLDS = ("#ffd23a", "#fff1a8", "#ffb000")
 FIREWORKS = ("#ff4a4a", "#ffffff", "#4ac8ff", "#ffd23a", "#ff9f1c", "#b06bff")
 CANDY = ("#ff8fc4", "#8ff0c8", "#fff08a", "#ffffff", "#c6a8ff")
-WIN_COLOURS = {"gold": GOLDS, "rainbow": RAINBOW, "fireworks": FIREWORKS, "candy": CANDY}
-WIN_GLYPHS = {"gold": "\u2726", "rainbow": "\u2726", "fireworks": "\u2735", "candy": "\u2665"}
+JACKPOT = ("#ffd23a", "#fff1a8", "#ff4a4a", "#5adf6a", "#ffffff")
+SUPERNOVA = ("#ffffff", "#9fe9ff", "#b06bff", "#ff8fe0", "#ffd23a")
+WIN_COLOURS = {"gold": GOLDS, "rainbow": RAINBOW, "fireworks": FIREWORKS, "candy": CANDY, "jackpot": JACKPOT, "supernova": SUPERNOVA}
+WIN_GLYPHS = {"gold": "\u2726", "rainbow": "\u2726", "fireworks": "\u2735", "candy": "\u2665", "jackpot": "$", "supernova": "\u2736"}
 
 
 def win_colours(fx):
@@ -376,7 +387,28 @@ def rank(state):
 # ---------------------------------------------------------------- rewards
 def unlocked_ids(state):
     best = state["best"]
-    return {r[1] for r in REWARDS if r[0] <= best}
+    have = {r[1] for r in REWARDS if r[0] <= best}
+    try:                                                   # what the slot machine unlocked counts too
+        from toolbox_app import slots_unlocks
+        have |= slots_unlocks.get()
+    except Exception:                                      # noqa: BLE001
+        pass
+    return have
+
+
+def need_label(reward_id):
+    """Short text for a locked look: "12d" (days in a row) or "slots" (earned in the slot machine)."""
+    for r in REWARDS:
+        if r[1] == reward_id:
+            return "%dd" % r[0]
+    return "slots"
+
+
+def need_words(reward_id):
+    for r in REWARDS:
+        if r[1] == reward_id:
+            return "%d days in a row" % r[0]
+    return "win it in the slot machine"
 
 
 def has(state, reward_id):

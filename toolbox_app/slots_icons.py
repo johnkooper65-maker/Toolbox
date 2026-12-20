@@ -17,6 +17,10 @@ BR, BRD = (160, 104, 52), (100, 60, 28)
 PK = (255, 122, 217)
 
 
+def _c4(c):
+    return tuple(c) if len(c) == 4 else tuple(c) + (255,)
+
+
 class _Pen:
     def __init__(self):
         self.im = Image.new("RGBA", (N, N), (0, 0, 0, 0))
@@ -24,10 +28,10 @@ class _Pen:
 
     def px(self, x, y, c):
         if 0 <= x < N and 0 <= y < N:
-            self.im.putpixel((x, y), tuple(c) + (255,))
+            self.im.putpixel((x, y), _c4(c))
 
     def rect(self, x0, y0, x1, y1, c):
-        self.d.rectangle([x0, y0, x1, y1], fill=tuple(c) + (255,))
+        self.d.rectangle([x0, y0, x1, y1], fill=_c4(c))
 
     def disc(self, cx, cy, r, c):
         for y in range(N):
@@ -36,10 +40,10 @@ class _Pen:
                     self.px(x, y, c)
 
     def line(self, x0, y0, x1, y1, c):
-        self.d.line([x0, y0, x1, y1], fill=tuple(c) + (255,))
+        self.d.line([x0, y0, x1, y1], fill=_c4(c))
 
     def poly(self, pts, c):
-        self.d.polygon(pts, fill=tuple(c) + (255,))
+        self.d.polygon(pts, fill=_c4(c))
 
 
 def _coin(p, cx, cy, r=3):
@@ -242,6 +246,213 @@ BRANCH_ICONS = ("n_fortune", "n_winnings", "n_interest", "n_luck", "n_start", "n
 KEYS = tuple(DRAW)
 
 
+# ---------------------------------------------------------------- the second set (the 20 new upgrade types, the giga upgrades, the new nodes)
+def _gem2(p):                                               # a cut diamond with sparkles
+    p.poly([(2, 7), (5, 3), (10, 3), (13, 7), (7.5, 14)], C)
+    p.poly([(2, 7), (13, 7), (7.5, 14)], B); p.line(5, 3, 7, 7, W); p.line(10, 3, 8, 7, W)
+    p.px(13, 2, W); p.px(12, 1, W); p.px(14, 1, W); p.px(12, 3, W); p.px(13, 0, W)
+
+
+def _seven(p):                                              # a red seven
+    p.rect(3, 2, 12, 4, R); p.rect(10, 4, 12, 6, R); p.line(11, 6, 6, 13, R); p.line(10, 6, 5, 13, R); p.line(12, 6, 7, 13, RD)
+    p.rect(3, 2, 12, 2, (255, 150, 150))
+
+
+def _bar(p):                                                # a BAR sign
+    p.rect(1, 4, 14, 11, K); p.rect(2, 5, 13, 10, W)
+    for x in (3, 6, 7, 10, 11):
+        p.rect(x, 6, x, 9, K)
+    p.rect(3, 6, 4, 6, R); p.rect(3, 9, 4, 9, R)
+
+
+def _bell(p):                                               # a golden bell
+    p.poly([(8, 2), (11, 5), (12, 11), (14, 12), (14, 13), (2, 13), (2, 12), (4, 11), (5, 5)], Y)
+    p.rect(2, 12, 13, 13, YD); p.disc(8, 14, 1.3, YD); p.line(6, 4, 5, 10, YL); p.px(8, 1, YD)
+
+
+def _orange(p):                                             # an orange with a leaf
+    p.disc(8, 9, 5, O); p.disc(7, 8, 2, (255, 190, 110)); p.px(8, 3, GD); p.rect(8, 2, 11, 3, G); p.px(11, 3, GD)
+
+
+def _link(p):                                               # a chain (combo)
+    p.rect(1, 5, 7, 10, S); p.rect(3, 7, 5, 8, (0, 0, 0, 0)); p.rect(8, 5, 14, 10, SD); p.rect(10, 7, 12, 8, (0, 0, 0, 0))
+    p.rect(6, 7, 9, 8, Y)
+    for x in (1, 8):
+        p.rect(x, 5, x + 6, 5, W)
+
+
+def _flame(p):                                              # a flame (win streak)
+    p.poly([(8, 1), (12, 7), (13, 11), (8, 15), (3, 11), (4, 6), (6, 8)], O)
+    p.poly([(8, 6), (11, 10), (8, 14), (5, 10)], Y); p.poly([(8, 9), (9, 12), (8, 14), (7, 12)], W)
+
+
+def _loop(p):                                               # a curved arrow (comeback)
+    p.disc(8, 8, 5, B); p.disc(8, 8, 3, (0, 0, 0, 0)); p.rect(8, 2, 13, 8, (0, 0, 0, 0)); p.poly([(8, 1), (13, 5), (8, 8)], C)
+    p.px(11, 10, B); p.px(12, 8, B)
+
+
+def _ticket(p):                                             # a free-spin ticket
+    p.rect(1, 4, 14, 11, R); p.rect(1, 4, 14, 5, (255, 120, 120)); p.rect(5, 4, 5, 11, (0, 0, 0, 0)); p.rect(1, 7, 2, 8, (0, 0, 0, 0)); p.rect(13, 7, 14, 8, (0, 0, 0, 0))
+    p.rect(7, 6, 12, 9, W); p.px(8, 7, R); p.px(10, 8, R); p.px(11, 7, R)
+
+
+def _crown(p):                                              # a crown (jackpot)
+    p.poly([(2, 4), (5, 8), (8, 3), (11, 8), (14, 4), (13, 12), (3, 12)], Y)
+    p.rect(3, 12, 13, 13, YD); p.px(2, 3, YL); p.px(8, 2, YL); p.px(14, 3, YL); p.px(5, 10, R); p.px(8, 10, B); p.px(11, 10, G)
+
+
+def _tag(p):                                                # a price tag (haggler)
+    p.poly([(2, 8), (8, 2), (14, 2), (14, 8), (8, 14)], G); p.poly([(3, 8), (8, 3), (13, 3), (13, 8), (8, 13)], (120, 230, 150))
+    p.disc(11, 5, 1.2, K); p.line(7, 9, 9, 7, K); p.px(8, 8, W)
+
+
+def _magnet(p):                                             # a horseshoe magnet (token magnet / power-up magnet)
+    p.rect(2, 2, 5, 9, R); p.rect(10, 2, 13, 9, R); p.rect(2, 9, 13, 12, S); p.rect(5, 9, 10, 10, (0, 0, 0, 0))
+    p.rect(2, 2, 5, 3, W); p.rect(10, 2, 13, 3, W); p.rect(2, 9, 5, 9, RD); p.rect(10, 9, 13, 9, RD); p.rect(5, 9, 10, 11, SD)
+
+
+def _hourglass(p):                                          # an hourglass
+    p.rect(3, 1, 12, 2, BR); p.rect(3, 13, 12, 14, BR); p.poly([(4, 3), (11, 3), (8, 7), (11, 12), (4, 12), (7, 7)], (200, 235, 255))
+    p.poly([(5, 11), (10, 11), (8, 8)], Y); p.rect(7, 4, 8, 5, Y)
+
+
+def _bolt(p):                                               # a lightning bolt
+    p.poly([(9, 1), (3, 9), (7, 9), (6, 15), (13, 6), (9, 6)], Y); p.poly([(9, 2), (6, 8), (9, 8)], YL)
+
+
+def _book(p):                                               # a collection book
+    p.rect(2, 2, 13, 13, P); p.rect(3, 2, 13, 3, (225, 190, 255)); p.rect(4, 4, 12, 12, W); p.rect(2, 2, 3, 13, PD)
+    for y in (6, 8, 10):
+        p.rect(5, y, 11, y, SD)
+    p.px(10, 5, R)
+
+
+def _factory(p):                                            # a factory with a chimney
+    p.rect(2, 7, 13, 14, SD); p.rect(2, 7, 13, 8, S); p.rect(10, 2, 12, 8, RD); p.rect(10, 2, 12, 2, R)
+    for x in (4, 7):
+        p.rect(x, 10, x + 1, 12, Y)
+    p.disc(12, 1, 1, W)
+
+
+def _umbrella(p):                                           # an umbrella (insurance)
+    p.poly([(1, 8), (3, 4), (8, 2), (13, 4), (15, 8)], R); p.poly([(5, 8), (8, 2), (11, 8)], W)
+    p.line(8, 8, 8, 13, S); p.px(7, 14, S); p.px(6, 14, S); p.rect(1, 8, 14, 8, RD)
+
+
+def _moon(p):                                               # a moon and a star (night owl)
+    p.disc(7, 8, 6, YL); p.disc(10, 6, 5, (0, 0, 0, 0)); p.px(12, 4, W); p.px(12, 3, W); p.px(11, 4, W); p.px(13, 4, W); p.px(12, 5, W)
+    p.disc(7, 9, 5, Y); p.disc(10, 6, 5, (0, 0, 0, 0))
+
+
+def _spiral(p):                                             # a spiral (overclock)
+    p.disc(8, 8, 6, P); p.disc(8, 8, 4, (0, 0, 0, 0)); p.disc(8, 8, 2.2, C); p.rect(8, 2, 14, 7, (0, 0, 0, 0)); p.px(8, 2, W); p.px(9, 3, W)
+    p.rect(13, 8, 14, 9, C); p.px(8, 8, W)
+
+
+def _orb(p):                                                # a glowing orb (power-ups)
+    p.disc(8, 8, 6, (255, 220, 120)); p.disc(8, 8, 4, (255, 245, 190)); p.disc(7, 7, 1.5, W)
+
+
+def _bag(p):                                                # a money bag
+    p.poly([(5, 3), (11, 3), (9, 6), (13, 10), (13, 14), (3, 14), (3, 10), (7, 6)], G); p.rect(5, 2, 10, 3, GD)
+    p.rect(7, 8, 8, 12, Y); p.px(9, 9, YD); p.px(6, 11, YD)
+
+
+def _snowflake(p):                                          # a snowflake (the Christmas skin)
+    for a, b in ((8, 1), (8, 14)):
+        p.px(8, a, W); p.px(8, b, W)
+    p.line(8, 1, 8, 14, W); p.line(1, 8, 14, 8, W); p.line(3, 3, 12, 12, C); p.line(12, 3, 3, 12, C)
+    p.disc(8, 8, 1.3, W)
+
+
+def _giga(n, col, dark):
+    def draw(p):
+        p.disc(8, 8, 7, dark); p.disc(8, 8, 6, col)
+        for a in range(0, 16, 3):
+            p.px(a, 0 if a % 2 else 1, col)
+        p.disc(8, 8, 5, dark); p.disc(8, 8, 4.4, col)
+        digits = {1: ("010", "110", "010", "010", "111"), 2: ("111", "001", "111", "100", "111"), 3: ("111", "001", "111", "001", "111"),
+                  4: ("101", "101", "111", "001", "001"), 5: ("111", "100", "111", "001", "111"), 6: ("111", "100", "111", "101", "111"),
+                  7: ("111", "001", "010", "010", "010"), 8: ("111", "101", "111", "101", "111"), 9: ("111", "101", "111", "001", "111")}
+        if n < 10:
+            for y, row in enumerate(digits[n]):
+                for x, ch in enumerate(row):
+                    if ch == "1":
+                        p.px(6 + x, 5 + y, K)
+        else:
+            for y, row in enumerate(digits[1]):
+                for x, ch in enumerate(row):
+                    if ch == "1":
+                        p.px(4 + x, 5 + y, K)
+            for y, row in enumerate(("111", "101", "101", "101", "111")):
+                for x, ch in enumerate(row):
+                    if ch == "1":
+                        p.px(9 + x, 5 + y, K)
+    return draw
+
+
+def _n_surge(p):                                            # a bolt in a circle
+    p.disc(8, 8, 6, (40, 70, 130)); _bolt_small(p)
+
+
+def _bolt_small(p):
+    p.poly([(9, 3), (5, 9), (8, 9), (7, 13), (11, 7), (8, 7)], Y)
+
+
+def _n_trade(p):
+    p.disc(8, 8, 6, (30, 110, 60)); p.rect(5, 5, 10, 6, Y); p.rect(6, 9, 11, 10, Y); p.px(10, 4, Y); p.px(5, 11, Y)
+
+
+def _n_spark(p):                                            # a sparkle
+    p.disc(8, 8, 6, (110, 40, 130)); p.line(8, 3, 8, 13, W); p.line(3, 8, 13, 8, W); p.line(5, 5, 11, 11, YL); p.line(11, 5, 5, 11, YL)
+
+
+def _n_transcend(p):                                        # the final node: an eye in a star
+    p.disc(8, 8, 7, (60, 20, 90)); p.disc(8, 8, 6, (150, 70, 220)); p.poly([(1, 8), (8, 4), (15, 8), (8, 12)], W)
+    p.disc(8, 8, 2.5, C); p.disc(8, 8, 1.2, K); p.px(1, 1, YL); p.px(14, 14, YL); p.px(14, 1, YL); p.px(1, 14, YL)
+
+
+def _horseshoe(p):                                          # a lucky horseshoe
+    _n_winnings(p)
+
+
+def _heart(p):                                              # a heart
+    p.disc(5, 5, 3, R); p.disc(10, 5, 3, R); p.poly([(1, 6), (14, 6), (8, 14)], R)
+    p.px(4, 4, (255, 170, 170)); p.px(5, 3, (255, 170, 170)); p.rect(7, 11, 8, 12, RD)
+
+
+def _ruby(p):                                               # a red gem
+    p.poly([(4, 3), (11, 3), (14, 7), (8, 14), (1, 7)], R); p.poly([(4, 3), (11, 3), (10, 7), (5, 7)], (255, 140, 150))
+    p.poly([(1, 7), (5, 7), (8, 14)], RD); p.px(5, 4, W)
+
+
+def _comet(p):                                              # a comet with a tail
+    p.poly([(1, 14), (9, 5), (11, 7)], (120, 160, 255)); p.poly([(3, 15), (10, 7), (11, 9)], (190, 215, 255))
+    p.disc(11, 5, 3, W); p.disc(11, 5, 2, YL); p.px(14, 2, YL)
+
+
+def _n_grid(p):                                             # a little grid
+    p.disc(8, 8, 7, (150, 70, 40)); p.rect(3, 3, 12, 12, K)
+    for x in (3, 6, 9):
+        for y in (3, 6, 9):
+            p.rect(x + 1 if x == 3 else x, y, x + 2, y + 2, (255, 190, 140))
+    p.rect(4, 4, 5, 5, W)
+
+
+GIGA_COLORS = (((255, 210, 63), (150, 100, 10)), ((123, 216, 143), (30, 110, 60)), ((199, 139, 255), (100, 60, 160)), ((255, 154, 60), (160, 80, 10)),
+               ((94, 232, 255), (20, 100, 140)), ((255, 122, 217), (140, 40, 110)), ((120, 150, 255), (40, 60, 150)), ((255, 107, 107), (150, 40, 40)),
+               ((74, 163, 255), (30, 80, 150)), ((255, 255, 255), (130, 130, 150)))
+DRAW.update({"gem2": _gem2, "seven": _seven, "bar": _bar, "bell": _bell, "orange": _orange, "link": _link, "flame": _flame, "loop": _loop,
+             "ticket": _ticket, "crown": _crown, "tag": _tag, "magnet": _magnet, "hourglass": _hourglass, "bolt": _bolt, "book": _book,
+             "factory": _factory, "umbrella": _umbrella, "moon": _moon, "spiral": _spiral, "orb": _orb, "bag": _bag, "snowflake": _snowflake,
+             "n_surge": _n_surge, "n_trade": _n_trade, "n_spark": _n_spark, "n_transcend": _n_transcend,
+             "horseshoe": _horseshoe, "heart": _heart, "ruby": _ruby, "comet": _comet, "n_grid": _n_grid})
+for _i, (_c, _d) in enumerate(GIGA_COLORS):
+    DRAW["giga%d" % (_i + 1)] = _giga(_i + 1, _c, _d)
+BRANCH_ICONS = BRANCH_ICONS + ("n_surge", "n_trade", "n_spark", "n_grid")
+KEYS = tuple(DRAW)
+
+
 def _outline(im):
     """A dark one-pixel outline around the drawn dots (the 8-bit look)."""
     a = im.split()[3]
@@ -296,3 +507,6 @@ def locked(im):
             if a:
                 px[x, y] = (14, 14, 20, a)
     return out
+
+
+from toolbox_app import slots_garden_icons  # noqa: E402,F401  (adds the icons of the garden)

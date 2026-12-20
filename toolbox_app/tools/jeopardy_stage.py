@@ -52,6 +52,10 @@ class Stage:
         self.clue_t0 = 0.0
         self.timer_start = None
         self.marks = {}
+        self.isl_p = 0.0                    # how far the side island is open (0 pill .. 1 open), smoothed
+        self.isl_t = 0.0
+        self.isl_pin = None                 # None = opens on hover, True = kept open, False = kept closed
+        self.mouse = None                   # the mouse in the 1600 x 900 space (None = outside)
         self.ll_pick = None                 # the lifeline waiting for the host to say which team uses it
         self.ll_note = None                 # (text, colour, t0): what the last lifeline did, shown for a moment
         self.final_marks = {}
@@ -67,7 +71,7 @@ class Stage:
         self.alive = True
         canvas.bind("<Configure>", lambda e: self.invalidate())
         canvas.bind("<Motion>", self._motion)
-        canvas.bind("<Leave>", lambda e: self._set_hover(None, None))
+        canvas.bind("<Leave>", lambda e: (setattr(self, "mouse", None), self._set_hover(None, None), setattr(self, "dirty", True)))
         canvas.bind("<Button-1>", self._click)
         self.loop()
 
@@ -98,7 +102,7 @@ class Stage:
         return je.clamp01((self.now() - self.t0) * self.speed() / self.dur)
 
     def animating(self):
-        return (self.dur > 0 and self.p() < 1.0) or self.menu_moving() or bool(self.pops) or bool(self.confetti) or self.phase in ("end",)
+        return (self.dur > 0 and self.p() < 1.0) or self.island_moving() or self.menu_moving() or bool(self.pops) or bool(self.confetti) or self.phase in ("end",)
 
     def skip(self):
         """Jump to the end of the animation that is running. True when there was one."""
@@ -321,7 +325,7 @@ class Stage:
         if not enabled:
             col = je.mix_colour(base, self.col["bg"], 0.6)
         self.rect(r, col, outline="#000000" if self.col["bg"] != "#000000" else "#ffffff", width=1, radius=14)
-        self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, label, size, fg or self.contrast(base))
+        self.text((r[0] + r[2]) / 2, (r[1] + r[3]) / 2, label, size, fg or self.contrast(base), width=max(20, r[2] - r[0] - 14), fit=True)
         if enabled:
             self.hits.append((r, action, data))
 
@@ -366,6 +370,9 @@ class Stage:
         return None
 
     def _motion(self, e):
+        self.mouse = self.to_virtual(e.x, e.y)
+        if self.phase in ("clue", "answer", "flip"):
+            self.dirty = True
         h = self.hit_at(e.x, e.y)
         self._set_hover(h[0] if h else None, h[1] if h else None)
 
@@ -417,6 +424,8 @@ class Stage:
         self.marks = {}
         self.ll_pick = None
         self.ll_note = None
+        self.isl_pin = None
+        self.isl_p = 0.0
         self.timer_start = None
         self.tick_last = -1
         self.sound("select")
@@ -454,6 +463,8 @@ class Stage:
     def a_reveal(self, _):
         if self.phase == "clue":
             self.timer_start = None
+            self.isl_pin = None
+            self.ll_pick = None
             self.sound("reveal")
             self.go("flip", 0.7, lambda: self.go("answer"))
 
@@ -511,6 +522,10 @@ class Stage:
         if res["effect"] == "reroll":
             self.timer_start = None
             self.go("close", 0.55, self._after_reroll)
+
+    def a_island(self, _):
+        """A click on the pill keeps it open; a click on the open island closes it."""
+        self.isl_pin = False if self.island_target() else True
 
     def a_lifeline_cancel(self, _):
         self.ll_pick = None
@@ -957,8 +972,8 @@ class Stage:
             return
         z = max(0.0, flip_w)
         pic = clue["image"]
-        text_w = 1300 if not pic else 760
-        text_x = VW / 2 if not pic else 460
+        text_w = 1160 if not pic else 740
+        text_x = VW / 2 - 40 if not pic else 440
         if ph == "clue":
             full = clue["question"]
             if self.settings.get("typewriter", True) and self.settings.get("animations", True):
@@ -974,109 +989,203 @@ class Stage:
             self.text(text_x, 130, q_short, 26, je.mix_colour(col["panel_text"], col["panel"], 0.4), width=text_w)
             self.text(text_x, 330, clue["answer"] or "(no answer written)", int(72 * z) if len(clue["answer"]) < 50 else int(52 * z), col["accent"], width=text_w, shadow=True)
         if pic and z > 0.5:
-            self.picture(pic, (860, 90, 1500, 465 if s.lifelines else 505))
+            self.picture(pic, (840, 90, 1420, 560))
         val = f"${clue['value']:,}" if not s.is_dd(c, k) else f"Daily double: ${s.wager:,}"
-        self.text(cx, 62, val, 30, col["tile_text"], shadow=True)
-        # the buttons at the bottom of the card
-        if ph == "clue":
-            self.draw_lifelines()
-            self.draw_team_minus()
-            if self.timer_len() > 0:
-                left = self.time_left() if self.clue_ready() else float(self.timer_len())
-                frac = left / max(1, self.timer_len())
-                bar = (180, 595, 1420, 615)
-                self.rect(bar, je.mix_colour(col["panel"], "#000000", 0.4), radius=10)
-                colr = col["good"] if frac > 0.4 else (col["dd"] if frac > 0.15 else col["bad"])
-                if frac > 0:
-                    self.rect((bar[0], bar[1], bar[0] + (bar[2] - bar[0]) * frac, bar[3]), colr, radius=10)
-                self.text(1480, 605, f"{int(math.ceil(left))}", 30, colr, anchor="e")
-            self.button((520, 630, 1080, 698), "Show the answer  (Space)", "reveal", None, size=28)
-            self.button((1110, 630, 1360, 698), "Skip", "done", None, fill=col["tile"], fg=col["tile_text"], size=26)
-        elif ph == "answer":
-            self.draw_team_marks()
+        self.text(cx - 40, 62, val, 30, col["tile_text"], shadow=True)
+        # the buttons are in the island on the side; only what the lifelines did is written on the card
+        if ph in ("clue", "flip", "answer"):
+            self.draw_notes()
+            self.draw_island()
 
-    def draw_lifelines(self):
-        """While a clue is showing: what the lifelines did (a line of text) and one button per lifeline. With several teams that can
-        use it, a click asks which team first."""
+    # ---- the island: a pill on the side of the card that grows into the panel with every button of the clue
+    PILL = (1452, 250, 1526, 490)
+    OPEN = (1112, 62, 1526, 690)
+
+    def island_target(self):
+        if self.phase not in ("clue", "answer"):
+            return False
+        if self.isl_pin is not None:
+            return self.isl_pin
+        if self.ll_pick is not None:
+            return True
+        m = self.mouse
+        if m is None:
+            return False
+        r = self.OPEN if self.isl_p > 0.5 else self.PILL
+        return r[0] - 12 <= m[0] <= r[2] + 12 and r[1] - 12 <= m[1] <= r[3] + 12
+
+    def island_moving(self):
+        if self.phase not in ("clue", "answer", "flip"):
+            return False
+        return abs(self.isl_p - (1.0 if self.island_target() else 0.0)) > 0.003
+
+    def island_jump(self):
+        """No animation (tests, and when animations are off)."""
+        self.isl_p = 1.0 if self.island_target() else 0.0
+        self.isl_t = self.now()
+
+    def island_step(self):
+        now = self.now()
+        dt = max(0.0, min(0.1, now - (self.isl_t or now)))
+        self.isl_t = now
+        tgt = 1.0 if self.island_target() else 0.0
+        if not self.settings.get("animations", True):
+            self.isl_p = tgt
+        else:
+            self.isl_p += (tgt - self.isl_p) * (1.0 - math.exp(-dt * 12.0 * self.speed()))
+            if abs(self.isl_p - tgt) < 0.003:
+                self.isl_p = tgt
+        return je.ease_in_out(je.clamp01(self.isl_p))
+
+    def draw_island(self):
         col, s = self.col, self.session
+        ph = self.phase
+        e = self.island_step()
+        a, b = self.PILL, self.OPEN
+        r = tuple(je.lerp(a[i], b[i], e) for i in range(4))
+        radius = je.lerp(34, 26, e)
+        self.hits.append((r, "island", None))
+        self.rect((r[0] + 5, r[1] + 7, r[2] + 5, r[3] + 7), je.mix_colour(col["bg"], "#000000", 0.55), radius=radius)
+        glow = je.mix_colour(col["panel"], "#000000", 0.55)
+        self.rect(r, glow, outline=col["accent"], width=3, radius=radius)
+        if e < 0.2:
+            self.draw_pill(r)
+        elif e > 0.9 and ph in ("clue", "answer"):
+            self.draw_island_body(r)
+
+    def draw_pill(self, r):
+        col, s = self.col, self.session
+        ph = self.phase
+        cx = (r[0] + r[2]) / 2
+        y = r[1] + 20
+        if ph == "clue" and self.timer_len() > 0:
+            left = self.time_left() if self.clue_ready() else float(self.timer_len())
+            frac = je.clamp01(left / max(1, self.timer_len()))
+            colr = col["good"] if frac > 0.4 else (col["dd"] if frac > 0.15 else col["bad"])
+            self.ring((cx, y + 36), 28, frac, colr, je.mix_colour(col["panel"], "#000000", 0.4))
+            self.text(cx, y + 36, f"{int(math.ceil(left))}", 24, colr)
+            y += 86
+        else:
+            self.text(cx, y + 18, "◂", 30, col["accent"])
+            y += 56
+        if ph == "clue":
+            for i, ll in enumerate(s.lifelines):
+                have = sum(s.left[t][i] for t in range(len(s.scores)))
+                can = bool(s.teams_for(i))
+                self.c_oval((cx - 12, y - 12, cx + 12, y + 12), ll["color"] if can else None, ll["color"] if have else je.mix_colour(ll["color"], col["panel"], 0.7))
+                self.text(cx, y, str(i + 1), 15, self.contrast(ll["color"]) if can else je.mix_colour(ll["color"], col["panel"], 0.5))
+                y += 34
+            self.text(cx, r[3] - 22, "◂", 22, col["accent"])
+        else:
+            todo = [t for t in ([s.picker] if s.is_dd(*s.cur) else range(len(s.scores))) if t not in self.marks and t not in s.fx["passed"]]
+            self.text(cx, y + 20, "✓ ✗", 28, col["good"])
+            self.text(cx, y + 60, f"{len(todo)} to mark", 14, je.mix_colour(col["panel_text"], col["panel"], 0.3), width=64, fit=True)
+
+    def ring(self, c, rad, frac, colour, back):
+        x, y = c
+        box = (self.X(x - rad), self.Y(y - rad), self.X(x + rad), self.Y(y + rad))
+        self.c.create_oval(*box, outline=back, width=max(3, int(8 * self.scale)))
+        if frac > 0.001:
+            self.c.create_arc(*box, start=90, extent=-359.9 * frac, style="arc", outline=colour, width=max(3, int(8 * self.scale)))
+
+    def draw_island_body(self, r):
+        col, s = self.col, self.session
+        x0, x1 = r[0] + 20, r[2] - 20
+        w = x1 - x0
+        ph = self.phase
+        y = r[1] + 18
+        if ph == "answer":
+            self.text((x0 + x1) / 2, y + 14, "Who got it right?", 26, col["accent"], shadow=True)
+            y += 46
+            teams = [s.picker] if s.is_dd(*s.cur) else list(range(len(s.scores)))
+            avail = r[3] - 20 - 64 - y
+            rh = min(60, avail / max(1, len(teams)))
+            for t in teams:
+                team = self.game["teams"][t]
+                nm = (x0, y, x0 + w * 0.46, y + rh - 6)
+                self.rect(nm, team["color"], outline="#000000", width=1, radius=10)
+                self.text((nm[0] + nm[2]) / 2, (nm[1] + nm[3]) / 2, team["name"], 20 if len(teams) <= 5 else 15, self.contrast(team["color"]), width=nm[2] - nm[0] - 8, fit=True)
+                bx = nm[2] + 8
+                if t in s.fx["passed"]:
+                    self.text((bx + x1) / 2, (nm[1] + nm[3]) / 2, "passed", 20, je.mix_colour(col["panel_text"], col["panel"], 0.4))
+                elif t in self.marks and self.marks[t] is not None:
+                    ok = self.marks[t]
+                    self.rect((bx, nm[1], x1, nm[3]), col["good"] if ok else col["bad"], radius=10)
+                    sign = ("+" if ok else "-" if s.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else "")
+                    self.text((bx + x1) / 2, (nm[1] + nm[3]) / 2, ("✓ " if ok else "✗ ") + f"{sign}{s.stake_for(t):,}", 20, "#000000", width=x1 - bx - 6, fit=True)
+                else:
+                    half = (x1 - bx - 8) / 2
+                    self.button((bx, nm[1], bx + half, nm[3]), "✓", "mark", (t, True), fill=col["good"], size=30)
+                    self.button((bx + half + 8, nm[1], x1, nm[3]), "✗", "mark", (t, False), fill=col["bad"], size=30)
+                y += rh
+            self.button((x0, r[3] - 20 - 54, x1, r[3] - 20), "Back to the board ▸", "done", None, fill=col["tile"], fg=col["tile_text"], size=24)
+            return
+        # the clue: timer, show the answer, lifelines, wrong buttons, skip
         lls = s.lifelines
-        if not lls:
+        teams = [s.picker] if s.is_dd(*s.cur) else list(range(len(s.scores)))
+        need = 40 + 64 + (30 + 46 * len(lls) if lls else 0) + 30 + 42 * len(teams) + 54 + 30
+        k = min(1.0, (r[3] - r[1] - 20) / need)
+        if self.timer_len() > 0:
+            left = self.time_left() if self.clue_ready() else float(self.timer_len())
+            frac = je.clamp01(left / max(1, self.timer_len()))
+            colr = col["good"] if frac > 0.4 else (col["dd"] if frac > 0.15 else col["bad"])
+            bar = (x0, y + 6, x1 - 56, y + 24)
+            self.rect(bar, je.mix_colour(col["panel"], "#000000", 0.4), radius=9)
+            if frac > 0:
+                self.rect((bar[0], bar[1], bar[0] + (bar[2] - bar[0]) * frac, bar[3]), colr, radius=9)
+            self.text(x1, y + 15, f"{int(math.ceil(left))}", 28, colr, anchor="e")
+        y += 40 * k
+        self.button((x0, y, x1, y + 58 * k), "Show the answer", "reveal", None, size=24)
+        y += 68 * k
+        if lls:
+            if self.ll_pick is not None and 0 <= self.ll_pick < len(lls):
+                i = self.ll_pick
+                ll = lls[i]
+                ts = s.teams_for(i)
+                self.text((x0 + x1) / 2, y + 12, f"Who uses {ll['name']}?", 22, ll["color"], width=w, fit=True)
+                y += 30 * k
+                rh = 46 * k
+                for t in ts:
+                    team = self.game["teams"][t]
+                    self.button((x0, y, x1 - 90, y + rh - 6), f"{team['name']}  ({s.left[t][i]})", "lifeline_team", (i, t), fill=team["color"], size=20)
+                    y += rh
+                self.button((x1 - 84, y - rh * len(ts), x1, y - 6), "✕", "lifeline_cancel", None, fill=col["tile"], fg=col["tile_text"], size=22) if ts else None
+                y += 6
+            else:
+                self.text(x0, y + 10, "LIFELINES", 14, je.mix_colour(col["panel_text"], col["panel"], 0.4), anchor="w")
+                y += 24 * k
+                for i, ll in enumerate(lls):
+                    left = sum(s.left[t][i] for t in range(len(s.scores)) if s.can_use(t, i)) if s.teams_for(i) else sum(s.left[t][i] for t in range(len(s.scores)))
+                    self.button((x0, y, x1, y + 42 * k), f"{i + 1}  {ll['name']}  ({left})", "lifeline", i, fill=ll["color"], size=19, enabled=bool(s.teams_for(i)))
+                    y += 46 * k
+        self.text(x0, y + 12, "WRONG ANSWER", 14, je.mix_colour(col["panel_text"], col["panel"], 0.4), anchor="w")
+        y += 26 * k
+        n = len(s.scores)
+        for t in teams:
+            team = self.game["teams"][t]
+            rr = (x0, y, x1, y + 38 * k)
+            lose = f"-${s.stake_for(t):,}" if s.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else ("safe" if t in s.fx["safe"] else "wrong")
+            if t in s.fx["passed"]:
+                self.rect(rr, je.mix_colour(col["panel"], "#000000", 0.35), outline=team["color"], width=2, radius=10)
+                self.text((rr[0] + rr[2]) / 2, (rr[1] + rr[3]) / 2, f"{team['name']}  passed", 18, je.mix_colour(col["panel_text"], col["panel"], 0.4), width=w - 10, fit=True)
+            elif t in self.marks:
+                self.rect(rr, col["bad"], outline="#000000", width=1, radius=10)
+                self.text((rr[0] + rr[2]) / 2, (rr[1] + rr[3]) / 2, f"✗ {team['name']}  {lose}", 18, "#000000", width=w - 10, fit=True)
+            else:
+                self.button(rr, f"{team['name']}   {lose}", "mark", (t, False), fill=team["color"], size=18 if n <= 5 else 15)
+            y += 42 * k
+        self.button((x0, r[3] - 20 - 44 * k, x1, r[3] - 20), "Skip", "done", None, fill=col["tile"], fg=col["tile_text"], size=22)
+
+    def draw_notes(self):
+        """What the lifelines did to this clue (one quiet line at the bottom of the card), or why one could not be used."""
+        col, s = self.col, self.session
+        if not s.lifelines:
             return
         notes = [e["text"] if e["effect"] == "hint" else f"{self.game['teams'][e['team']]['name']}: {e['name']}" + (f"  ({e['text']})" if e["effect"] in ("time", "double") else "") for e in s.fx["log"]]
         if self.ll_note and self.ll_note[1] == col["bad"] and self.now() - self.ll_note[2] < 3.0:
-            self.text(VW / 2, 446, self.ll_note[0], 22, col["bad"], width=1400, fit=True)             # why a lifeline could not be used
+            self.text(600, 655, self.ll_note[0], 22, col["bad"], width=960, fit=True)
         elif notes:
-            self.text(VW / 2, 446, "   ·   ".join(notes), 22, col["accent"], width=1400, fit=True)
-        n = len(lls)
-        if self.ll_pick is not None and 0 <= self.ll_pick < n:
-            i = self.ll_pick
-            ll = lls[i]
-            teams = s.teams_for(i)
-            self.text(150, 499, f"Who uses {ll['name']}?", 22, ll["color"], anchor="w", width=330, fit=True)
-            slot = 880 / max(1, len(teams))
-            for j, t in enumerate(teams):
-                team = self.game["teams"][t]
-                x0 = 520 + j * slot
-                self.button((x0, 474, x0 + slot - 8, 524), f"{team['name']}  ({s.left[t][i]})", "lifeline_team", (i, t), fill=team["color"], size=20 if len(teams) <= 5 else 15)
-            self.button((1420, 474, 1500, 524), "Cancel", "lifeline_cancel", None, fill=col["tile"], fg=col["tile_text"], size=18)
-            return
-        slot = (1440 - 12 * (n - 1)) / n
-        for i, ll in enumerate(lls):
-            x0 = 80 + i * (slot + 12)
-            teams = s.teams_for(i)
-            left = sum(s.left[t][i] for t in range(len(s.scores)) if s.can_use(t, i)) if teams else sum(s.left[t][i] for t in range(len(s.scores)))
-            r = (x0, 474, x0 + slot, 524)
-            label = f"{i + 1}  {ll['name']}  ({left})"
-            self.button(r, label, "lifeline", i, fill=ll["color"], size=20 if n <= 3 else 17, enabled=bool(teams))
-
-    def draw_team_minus(self):
-        """While the clue is showing: one button per team that takes the clue's money off it (it answered wrong), before anyone sees the answer."""
-        s = self.session
-        n = len(s.scores)
-        dd = s.is_dd(*s.cur)
-        teams = [s.picker] if dd else list(range(n))
-        slot = 1440 / max(1, len(teams))
-        for j, t in enumerate(teams):
-            x0 = 80 + j * slot
-            w = slot - 12
-            team = self.game["teams"][t]
-            r = (x0, 530, x0 + w, 584)
-            lose = f"-${s.stake_for(t):,}" if s.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else ("safe" if t in s.fx["safe"] else "wrong")
-            if t in s.fx["passed"]:
-                self.rect(r, je.mix_colour(self.col["panel"], "#000000", 0.35), outline=team["color"], width=2, radius=10)
-                self.text(x0 + w / 2, 557, f"{team['name']}  passed", 22 if n <= 5 else 16, je.mix_colour(self.col["panel_text"], self.col["panel"], 0.4), width=w - 12, fit=True)
-            elif t in self.marks:
-                self.rect(r, self.col["bad"], outline="#000000", width=1, radius=10)
-                self.text(x0 + w / 2, 557, f"✗ {team['name']}  {lose}", 22 if n <= 5 else 16, "#000000", width=w - 12, fit=True)
-            else:
-                self.button(r, f"{team['name']}   {lose}", "mark", (t, False), fill=team["color"], size=22 if n <= 5 else 16)
-
-    def draw_team_marks(self):
-        col, s = self.col, self.session
-        n = len(s.scores)
-        dd = s.is_dd(*s.cur)
-        teams = [s.picker] if dd else list(range(n))
-        slot = 1440 / max(1, len(teams))
-        for j, t in enumerate(teams):
-            x0 = 80 + j * slot
-            team = self.game["teams"][t]
-            w = slot - 12
-            self.rect((x0, 560, x0 + w, 612), team["color"], outline="#000000", width=1, radius=10)
-            self.text(x0 + w / 2, 586, team["name"], 22 if n <= 5 else 17, self.contrast(team["color"]), width=w - 10)
-            if t in s.fx["passed"]:
-                self.rect((x0, 620, x0 + w, 690), je.mix_colour(col["panel"], "#000000", 0.35), radius=10)
-                self.text(x0 + w / 2, 655, "passed", 26, je.mix_colour(col["panel_text"], col["panel"], 0.4))
-                continue
-            done = t in self.marks and self.marks[t] is not None
-            half = (w - 8) / 2
-            if done:
-                ok = self.marks[t]
-                self.rect((x0, 620, x0 + w, 690), col["good"] if ok else col["bad"], radius=10)
-                self.text(x0 + w / 2, 655, ("✓ " if ok else "✗ ") + ("+" if ok else "-" if self.session.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else "") + f"{s.stake_for(t):,}", 26, "#000000")
-            else:
-                self.button((x0, 620, x0 + half, 690), "✓", "mark", (t, True), fill=col["good"], size=36)
-                self.button((x0 + half + 8, 620, x0 + w, 690), "✗", "mark", (t, False), fill=col["bad"], size=36)
-        self.button((VW - 420, 3, VW - 200, 27), "Back to the board ▸", "done", None, fill=col["tile"], fg=col["tile_text"], size=14)
+            self.text(600, 655, "   ·   ".join(notes), 22, col["accent"], width=960, fit=True)
 
     # ---- scores
     def draw_scores(self, alpha=1.0):

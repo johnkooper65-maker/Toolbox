@@ -745,7 +745,7 @@ class CustomizeApp(App):
         self.win_var = tk.StringVar(value=daily_store.win_fx())
         for key, (name, rid) in de.WIN_FX.items():
             ok = rid is None or rid in have
-            tk.Radiobutton(row, text=name if ok else "%s (%d days)" % (name, self.unlock_day(rid)), value=key, variable=self.win_var,
+            tk.Radiobutton(row, text=name if ok else "%s (%s)" % (name, de.need_words(rid)), value=key, variable=self.win_var,
                            command=self.win_changed, state="normal" if ok else "disabled").pack(side="left", padx=(0, 8))
 
     def pick_row(self, parent, title, table, key, style, have, painter, per_row=5):
@@ -768,7 +768,7 @@ class CustomizeApp(App):
                 self.__dict__.setdefault("back_cells", []).append((cv, k))
             if not ok:
                 cv.create_rectangle(0, 0, 44, 58, fill="#16303a", stipple="gray50", outline="")
-                cv.create_text(22, 29, text="%dd" % self.unlock_day(v[1]), fill="#ffffff", font=(UI, -13, "bold"))
+                cv.create_text(22, 29, text=de.need_label(v[1]), fill="#ffffff", font=(UI, -13, "bold"))
                 dpi.scale_canvas(cv)
             else:
                 dpi.scale_canvas(cv)

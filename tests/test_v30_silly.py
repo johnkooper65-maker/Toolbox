@@ -60,7 +60,8 @@ mach.credits = 3
 try: mach.spin(); ok = False
 except ValueError: ok = True
 check("can't spin without the credits", ok and not mach.can_spin())
-mach.credits = 3; check("refill gives 50 more", mach.refill() == 3 + sm.REFILL_BASE)
+mach.credits = 3; check("a loan is the way out: 3 offers", mach.can_borrow() and len(mach.loan_offers()) == 3)
+got = mach.take_loan(0); check("taking a loan gives the credits", got and mach.credits == 3 + got[0] and mach.loan and not mach.can_borrow())
 check("paytable: three of a kind", sm.line_win(["seven"] * 3, 2) == 960 and sm.line_win(["cherry", "cherry", "bell"], 1) == sm.TWO_CHERRIES and sm.line_win(["bell", "cherry", "cherry"], 1) == 0)
 mm = sm.SlotMachine(); mm.load({"credits": 7700, "bet": 10, "spins": 5, "won": 40, "spent": 90, "biggest": 12}); check("state loads", mm.credits == 7700 and mm.bet == 10 and mm.state()["spins"] == 5)
 mm.load({"credits": 0}); check("zero credits loads as a fresh start", mm.credits == sm.START_CREDITS)
@@ -252,11 +253,11 @@ check("slots: credits shown = machine credits", sm_.shown_credits == sm_.machine
 check("slots: result message", "won" in sm_.msg.cget("text") or "No win" in sm_.msg.cget("text"))
 check("slots: saved after a spin", tool.cfg["slots"]["credits"] == sm_.machine.credits and tool.cfg["slots"]["spins"] == 1)
 b0 = sm_.machine.bet; sm_.change_bet(1); check("bet up", sm_.machine.bet > b0); sm_.change_bet(-1); sm_.change_bet(-1); check("bet down", sm_.machine.bet < b0)
-sm_.change_lines(-1); check("one pattern less", sm_.machine.lines == sm.MAX_LINES - 1 and ("Lines: %d" % (sm.MAX_LINES - 1)) in sm_.info.cget("text")); sm_.change_lines(5); check("lines are capped", sm_.machine.lines == sm.MAX_LINES)
+check("the patterns are all on (no buttons to change them)", sm_.machine.lines == len(sm_.machine.patterns) and not hasattr(sm_, "change_lines"))
 sm_.max_bet(); check("max bet fits the credits", sm_.machine.total_bet() <= sm_.machine.credits)
 sm_.machine.credits = 2; sm_.shown_credits = 2; sm_.machine.bet = 5; sm_.refresh()
-check("not enough credits: spin disabled, refill on", str(sm_.spin_btn.cget("state")) == "disabled" and str(sm_.refill_btn.cget("state")) == "normal" and sm_.spin() is False)
-sm_.refill(); check("refill works", sm_.machine.credits == 2 + sm.REFILL_BASE and "Credits: %d" % (2 + sm.REFILL_BASE) in sm_.info.cget("text")); sm_.machine.credits = 500; sm_.shown_credits = 500; sm_.refresh()
+check("not enough credits: spin disabled, the phone is wanted", str(sm_.spin_btn.cget("state")) == "disabled" and sm_.machine.can_borrow() and sm_.phone_wanted() and sm_.spin() is False)
+sm_.take_loan(0); check("a loan gives credits", sm_.machine.credits > 2 and sm_.machine.loan is not None and "Credits: %d" % sm_.machine.credits in sm_.info.cget("text")); sm_.machine.loan = None; sm_.machine.credits = 500; sm_.shown_credits = 500; sm_.refresh()
 sm_.machine.rng = random.Random(1); n = 0
 for _ in range(6):
     if sm_.spin(): until(lambda: not sm_.spinning, 8); n += 1

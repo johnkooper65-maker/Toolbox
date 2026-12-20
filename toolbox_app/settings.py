@@ -350,7 +350,10 @@ class SettingsWindow:
         row = tk.Frame(box)
         row.pack(fill="x")
         self.scheme_sw = {}
+        from toolbox_app import slots_unlocks
         for name, spec in SCHEMES.items():
+            if not slots_unlocks.scheme_ok(name):
+                continue
             color = spec[2] if spec else build_palette("light")["accent"]
             sw = Swatch(row, color, lambda n=name: self.pick_scheme(n))
             sw.pack(side="left", padx=(0, 4))
@@ -441,7 +444,7 @@ class SettingsWindow:
                 tk.Radiobutton(row, text="%s %s" % (glyphs[0], name), value=key, variable=which, command=changed).pack(side="left", padx=(0, 8))
         locked = [t for t in de.TRAILS.values() if t[1] not in have]
         if locked:
-            tk.Label(box, text="More trails are won with the Daily challenge.", font=(UI, 9), fg="#666666", anchor="w").pack(fill="x", pady=(4, 0))
+            tk.Label(box, text="More trails are won with the Daily challenge and the slot machine.", font=(UI, 9), fg="#666666", anchor="w").pack(fill="x", pady=(4, 0))
 
     @staticmethod
     def _reward_skin_ids():
