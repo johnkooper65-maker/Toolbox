@@ -287,8 +287,8 @@ PATTERNS = (((1, 0), (1, 1), (1, 2)), ((0, 0), (0, 1), (0, 2)), ((2, 0), (2, 1),
             ((0, 0), (1, 0), (2, 0)), ((0, 1), (1, 1), (2, 1)), ((0, 2), (1, 2), (2, 2)))
 PATTERN_NAMES = ("Middle row", "Top row", "Bottom row", "Diagonal down", "Diagonal up", "Left column", "Middle column", "Right column")
 PAYLINES = tuple(tuple(r for r, _c in pat) for pat in PATTERNS)         # (kept for the rows of the old five lines; the cells are in PATTERNS)
-START_CREDITS = 1000
-BETS = (1, 2, 5, 10, 25, 50, 100)
+BETS = (1, 2, 5, 10, 25, 50, 100)                          # the first steps of the bet ladder (it goes on 250, 500, 1000, ... as far as the credits allow)
+MAX_BET_SHARE = 0.75                                       # the whole bet (bet per line x lines) may be this share of the credits, at most
 MAX_LINES = len(PATTERNS)
 
 
@@ -298,14 +298,74 @@ def make_strip(rng=random):
     return strip
 
 
-def line_win(symbols, bet):
-    """What one line of three symbols pays for `bet` credits on that line (0 for nothing)."""
+def line_win(symbols, bet, two=None):
+    """What one line of three symbols pays for `bet` credits on that line (0 for nothing). `two` = what two cherries pay (times the bet)."""
     a, b, c = symbols
     if a == b == c:
         return PAYOUT[a] * bet
     if a == "cherry" and b == "cherry":
-        return TWO_CHERRIES * bet
+        return (TWO_CHERRIES if two is None else two) * bet
     return 0
+
+
+# ---- the upgrades (the slot machine is an incremental game: you start with 100 credits, a refill only gives 50, and what you win buys upgrades,
+# from 80 credits up to the last one that costs 1,000,000,000)
+START_CREDITS = 100
+REFILL_BASE = 50                                           # what "Refill credits" gives (it adds this to what you have, it is no fresh start)
+INCOME = (0, 1, 3, 8, 25, 80, 250, 800, 2500, 8000, 25000, 80000, 250000, 800000, 2500000, 8000000)   # credits per second at each level of Auto income
+# (id, name, highest level, price of level 1, price growth per level)
+UPGRADES = (
+    ("refill", "Bigger refill", 10, 80, 2.4),
+    ("payout", "Fatter payouts", 20, 120, 2.15),
+    ("income", "Auto income", 15, 200, 2.45),
+    ("cherry", "Cherry bonus", 10, 250, 3.2),
+    ("cashback", "Cashback", 10, 400, 3.5),
+    ("lucky", "Lucky spin", 10, 1000, 4.2),
+    ("betshare", "Higher stakes", 5, 2000, 6.0),
+    ("interest", "Interest", 10, 5000, 3.6),
+    ("golden", "Golden machine", 1, 1000000000, 1.0),
+)
+UPGRADE_IDS = tuple(u[0] for u in UPGRADES)
+UPGRADE = {u[0]: u for u in UPGRADES}
+TOTAL_LEVELS = sum(u[2] for u in UPGRADES)
+
+
+def _round2(x):
+    """A price with two significant digits (1234567 -> 1200000)."""
+    n = len(str(int(x)))
+    step = 10 ** (n - 2) if n > 2 else 1
+    return int(round(x / float(step)) * step)
+
+
+def upgrade_cost(uid, level):
+    """What the next level costs when `level` levels are bought already (None when it is at its highest level)."""
+    _id, _name, top, base, growth = UPGRADE[uid]
+    if level >= top:
+        return None
+    return _round2(base * growth ** level)
+
+
+def upgrade_text(uid, level):
+    """What `level` of an upgrade does, in a few words ('+30% on every win')."""
+    if uid == "refill":
+        return "Refill gives %d" % (REFILL_BASE + 25 * level)
+    if uid == "payout":
+        return "+%d%% on every win" % (10 * level)
+    if uid == "income":
+        return "%s credits a second" % format(INCOME[level], ",")
+    if uid == "cherry":
+        return "two cherries pay x%d" % (TWO_CHERRIES + level)
+    if uid == "cashback":
+        return "%d%% of a lost bet comes back" % (2 * level)
+    if uid == "lucky":
+        return "%d%% chance to double a win" % (2 * level)
+    if uid == "betshare":
+        return "bet up to %d%% of your credits" % (75 + 5 * level)
+    if uid == "interest":
+        return "%.2f%% of your credits a second" % (0.01 * level)
+    if uid == "golden":
+        return "every win x2"
+    return ""
 
 
 class SlotMachine:
@@ -322,6 +382,64 @@ class SlotMachine:
         self.won = 0
         self.spins = 0
         self.biggest = 0
+        self.up = {}                                       # upgrade id -> level
+        self.refills = 0
+        self.frac = 0.0                                    # the part of a credit that the auto income and the interest have made so far
+        self.passive = 0                                   # credits made by the auto income and the interest in all
+
+    # ---- the upgrades
+    def level(self, uid):
+        return int(self.up.get(uid, 0))
+
+    def refill_amount(self):
+        return REFILL_BASE + 25 * self.level("refill")
+
+    def pay_mult(self):
+        return (1 + 0.10 * self.level("payout")) * (2 if self.level("golden") else 1)
+
+    def two_cherries(self):
+        return TWO_CHERRIES + self.level("cherry")
+
+    def income(self):
+        """Credits a second from Auto income plus Interest."""
+        return INCOME[self.level("income")] + 0.0001 * self.level("interest") * self.credits
+
+    def share(self):
+        return MAX_BET_SHARE + 0.05 * self.level("betshare")
+
+    def cost_of(self, uid):
+        return upgrade_cost(uid, self.level(uid))
+
+    def can_buy(self, uid):
+        c = self.cost_of(uid)
+        return c is not None and self.credits >= c
+
+    def buy(self, uid):
+        """Buy the next level of an upgrade. Returns the price paid, or None (maxed out, not enough credits)."""
+        if uid not in UPGRADE:
+            return None
+        c = self.cost_of(uid)
+        if c is None or self.credits < c:
+            return None
+        self.credits -= c
+        self.up[uid] = self.level(uid) + 1
+        self.set_bet(self.bet)
+        return c
+
+    def maxed(self):
+        return all(self.level(u) >= UPGRADE[u][2] for u in UPGRADE_IDS)
+
+    def idle(self, seconds):
+        """Time went by: Auto income and Interest add credits. Returns the whole credits added now."""
+        rate = self.income()
+        if rate <= 0 or seconds <= 0:
+            return 0
+        self.frac += rate * seconds
+        got = int(self.frac)
+        self.frac -= got
+        self.credits += got
+        self.passive += got
+        return got
 
     def total_bet(self):
         return self.bet * self.lines
@@ -329,16 +447,42 @@ class SlotMachine:
     def can_spin(self):
         return self.credits >= self.total_bet()
 
+    def max_bet(self):
+        """The highest bet per line: all lines together may cost 75% of the credits (more with the Higher stakes upgrade) (never less than the smallest bet, so a small
+        balance can still play; spinning needs the credits for the whole bet anyway)."""
+        share = int(self.credits * self.share()) // max(1, self.lines)
+        return max(BETS[0], share)
+
+    def ladder(self):
+        """The bets per line that + and - step through: 1, 2, 5, 10, 25, 50, 100, then 250, 500, 1000, 2500, ... up to max_bet()."""
+        top = self.max_bet()
+        out = [b for b in BETS if b <= top]
+        j = 1
+        while 25 * 10 ** j <= top:
+            out += [v * 10 ** j for v in (25, 50, 100) if v * 10 ** j <= top]
+            j += 1
+        return sorted(set(out))
+
     def set_bet(self, bet):
-        if bet in BETS:
+        """Use `bet` per line (any whole number from 1), lowered to what max_bet() allows."""
+        if isinstance(bet, int) and not isinstance(bet, bool) and bet >= BETS[0]:
             self.bet = bet
-        while self.bet > BETS[0] and self.total_bet() > max(self.credits, BETS[0] * self.lines):
-            self.bet = BETS[BETS.index(self.bet) - 1]
+        self.bet = max(BETS[0], min(self.bet, self.max_bet()))
         return self.bet
 
     def bet_step(self, d):
-        i = max(0, min(len(BETS) - 1, BETS.index(self.bet) + d))
-        self.bet = BETS[i]
+        """One step up (d > 0) or down (d < 0) the bet ladder from the bet now."""
+        steps = self.ladder()
+        for _ in range(abs(d)):
+            if d > 0:
+                up = [b for b in steps if b > self.bet]
+                if not up:
+                    break
+                self.bet = up[0]
+            else:
+                down = [b for b in steps if b < self.bet]
+                self.bet = down[-1] if down else BETS[0]
+        self.bet = max(BETS[0], min(self.bet, self.max_bet()))
         return self.bet
 
     def window(self, positions=None):
@@ -355,7 +499,7 @@ class SlotMachine:
         wins, total = [], 0
         for n in range(self.lines if lines is None else lines):
             symbols = [rows[r][c] for r, c in PATTERNS[n]]
-            w = line_win(symbols, bet)
+            w = line_win(symbols, bet, self.two_cherries())
             if w:
                 wins.append((n, symbols, w))
                 total += w
@@ -373,15 +517,26 @@ class SlotMachine:
         self.positions = [self.rng.randrange(len(s)) for s in self.strips]
         rows = self.window()
         wins, total = self.evaluate(rows)
-        self.credits += total
+        mult = self.pay_mult()
+        if mult != 1:
+            total = int(round(total * mult))
+        lucky = bool(total) and self.rng.random() < 0.02 * self.level("lucky")
+        if lucky:
+            total *= 2
+        cash = 0
+        if not total:
+            cash = int(cost * 0.02 * self.level("cashback"))
+        self.credits += total + cash
         self.won += total
         self.biggest = max(self.biggest, total)
-        return {"positions": list(self.positions), "rows": rows, "wins": wins, "win": total, "credits": self.credits}
+        return {"positions": list(self.positions), "rows": rows, "wins": wins, "win": total, "credits": self.credits, "lucky": lucky, "cash": cash,
+                "mult": mult}
 
     def refill(self):
-        """Out of credits: a fresh start (it is only pretend money)."""
-        self.credits = START_CREDITS
-        self.bet = 5
+        """Out of credits: a few more pretend credits (50 to begin with, more with the Bigger refill upgrade). It adds to what is left."""
+        self.credits += self.refill_amount()
+        self.refills += 1
+        self.set_bet(self.bet)
         return self.credits
 
     def return_to_player(self, bet=1):
@@ -397,20 +552,28 @@ class SlotMachine:
 
     def state(self):
         return {"credits": self.credits, "bet": self.bet, "lines": self.lines, "spent": self.spent, "won": self.won,
-                "spins": self.spins, "biggest": self.biggest}
+                "spins": self.spins, "biggest": self.biggest, "up": dict(self.up), "refills": self.refills, "passive": self.passive}
 
     def load(self, data):
         if not isinstance(data, dict):
             return
         try:
-            self.credits = max(0, min(10 ** 9, int(data.get("credits", START_CREDITS))))
-            self.bet = data.get("bet") if data.get("bet") in BETS else 5
+            self.credits = max(0, min(10 ** 15, int(data.get("credits", START_CREDITS))))
+            bet = data.get("bet")
+            self.bet = bet if isinstance(bet, int) and not isinstance(bet, bool) and 1 <= bet <= 10 ** 9 else 5
             self.spent, self.won = int(data.get("spent", 0)), int(data.get("won", 0))
             self.spins, self.biggest = int(data.get("spins", 0)), int(data.get("biggest", 0))
+            self.refills, self.passive = max(0, int(data.get("refills", 0))), max(0, int(data.get("passive", 0)))
+            up = data.get("up")
+            self.up = {}
+            for uid, lv in (up.items() if isinstance(up, dict) else ()):
+                if uid in UPGRADE and isinstance(lv, int) and not isinstance(lv, bool) and lv > 0:
+                    self.up[uid] = min(lv, UPGRADE[uid][2])
         except (TypeError, ValueError):
             pass
         if self.credits <= 0:
             self.credits = START_CREDITS
+        self.set_bet(self.bet)
 
 
 # ================================================================ hacker screen text

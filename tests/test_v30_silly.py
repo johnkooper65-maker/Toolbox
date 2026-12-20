@@ -60,9 +60,9 @@ mach.credits = 3
 try: mach.spin(); ok = False
 except ValueError: ok = True
 check("can't spin without the credits", ok and not mach.can_spin())
-check("refill gives a fresh start", mach.refill() == sm.START_CREDITS)
+mach.credits = 3; check("refill gives 50 more", mach.refill() == 3 + sm.REFILL_BASE)
 check("paytable: three of a kind", sm.line_win(["seven"] * 3, 2) == 960 and sm.line_win(["cherry", "cherry", "bell"], 1) == sm.TWO_CHERRIES and sm.line_win(["bell", "cherry", "cherry"], 1) == 0)
-mm = sm.SlotMachine(); mm.load({"credits": 77, "bet": 10, "spins": 5, "won": 40, "spent": 90, "biggest": 12}); check("state loads", mm.credits == 77 and mm.bet == 10 and mm.state()["spins"] == 5)
+mm = sm.SlotMachine(); mm.load({"credits": 7700, "bet": 10, "spins": 5, "won": 40, "spent": 90, "biggest": 12}); check("state loads", mm.credits == 7700 and mm.bet == 10 and mm.state()["spins"] == 5)
 mm.load({"credits": 0}); check("zero credits loads as a fresh start", mm.credits == sm.START_CREDITS)
 # ---- gif sources
 check("waifu url", sm.waifu_url("hug")[0].endswith("/sfw/hug") and sm.waifu_url("nope", random.Random(1))[1] in sm.WAIFU_CATEGORIES)
@@ -256,7 +256,7 @@ sm_.change_lines(-1); check("one pattern less", sm_.machine.lines == sm.MAX_LINE
 sm_.max_bet(); check("max bet fits the credits", sm_.machine.total_bet() <= sm_.machine.credits)
 sm_.machine.credits = 2; sm_.shown_credits = 2; sm_.machine.bet = 5; sm_.refresh()
 check("not enough credits: spin disabled, refill on", str(sm_.spin_btn.cget("state")) == "disabled" and str(sm_.refill_btn.cget("state")) == "normal" and sm_.spin() is False)
-sm_.refill(); check("refill works", sm_.machine.credits == sm.START_CREDITS and "Credits: %d" % sm.START_CREDITS in sm_.info.cget("text"))
+sm_.refill(); check("refill works", sm_.machine.credits == 2 + sm.REFILL_BASE and "Credits: %d" % (2 + sm.REFILL_BASE) in sm_.info.cget("text")); sm_.machine.credits = 500; sm_.shown_credits = 500; sm_.refresh()
 sm_.machine.rng = random.Random(1); n = 0
 for _ in range(6):
     if sm_.spin(): until(lambda: not sm_.spinning, 8); n += 1

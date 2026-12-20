@@ -166,6 +166,18 @@ def draw_symbol(p, name, cx, cy, s, t=0.0):
         p.line([pt(-.2, -.22 - r / s), pt(-.2, -.22 + r / s)], "#ffffff", s * .02)
 
 
+def short_number(n):
+    """A number for the little displays on the machine: whole up to 99,999,999, then 123.4M, 1.23B, 1.23T (the full number is in the text below)."""
+    n = int(n)
+    if abs(n) < 10 ** 8:
+        return "%d" % n
+    for unit, size in (("T", 10 ** 12), ("B", 999950000), ("M", 10 ** 6)):
+        if abs(n) >= size:
+            v = n / float(10 ** 9 if unit == "B" else size)
+            return ("%.1f%s" if v >= 100 else "%.2f%s") % (v, unit) if unit != "T" or v < 1000 else "%.2e" % n
+    return "%d" % n
+
+
 # ------------------------------------------------------------------------------------------------ the app
 class SlotsApp(App):
     """A pretend slot machine: fake credits, a 3x3 grid with eight patterns, a lever and a lot of coins."""
@@ -245,10 +257,19 @@ class SlotsApp(App):
         tk.Label(left, text="Fake money only. Nothing here is real.", fg="#888888", anchor="w").pack(fill="x")
         right = tk.Frame(main)
         right.pack(side="left", anchor="n", pady=8)
-        tk.Label(right, text="What a pattern pays", font=(FONT, 10, "bold")).pack(anchor="w")
-        self.pay_note = tk.Label(right, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
+        sw = tk.Frame(right)
+        sw.pack(anchor="w", fill="x")
+        self.view_pay = tk.Button(sw, text="Paytable", command=lambda: self.show_side("pay"))
+        self.view_pay.pack(side="left", padx=(0, 2))
+        self.view_up = tk.Button(sw, text="Upgrades", command=lambda: self.show_side("up"))
+        self.view_up.pack(side="left")
+        self.side = tk.Frame(right)
+        self.side.pack(anchor="w", fill="x", pady=(6, 0))
+        pay = self.pay_frame = tk.Frame(self.side)
+        tk.Label(pay, text="What a pattern pays", font=(FONT, 10, "bold")).pack(anchor="w")
+        self.pay_note = tk.Label(pay, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
         self.pay_note.pack(anchor="w")
-        table = tk.Frame(right)
+        table = tk.Frame(pay)
         table.pack(anchor="w", pady=(4, 0))
         self._mini = []
         self.pay_labels = {}
@@ -259,10 +280,20 @@ class SlotsApp(App):
             lab = tk.Label(table, text="", anchor="w")
             lab.grid(row=r, column=1, sticky="w", padx=4)
             self.pay_labels[name] = lab
-        self.two_label = tk.Label(right, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
+        self.two_label = tk.Label(pay, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
         self.two_label.pack(anchor="w", pady=(6, 0))
-        tk.Label(right, text="Rows, columns and both diagonals all count. Every pattern you turn on is one more bet.", fg="#888888",
+        tk.Label(pay, text="Rows, columns and both diagonals all count. Every pattern you turn on is one more bet.", fg="#888888",
                  justify="left", wraplength=dpi.px(190)).pack(anchor="w", pady=(2, 0))
+        up = self.up_frame = tk.Frame(self.side)
+        self.up_note = tk.Label(up, text="", fg="#888888", justify="left", wraplength=dpi.px(210))
+        self.up_note.pack(anchor="w", pady=(0, 4))
+        self.up_buttons = {}
+        for uid in sm.UPGRADE_IDS:
+            b = tk.Button(up, text=uid, justify="left", anchor="w", wraplength=dpi.px(200), command=lambda u=uid: self.buy(u))
+            b.pack(anchor="w", fill="x", pady=1)
+            self.up_buttons[uid] = b
+        self.side_view = ""
+        self.show_side("pay" if not (tool.cfg.get("slots") or {}).get("up") else "up")
         self.stats = tk.Label(right, text="", fg="#888888", justify="left")
         self.stats.pack(anchor="w", pady=(10, 0))
         self._key_ids = []
@@ -538,7 +569,7 @@ class SlotsApp(App):
             bx = 144 + i * 120
             p.rect(bx, 104, bx + 112, 144, "#000000", GOLD_D, 2)
             p.text(bx + 56, 112, ("BET  (%d x %d)" % (m.bet, m.lines)) if label == "BET" else label, 9, "#8a7a50")
-            p.text(bx + 56, 129, "%d" % value, 21, col, font=MONO)
+            p.text(bx + 56, 129, short_number(value), 21, col, font=MONO)
         # ---- the patterns poster
         for n in range(len(sm.PATTERNS)):
             col_i, row_i = n % 2, n // 2
@@ -612,11 +643,30 @@ class SlotsApp(App):
         dt = min(0.05, now - getattr(self, "_last", now))
         self._last = now
         busy = self.update(now, dt)
+        self.passive_income(now)
         try:
             self.draw_dyn_safe()
         except tk.TclError:
             return
         self.later(self.FRAME if busy else 110, self.tick)
+
+    def passive_income(self, now):
+        """Auto income and Interest: every half second the credits they made go on the machine (not while the reels turn)."""
+        last = getattr(self, "_idle_t", now)
+        if self.spinning:
+            self._idle_t = now
+            return
+        if now - last < 0.5:
+            return
+        self._idle_t = now
+        got = self.machine.idle(min(now - last, 5.0))
+        if got:
+            self.shown_credits = self.machine.credits
+            self.achieve("peak", self.machine.credits)
+            self.refresh()
+            if now - getattr(self, "_saved_t", 0.0) > 15:
+                self._saved_t = now
+                self.save()
 
     def draw_dyn_safe(self):
         k, ox, oy = self.view_k()
@@ -742,15 +792,69 @@ class SlotsApp(App):
             self.shown_credits, m.bet, m.lines, m.total_bet()))
         self.pay_note.config(text="three in a row on one pattern, with %d credits on each pattern (%d patterns = %d in all)" % (
             m.bet, m.lines, m.total_bet()))
+        mult = m.pay_mult()
         for name, lab in self.pay_labels.items():
-            lab.config(text="%s  x%d = %d" % (SYMBOL_NAMES[name], sm.PAYOUT[name], sm.PAYOUT[name] * m.bet))
-        self.two_label.config(text="Two cherries at the start of a pattern pay x%d = %d." % (sm.TWO_CHERRIES, sm.TWO_CHERRIES * m.bet))
+            lab.config(text="%s  x%d = %d" % (SYMBOL_NAMES[name], sm.PAYOUT[name], int(round(sm.PAYOUT[name] * m.bet * mult))))
+        self.two_label.config(text="Two cherries at the start of a pattern pay x%d = %d." % (m.two_cherries(), int(round(m.two_cherries() * m.bet * mult))))
         busy = self.spinning
         self.spin_btn.config(state="disabled" if busy or not m.can_spin() else "normal")
         for b in (self.bet_dn, self.bet_up, self.max_btn, self.lines_dn, self.lines_up):
             b.config(state="disabled" if busy else "normal")
         self.refill_btn.config(state="normal" if not busy and not m.can_spin() else "disabled")
-        self.stats.config(text="Spins: %d\nBiggest win: %d\nPlayed: %d\nWon: %d" % (m.spins, m.biggest, m.spent, m.won))
+        self.stats.config(text="Spins: %d\nBiggest win: %d\nPlayed: %d\nWon: %d" % (m.spins, m.biggest, m.spent, m.won)
+                          + ("\nIncome: %s a second" % format(int(m.income()), ",") if m.income() >= 1 else ""))
+        self.refresh_upgrades()
+
+    def show_side(self, which):
+        """The right column shows the paytable or the upgrades."""
+        self.side_view = which
+        self.pay_frame.pack_forget()
+        self.up_frame.pack_forget()
+        (self.up_frame if which == "up" else self.pay_frame).pack(anchor="w", fill="x")
+        self.view_pay.config(relief="sunken" if which == "pay" else "raised")
+        self.view_up.config(relief="sunken" if which == "up" else "raised")
+
+    def refresh_upgrades(self):
+        m = self.machine
+        self.up_note.config(text="Win credits, spend them here. Prices go up with every level, the last upgrade costs %s." % format(
+            sm.upgrade_cost("golden", 0), ","))
+        affordable = 0
+        for uid, b in self.up_buttons.items():
+            name, top = sm.UPGRADE[uid][1], sm.UPGRADE[uid][2]
+            lv = m.level(uid)
+            cost = m.cost_of(uid)
+            if cost is None:
+                b.config(text="%s  (max)\n%s" % (name, sm.upgrade_text(uid, lv)), state="disabled")
+            else:
+                nxt = sm.upgrade_text(uid, lv + 1)
+                b.config(text="%s  (%d/%d)\nNext: %s  -  %s" % (name, lv, top, nxt, format(cost, ",")),
+                         state="normal" if m.credits >= cost and not self.spinning else "disabled")
+                if m.credits >= cost:
+                    affordable += 1
+        self.view_up.config(text="Upgrades" + (" (%d)" % affordable if affordable else ""))
+
+    def buy(self, uid):
+        """Buy the next level of an upgrade with the credits."""
+        if self.spinning:
+            return False
+        m = self.machine
+        paid = m.buy(uid)
+        if paid is None:
+            self.sfx("error")
+            return False
+        self.shown_credits = m.credits
+        self.sfx("coin")
+        self.msg.config(text="Bought %s (level %d): %s." % (sm.UPGRADE[uid][1], m.level(uid), sm.upgrade_text(uid, m.level(uid))))
+        self.achieve("upgrades", 1, True)
+        if uid == "income" or uid == "interest":
+            self.achieve("income", m.level("income"))
+        if uid == "golden":
+            self.achieve("golden")
+        if m.maxed():
+            self.achieve("maxed")
+        self.refresh()
+        self.save()
+        return True
 
     def change_bet(self, d):
         if self.spinning:
@@ -765,10 +869,7 @@ class SlotsApp(App):
     def max_bet(self):
         if self.spinning:
             return False
-        best = sm.BETS[0]
-        for b in sm.BETS:
-            if b * self.machine.lines <= self.machine.credits:
-                best = b
+        best = self.machine.max_bet()                       # all lines together: 75% of the credits
         self.machine.bet = best
         self.sfx("tick")
         self.refresh()
@@ -789,7 +890,8 @@ class SlotsApp(App):
             return False
         self.machine.refill()
         self.shown_credits = self.machine.credits
-        self.msg.config(text="Here are some fresh pretend credits.")
+        self.msg.config(text="Here are %d more pretend credits." % self.machine.refill_amount())
+        self.achieve("refills", 1, True)
         self.sfx("coin")
         self.burst_coins(14)
         self.refresh()
@@ -814,6 +916,7 @@ class SlotsApp(App):
         before = list(m.positions)
         result = m.spin()
         self.achieve("spins", 1, True)
+        self.achieve("bet", m.total_bet())
         self.spinning = True
         self.win_lines, self.win_cells = [], set()
         self.big = 0.0
@@ -849,6 +952,7 @@ class SlotsApp(App):
     def land(self):
         res = self.result
         self.spinning = False
+        self.machine.set_bet(self.machine.bet)                   # the credits changed: the bet stays within 75% of them
         self.shown_credits = res["credits"]
         self.win_lines = [w[0] for w in res["wins"]]
         self.win_cells = set()
@@ -884,7 +988,11 @@ class SlotsApp(App):
             else:
                 self.sfx("good")
         else:
-            self.msg.config(text="No win this time.")
+            self.msg.config(text="No win this time." + ("  Cashback: %d." % res["cash"] if res.get("cash") else ""))
+        if res.get("lucky"):
+            self.msg.config(text=self.msg.cget("text") + "  Lucky spin: doubled!")
+            self.achieve("lucky", 1, True)
+        self.achieve("peak", self.machine.credits)
         self.refresh()
         self.save()
         if not self.machine.can_spin():

@@ -6,7 +6,7 @@ row earns rewards that stay unlocked for good, even if the streak is broken late
 
 State (system setting "daily_challenge"): {"done": ["2026-12-11", ...] the days that were won (the last 120), "last": the last day won,
 "streak": days in a row up to `last`, "best": the longest streak ever, "total": days won in all, "shields": streak shields held (at most 2),
-"used": shields used up in all}."""
+"used": shields used up in all, "refill": days won since a shield was last added or used (a shield comes back by itself, see REFILL_DAYS)}."""
 import datetime
 import random
 
@@ -28,7 +28,7 @@ REWARDS = (
     (6, "dice1", "Reroll dice", "A die you can throw to reroll the daily challenge into another game or level, picked at random. Dice stack (up to three) and are used up when thrown."),
     (7, "back_gold", "Golden cards", "Gold and onyx card backs."),
     (8, "back_gem", "Gem cards", "Ruby and jade card backs."),
-    (9, "shield", "Streak shield", "A shield that covers a break: if you miss days (one or many, like a holiday), the streak survives when you come back. One shield per break, used up by itself."),
+    (9, "shield", "Streak shield", "A shield that covers a break: if you miss days (one or many, like a holiday), the streak survives when you come back. One shield per break, used up by itself. A used shield comes back by itself: every 7 challenges you win add one, until your shields are full."),
     (10, "trail_styles", "More trails", "Stars, hearts and rainbow dots for the cursor trail."),
     (12, "back_neon", "Neon cards", "Neon and sunset card backs."),
     (14, "felts", "Table colours", "Blue, burgundy, purple and black tables for the Card games."),
@@ -70,9 +70,11 @@ REWARDS = (
 )
 REWARD_SKINS = {"skin_ace": "ace", "skin_joker": "joker", "gold_win": "crown"}     # the cursor skin each reward gives
 SKIN_NAMES = {"ace": "Ace of spades", "joker": "Joker", "crown": "Golden crown"}
+SHIELD_UNLOCK = 9                                               # the streak (days) that unlocks the first shield (see REWARDS)
 SHIELD_REWARDS = ("shield", "shield2", "shield3", "shield4")      # each of these gives one streak shield, once
 DICE_REWARDS = ("dice1", "dice2", "dice3", "dice4", "dice5", "dice6", "dice7")   # each of these gives one reroll die, once
 MAX_DICE = 3                                         # how many reroll dice can be held at the same time
+REFILL_DAYS = 7                                                 # once the first shield is unlocked, every 7 challenges won give one shield back (until the shields are full)
 MAX_SHIELDS = 2                                       # how many shields can be held at first; 3 from day 200, 4 from day 350
 
 
@@ -252,7 +254,7 @@ def dice_roll(current, rng=None):
 # ---------------------------------------------------------------- the saved state
 def clean(raw):
     """The saved state, made safe to use whatever was in the file."""
-    out = {"done": [], "last": "", "streak": 0, "best": 0, "total": 0, "shields": 0, "used": 0, "dice": 0, "dice_used": 0}
+    out = {"done": [], "last": "", "streak": 0, "best": 0, "total": 0, "shields": 0, "used": 0, "refill": 0, "dice": 0, "dice_used": 0}
     if not isinstance(raw, dict):
         return out
     done = []
@@ -262,7 +264,7 @@ def clean(raw):
         except ValueError:
             pass
     out["done"] = sorted(set(done))[-KEEP_DAYS:]
-    for k in ("streak", "best", "total", "shields", "used", "dice", "dice_used"):
+    for k in ("streak", "best", "total", "shields", "used", "refill", "dice", "dice_used"):
         v = raw.get(k, 0)
         out[k] = int(v) if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
     last = raw.get("last", "")
@@ -272,6 +274,7 @@ def clean(raw):
         out["last"] = out["done"][-1] if out["done"] else ""
     out["best"] = max(out["best"], out["streak"])
     out["shields"] = min(out["shields"], max_shields(out["best"]))
+    out["refill"] = out["refill"] % REFILL_DAYS if out["shields"] < max_shields(out["best"]) else 0
     out["dice"] = min(out["dice"], MAX_DICE)
     out["total"] = max(out["total"], len(out["done"]))
     return out
@@ -339,6 +342,14 @@ def complete(state, day=None):
             state["shields"] = min(max_shields(state["best"]), state["shields"] + 1)
         elif r[1] in DICE_REWARDS:
             state["dice"] = min(MAX_DICE, state["dice"] + 1)
+    # a shield comes back by itself: every REFILL_DAYS challenges won, as long as the shields are not full (only once the first one is unlocked)
+    if state["best"] >= SHIELD_UNLOCK and state["shields"] < max_shields(state["best"]):
+        state["refill"] += 1
+        if state["refill"] >= REFILL_DAYS:
+            state["refill"] = 0
+            state["shields"] += 1
+    else:
+        state["refill"] = 0
     return state, new, False
 
 
