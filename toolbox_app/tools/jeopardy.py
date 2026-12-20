@@ -177,6 +177,22 @@ class JeopardyTool(BaseTool):
         self.team_row = tk.Frame(ti)
         self.team_row.pack(fill="x", pady=(6, 0))
         self.team_widgets = []
+        # lifelines
+        lf = tk.Frame(self.edit_body)
+        lf._card = True
+        lf.pack(fill="x", padx=10, pady=4)
+        li = tk.Frame(lf)
+        li.pack(fill="x", padx=12, pady=8)
+        lh = tk.Frame(li)
+        lh.pack(fill="x")
+        self._label(lh, "Lifelines", font=("Segoe UI", 10, "bold")).pack(side="left")
+        self.ll_add_btn = tk.Button(lh, text="Add a lifeline", command=self.add_lifeline)
+        self.ll_add_btn.pack(side="left", padx=(10, 0))
+        self.ll_info = self._label(lh, "", font=("Segoe UI", 9))
+        self.ll_info.pack(side="left", padx=10)
+        self.ll_rows = tk.Frame(li)
+        self.ll_rows.pack(fill="x", pady=(4, 0))
+        self.ll_widgets = []
         # rounds and the board
         bd = tk.Frame(self.edit_body)
         bd._card = True
@@ -228,6 +244,13 @@ class JeopardyTool(BaseTool):
         self.pic_label.pack(side="right")
         tk.Button(r1, text="Remove picture", command=lambda: self.remove_picture("clue")).pack(side="right", padx=4)
         tk.Button(r1, text="Add a picture...", command=lambda: self.pick_picture("clue")).pack(side="right", padx=4)
+        hr = tk.Frame(ci)
+        hr.pack(fill="x", pady=(6, 0))
+        tk.Label(hr, text="Hint (for the Hint lifeline, empty = the first letter and the length of the answer):").pack(side="left")
+        self.hint_var = tk.StringVar()
+        self.hint_entry = tk.Entry(hr, textvariable=self.hint_var, width=40)
+        self.hint_entry.pack(side="left", padx=(6, 0), fill="x", expand=True)
+        self.hint_var.trace_add("write", lambda *a: self._clue_hint_changed())
         tk.Label(ci, text="Clue (what the host reads):", anchor="w").pack(fill="x", pady=(6, 0))
         self.q_text = tk.Text(ci, height=3, wrap="word", font=("Segoe UI", 11))
         self.q_text.pack(fill="x")
@@ -377,6 +400,10 @@ class JeopardyTool(BaseTool):
         tk.Label(win, text="ANSWER", bg="#10131a", fg="#9aa4b2", font=("Segoe UI", 11, "bold"), anchor="w").pack(fill="x", padx=18)
         self._host_labels["a"] = tk.Label(win, text="", bg="#10131a", fg="#34d399", font=("Segoe UI", 34, "bold"), wraplength=840, justify="left", anchor="w")
         self._host_labels["a"].pack(fill="x", padx=18, pady=(0, 8))
+        self._host_labels["hint"] = tk.Label(win, text="", bg="#10131a", fg="#38bdf8", font=("Segoe UI", 13), wraplength=840, justify="left", anchor="w")
+        self._host_labels["hint"].pack(fill="x", padx=18, pady=(0, 4))
+        self._host_labels["ll"] = tk.Label(win, text="", bg="#10131a", fg="#fbbf24", font=("Segoe UI", 12), wraplength=840, justify="left", anchor="w")
+        self._host_labels["ll"].pack(fill="x", padx=18, pady=(0, 4))
         self._host_labels["scores"] = tk.Label(win, text="", bg="#10131a", fg="#9aa4b2", font=("Segoe UI", 12), wraplength=840, justify="left", anchor="w")
         self._host_labels["scores"].pack(side="bottom", fill="x", padx=18, pady=12)
         self._host_last = None
@@ -402,7 +429,11 @@ class JeopardyTool(BaseTool):
                 L["val"].config(text=info["value"])
                 L["q"].config(text=info["question"])
                 L["a"].config(text=info["answer"] or "(no answer written)")
+                L["hint"].config(text=("Hint you can give: " + info["hint"]) if info.get("hint") else "")
+                L["ll"].config(text=("Lifelines used: " + info["lifelines"]) if info.get("lifelines") else "")
             else:
+                L["hint"].config(text="")
+                L["ll"].config(text="")
                 L["cat"].config(text="No clue is open")
                 L["val"].config(text="")
                 L["q"].config(text="")
@@ -567,6 +598,7 @@ class JeopardyTool(BaseTool):
             self.theme_var.set(self.game["theme"])
             self._load_rules()
             self._load_teams()
+            self._load_lifelines()
             self._load_rounds()
             self._load_final()
             self._load_clue()
@@ -683,6 +715,129 @@ class JeopardyTool(BaseTool):
         if colour and je.HEX.match(colour):
             self.game["teams"][i]["color"] = colour.lower()
             self.team_widgets[i][0].config(bg=colour, activebackground=colour)
+            self._mark_dirty()
+
+    # ---- lifelines (0 to 4: a name, what it does, how often each team can use it, a colour)
+    def _load_lifelines(self):
+        self._build_lifeline_rows()
+
+    def _build_lifeline_rows(self):
+        for w in self.ll_rows.winfo_children():
+            w.destroy()
+        self.ll_widgets = []
+        names = {k: v[0] for k, v in je.LIFELINE_EFFECTS.items()}
+        by_name = {v: k for k, v in names.items()}
+        for i, ll in enumerate(self.game["lifelines"]):
+            outer = tk.Frame(self.ll_rows)
+            outer.pack(fill="x", pady=2)
+            fr = tk.Frame(outer)
+            fr.pack(fill="x")
+            sw = tk.Button(fr, text="  ", bg=ll["color"], activebackground=ll["color"], width=2, command=lambda i=i: self.pick_lifeline_colour(i))
+            sw._keep_colors = True
+            sw.pack(side="left", padx=(0, 4))
+            name = tk.StringVar(value=ll["name"])
+            tk.Entry(fr, textvariable=name, width=18).pack(side="left")
+            eff = tk.StringVar(value=names[ll["effect"]])
+            box = ttk.Combobox(fr, textvariable=eff, values=[names[k] for k in je.LIFELINE_ORDER], state="readonly", width=18)
+            box.pack(side="left", padx=6)
+            tk.Label(fr, text="Uses per team").pack(side="left")
+            uses = tk.StringVar(value=str(ll["uses"]))
+            tk.Spinbox(fr, from_=1, to=5, width=3, textvariable=uses, command=lambda i=i: self._lifeline_changed(i)).pack(side="left", padx=(2, 8))
+            amt_lab = tk.Label(fr, text="")
+            amt_lab.pack(side="left")
+            amt = tk.StringVar(value="%g" % ll["amount"] if ll["effect"] in ("time", "double") else "")
+            amt_box = tk.Spinbox(fr, from_=5, to=300, increment=5, width=5, textvariable=amt, command=lambda i=i: self._lifeline_changed(i))
+            amt_box.pack(side="left", padx=(2, 8))
+            tk.Button(fr, text="Remove", command=lambda i=i: self.remove_lifeline(i)).pack(side="right")
+            desc = tk.Label(outer, text="", anchor="w", font=("Segoe UI", 8))
+            desc.pack(fill="x", padx=(36, 0))
+            row = {"swatch": sw, "name": name, "eff": eff, "uses": uses, "amt": amt, "amt_box": amt_box, "amt_label": amt_lab, "desc": desc, "by_name": by_name}
+            self.ll_widgets.append(row)
+            for var in (name, uses, amt):
+                var.trace_add("write", lambda *a, i=i: self._lifeline_changed(i))
+            box.bind("<<ComboboxSelected>>", lambda e, i=i: self._lifeline_changed(i, effect_changed=True))
+            self._show_lifeline_row(i)
+        self.ll_add_btn.config(state="normal" if len(self.game["lifelines"]) < je.MAX_LIFELINES else "disabled")
+        self.ll_info.config(text=f"{len(self.game['lifelines'])} of {je.MAX_LIFELINES}.  Every team gets the uses of each lifeline; the host clicks one (or presses 1-4) while a clue is showing.")
+        self._retheme(self.ll_rows)
+
+    def _show_lifeline_row(self, i):
+        row, ll = self.ll_widgets[i], self.game["lifelines"][i]
+        eff = ll["effect"]
+        row["amt_label"].config(text={"time": "Seconds", "double": "Times"}.get(eff, ""))
+        if eff in ("time", "double"):
+            row["amt_box"].config(state="normal", from_=5 if eff == "time" else 1.5, to=300 if eff == "time" else 5, increment=5 if eff == "time" else 0.5)
+            if not row["amt_box"].winfo_manager():
+                row["amt_label"].pack(side="left")
+                row["amt_box"].pack(side="left", padx=(2, 8))
+        else:
+            row["amt_label"].pack_forget()
+            row["amt_box"].pack_forget()
+        row["desc"].config(text=je.lifeline_detail(ll))
+
+    def add_lifeline(self, effect="hint"):
+        if self.game is None or len(self.game["lifelines"]) >= je.MAX_LIFELINES:
+            return False
+        used = {ll["effect"] for ll in self.game["lifelines"]}
+        effect = next((e for e in je.LIFELINE_ORDER if e not in used), effect) if effect == "hint" and "hint" in used else effect
+        self.game["lifelines"].append(je.new_lifeline(effect))
+        self._build_lifeline_rows()
+        self._mark_dirty()
+        return True
+
+    def remove_lifeline(self, i):
+        if self.game is None or not (0 <= i < len(self.game["lifelines"])):
+            return False
+        del self.game["lifelines"][i]
+        self._build_lifeline_rows()
+        self._mark_dirty()
+        return True
+
+    def _lifeline_changed(self, i, effect_changed=False):
+        if self._loading or self.game is None or i >= len(self.game["lifelines"]) or i >= len(self.ll_widgets):
+            return
+        row, ll = self.ll_widgets[i], self.game["lifelines"][i]
+        old_default = je.LIFELINE_EFFECTS[ll["effect"]][0]
+        eff = row["by_name"].get(row["eff"].get(), ll["effect"])
+        new = dict(ll, effect=eff, name=row["name"].get()[:je.MAX_LL_NAME])
+        if effect_changed and eff != ll["effect"]:
+            new["amount"] = je.LIFELINE_EFFECTS[eff][2]
+            new["color"] = je.LIFELINE_EFFECTS[eff][1]
+            if ll["name"] == old_default:                                  # a name nobody changed follows the effect
+                new["name"] = je.LIFELINE_EFFECTS[eff][0]
+                row["name"].set(new["name"])
+            row["swatch"].config(bg=new["color"], activebackground=new["color"])
+        else:
+            try:
+                new["uses"] = int(float(row["uses"].get()))
+                new["amount"] = float(row["amt"].get()) if eff in ("time", "double") else new["amount"]
+            except (ValueError, tk.TclError):
+                return
+        fixed = je.clean_lifeline(new)
+        if fixed is None:
+            return
+        fixed["name"] = new["name"].strip() and fixed["name"] or je.LIFELINE_EFFECTS[eff][0]
+        self.game["lifelines"][i] = fixed
+        was, self._loading = self._loading, True              # (setting the box must not run this again)
+        try:
+            show = "%g" % fixed["amount"] if eff in ("time", "double") else ""
+            if effect_changed:
+                row["amt"].set(show)
+            self._show_lifeline_row(i)
+            if effect_changed:
+                row["amt"].set(show)
+        finally:
+            self._loading = was
+        self._mark_dirty()
+
+    def pick_lifeline_colour(self, i, colour=None):
+        from tkinter import colorchooser
+        if colour is None:
+            got = colorchooser.askcolor(color=self.game["lifelines"][i]["color"], parent=self, title="Lifeline colour")
+            colour = got[1] if got else None
+        if colour and je.HEX.match(colour):
+            self.game["lifelines"][i]["color"] = colour.lower()
+            self.ll_widgets[i]["swatch"].config(bg=colour, activebackground=colour)
             self._mark_dirty()
 
     # ---- rounds and the board
@@ -829,6 +984,8 @@ class JeopardyTool(BaseTool):
                 t.config(state="disabled")
             self.value_var.set("")
             self.dd_var.set(False)
+            self.hint_var.set("")
+            self.hint_entry.config(state="disabled")
             self.pic_label.config(text="no picture")
         else:
             cat = self.game["rounds"][self.round_i]["categories"][self.sel[0]]["name"]
@@ -837,6 +994,8 @@ class JeopardyTool(BaseTool):
             self.a_text.insert("1.0", q["answer"])
             self.value_var.set(str(q["value"]))
             self.dd_var.set(q["dd"])
+            self.hint_entry.config(state="normal")
+            self.hint_var.set(q.get("hint", ""))
             self.pic_label.config(text=q["image"] and "picture added" or "no picture")
         self._loading = was
 
@@ -847,6 +1006,13 @@ class JeopardyTool(BaseTool):
         q["question"] = self.q_text.get("1.0", "end").strip()[:je.MAX_TEXT]
         q["answer"] = self.a_text.get("1.0", "end").strip()[:je.MAX_TEXT]
         self._refresh_cells()
+        self._mark_dirty()
+
+    def _clue_hint_changed(self):
+        q = self._cur()
+        if q is None or self._loading:
+            return
+        q["hint"] = self.hint_var.get()[:je.MAX_HINT]
         self._mark_dirty()
 
     def _clue_value_changed(self):

@@ -6,7 +6,8 @@ A game is a plain dict (so it is easy to save as JSON and to share):
      "settings": {think_seconds, final_seconds, daily_doubles, multiplier, wrong_subtracts, sound, animations, speed},
      "teams": [{"name": "Team 1", "color": "#..."}],
      "rounds": [{"name": "Jeopardy!", "categories": [{"name": "Space", "clues": [{"value": 200, "question": "...", "answer": "...",
-                                                                                  "dd": false, "image": ""}]}]}],
+                                                                                  "dd": false, "image": "", "hint": ""}]}]}],
+     "lifelines": [{"name": "Hint", "effect": "hint", "uses": 1, "amount": 0, "color": "#38bdf8"}],      (0 to 4; every team has `uses` of each)
      "final": {"enabled": true, "category": "...", "clue": "...", "answer": "...", "image": ""}}
 
 `clean()` makes any loaded dict safe (limits, types, colours), so a file from someone else can never break the window.
@@ -64,6 +65,17 @@ TEAM_COLORS = ("#ef4444", "#3b82f6", "#22c55e", "#eab308", "#a855f7", "#f97316",
 DEFAULT_SETTINGS = {"think_seconds": 30, "final_seconds": 30, "daily_doubles": 1, "multiplier": 2.0, "wrong_subtracts": True,
                     "sound": True, "animations": True, "speed": 1.0, "typewriter": True}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+MAX_LIFELINES, MAX_HINT, MAX_LL_NAME = 4, 200, 24
+# What a lifeline can do: key -> (what it is called by default, default colour, default amount, what the editor tells the host)
+LIFELINE_EFFECTS = {
+    "hint": ("Hint", "#38bdf8", 0, "Shows a hint: the one you wrote for the clue, or else the first letter and the length of the answer."),
+    "time": ("More time", "#22c55e", 15, "Adds seconds to the timer of this clue."),
+    "double": ("Double or nothing", "#f59e0b", 2.0, "The team's points on this clue are multiplied: more if it is right, more lost if it is wrong."),
+    "safe": ("Safety net", "#a855f7", 0, "If the team is wrong, it loses nothing on this clue."),
+    "pass": ("Pass", "#94a3b8", 0, "The team skips this clue without losing anything. The other teams go on."),
+    "reroll": ("New clue", "#f472b6", 0, "The clue goes back on the board, not used up, and the team chooses again."),
+}
+LIFELINE_ORDER = tuple(LIFELINE_EFFECTS)
 
 
 class GameError(Exception):
@@ -98,8 +110,52 @@ def _img(v):
     return name if name and name == _s(v, 120) and name.lower().endswith(IMAGE_EXTS) and not name.startswith(".") else ""
 
 
-def new_clue(value=200, question="", answer="", dd=False, image=""):
-    return {"value": int(value), "question": question, "answer": answer, "dd": bool(dd), "image": image}
+def new_clue(value=200, question="", answer="", dd=False, image="", hint=""):
+    return {"value": int(value), "question": question, "answer": answer, "dd": bool(dd), "image": image, "hint": hint}
+
+
+def new_lifeline(effect="hint", name=None, uses=1, amount=None, color=None):
+    """One lifeline of a game. `uses` is how often EACH team can use it; `amount` is the seconds (More time) or the factor (Double or nothing)."""
+    effect = effect if effect in LIFELINE_EFFECTS else "hint"
+    dname, dcol, damount, _ = LIFELINE_EFFECTS[effect]
+    return clean_lifeline({"effect": effect, "name": name or dname, "uses": uses, "amount": damount if amount is None else amount, "color": color or dcol})
+
+
+def clean_lifeline(ll):
+    """Any dict -> a safe lifeline, or None when it is not one."""
+    if not isinstance(ll, dict) or ll.get("effect") not in LIFELINE_EFFECTS:
+        return None
+    eff = ll["effect"]
+    dname, dcol, damount, _ = LIFELINE_EFFECTS[eff]
+    if eff == "time":
+        amount = _int(ll.get("amount", damount), 5, 300, damount)
+    elif eff == "double":
+        amount = round(_num(ll.get("amount", damount), 1.5, 5.0, damount) * 2) / 2.0
+    else:
+        amount = damount
+    col = ll.get("color") if isinstance(ll.get("color"), str) and HEX.match(ll.get("color")) else dcol
+    return {"name": _s(ll.get("name"), MAX_LL_NAME) or dname, "effect": eff, "uses": _int(ll.get("uses", 1), 1, 5, 1), "amount": amount, "color": col.lower()}
+
+
+def lifeline_detail(ll):
+    """A short sentence for what a lifeline does with its numbers (tooltips, the editor)."""
+    eff = ll["effect"]
+    if eff == "time":
+        return f"+{int(ll['amount'])} seconds on the timer"
+    if eff == "double":
+        return f"points on this clue x{ll['amount']:g}, right or wrong"
+    return LIFELINE_EFFECTS[eff][3]
+
+
+def auto_hint(answer):
+    """The hint when the host wrote none: the first letter, the number of letters and of words in the answer."""
+    a = re.sub(r"\([^)]*\)", " ", answer or "").strip()
+    letters = sum(ch.isalnum() for ch in a)
+    if not letters:
+        return ""
+    words = len(a.split())
+    first = next(ch for ch in a if ch.isalnum()).upper()
+    return f"Starts with {first}  -  {letters} letters" + (f" in {words} words" if words > 1 else "")
 
 
 def new_round(name="Jeopardy!", cats=6, rows=5, base=200, step=None, cat_names=None):
@@ -112,7 +168,7 @@ def new_round(name="Jeopardy!", cats=6, rows=5, base=200, step=None, cat_names=N
 def new_game(title="My Jeopardy game", cats=6, rows=5, teams=3, rounds=1):
     g = {"version": VERSION, "id": uuid.uuid4().hex[:12], "title": title, "theme": "Classic blue", "settings": dict(DEFAULT_SETTINGS),
          "teams": [{"name": f"Team {i + 1}", "color": TEAM_COLORS[i % len(TEAM_COLORS)]} for i in range(_int(teams, 1, MAX_TEAMS, 3))],
-         "rounds": [], "final": {"enabled": False, "category": "", "clue": "", "answer": "", "image": ""}}
+         "rounds": [], "lifelines": [], "final": {"enabled": False, "category": "", "clue": "", "answer": "", "image": ""}}
     for r in range(_int(rounds, 1, MAX_ROUNDS, 1)):
         g["rounds"].append(new_round("Jeopardy!" if r == 0 else ("Double Jeopardy!" if r == 1 else f"Round {r + 1}"), cats, rows, 200 * (r + 1)))
     return clean(g)
@@ -143,6 +199,8 @@ def example_game():
         for clue, (q, a) in zip(cat["clues"], items):
             clue["question"], clue["answer"] = q, a
     rnd["categories"][2]["clues"][3]["dd"] = True
+    rnd["categories"][0]["clues"][1]["hint"] = "Starts with a G and it keeps you on the ground too."
+    g["lifelines"] = [new_lifeline("hint"), new_lifeline("time"), new_lifeline("double"), new_lifeline("safe")]
     g["final"] = {"enabled": True, "category": "Famous firsts", "clue": "This animal was the first to orbit the Earth, aboard Sputnik 2 in 1957.",
                   "answer": "Laika (the dog)", "image": ""}
     return clean(g)
@@ -183,11 +241,18 @@ def clean(game):
             for k in range(rows):
                 q = raw[k] if k < len(raw) and isinstance(raw[k], dict) else {}
                 clues.append({"value": _int(q.get("value", 200 * (k + 1)), 0, MAX_VALUE, 200 * (k + 1)), "question": _s(q.get("question"), MAX_TEXT),
-                              "answer": _s(q.get("answer"), MAX_TEXT), "dd": bool(q.get("dd", False)), "image": _img(q.get("image"))})
+                              "answer": _s(q.get("answer"), MAX_TEXT), "dd": bool(q.get("dd", False)), "image": _img(q.get("image")),
+                              "hint": _s(q.get("hint"), MAX_HINT)})
             cats.append({"name": _s(c.get("name"), MAX_NAME) or f"Category {ci + 1}", "clues": clues})
         if cats:
             rounds.append({"name": _s(r.get("name"), MAX_NAME) or f"Round {ri + 1}", "categories": cats})
     g["rounds"] = rounds or [new_round()]
+    lls = []
+    for ll in (game.get("lifelines") if isinstance(game.get("lifelines"), list) else []):
+        ll = clean_lifeline(ll)
+        if ll and len(lls) < MAX_LIFELINES:
+            lls.append(ll)
+    g["lifelines"] = lls
     f = game.get("final") if isinstance(game.get("final"), dict) else {}
     g["final"] = {"enabled": bool(f.get("enabled", False)), "category": _s(f.get("category"), MAX_NAME), "clue": _s(f.get("clue"), MAX_TEXT),
                   "answer": _s(f.get("answer"), MAX_TEXT), "image": _img(f.get("image"))}
@@ -283,8 +348,15 @@ class Session:
         self.final_wagers = [0] * len(self.scores)
         self.final_result = [None] * len(self.scores)
         self.history = []                    # (team, delta) so a slip can be undone
+        self.left = [[ll["uses"] for ll in self.game["lifelines"]] for _ in self.scores]       # lifelines each team still has
+        self.fx = self._new_fx()
         for r in range(len(self.game["rounds"])):
             self.dd_cells[r] = self._place_dd(r)
+
+    @staticmethod
+    def _new_fx():
+        """What the lifelines did to the clue that is open now."""
+        return {"extra": 0, "boost": {}, "safe": set(), "passed": set(), "answered": set(), "used": set(), "reroll": False, "log": []}
 
     # ---- the board
     @property
@@ -329,6 +401,7 @@ class Session:
             return False
         self.cur = (c, k)
         self.wager = 0
+        self.fx = self._new_fx()
         return True
 
     def stake(self):
@@ -336,6 +409,10 @@ class Session:
         if self.cur is None:
             return 0
         return self.wager if self.is_dd(*self.cur) else self.clue(*self.cur)["value"]
+
+    def stake_for(self, team):
+        """What the open clue is worth to ONE team (Double or nothing changes it for the team that used it)."""
+        return int(round(self.stake() * self.fx["boost"].get(team, 1)))
 
     def wager_limit(self, team=None):
         t = self.picker if team is None else team
@@ -347,10 +424,12 @@ class Session:
 
     def mark(self, team, correct):
         """A team answered. Right: it gets the points and picks next. Wrong: it may lose them (setting)."""
-        if self.cur is None or not (0 <= team < len(self.scores)):
+        if self.cur is None or not (0 <= team < len(self.scores)) or team in self.fx["passed"]:
             return 0
-        s = self.stake()
-        delta = s if correct else (-s if self.game["settings"]["wrong_subtracts"] else 0)
+        s = self.stake_for(team)
+        loses = self.game["settings"]["wrong_subtracts"] and team not in self.fx["safe"]
+        delta = s if correct else (-s if loses else 0)
+        self.fx["answered"].add(team)
         self.scores[team] += delta
         self.history.append((team, delta))
         if correct:
@@ -364,6 +443,98 @@ class Session:
         self.used.add((self.round_i, *self.cur))
         self.cur = None
         self.wager = 0
+        self.fx = self._new_fx()
+        return True
+
+    # ---- lifelines
+    @property
+    def lifelines(self):
+        return self.game["lifelines"]
+
+    def extra_time(self):
+        return self.fx["extra"]
+
+    def hint_text(self):
+        """The hint of the open clue: the one the host wrote, or one made from the answer ('' when there is nothing to say)."""
+        if self.cur is None:
+            return ""
+        q = self.clue(*self.cur)
+        return q["hint"].strip() or auto_hint(q["answer"])
+
+    def why_not(self, team, i):
+        """'' when the team can use lifeline i right now, else the reason in a plain sentence."""
+        if not (0 <= i < len(self.lifelines)) or not (0 <= team < len(self.scores)):
+            return "There is no such lifeline."
+        ll = self.lifelines[i]
+        if self.cur is None:
+            return "Lifelines are used while a clue is open."
+        dd = self.is_dd(*self.cur)
+        if dd and team != self.picker:
+            return "Only the team that found the daily double plays it."
+        if self.left[team][i] <= 0:
+            return "No use left."
+        if (team, i) in self.fx["used"]:
+            return "Already used on this clue."
+        if team in self.fx["passed"]:
+            return "This team passed."
+        if team in self.fx["answered"]:
+            return "This team has answered already."
+        eff = ll["effect"]
+        if eff == "double" and dd:
+            return "A daily double is a bet already."
+        if eff == "reroll" and dd:
+            return "A daily double cannot be swapped."
+        if eff == "pass" and len(self.scores) < 2:
+            return "There is nobody to pass to."
+        if eff == "hint" and not self.hint_text():
+            return "This clue has no hint and no answer to make one from."
+        if eff == "reroll" and self.fx["reroll"]:
+            return "Already swapped."
+        return ""
+
+    def can_use(self, team, i):
+        return not self.why_not(team, i)
+
+    def teams_for(self, i):
+        return [t for t in range(len(self.scores)) if self.can_use(t, i)]
+
+    def use_lifeline(self, team, i):
+        """Use it. Returns {"ok": True, "effect", "text", ...} or {"ok": False, "why"}."""
+        why = self.why_not(team, i)
+        if why:
+            return {"ok": False, "why": why}
+        ll = self.lifelines[i]
+        eff = ll["effect"]
+        name = self.game["teams"][team]["name"]
+        if eff == "hint":
+            text = "Hint: " + self.hint_text()
+        elif eff == "time":
+            self.fx["extra"] += int(ll["amount"])
+            text = f"+{int(ll['amount'])} seconds"
+        elif eff == "double":
+            self.fx["boost"][team] = ll["amount"]
+            text = f"{name} plays for x{ll['amount']:g}"
+        elif eff == "safe":
+            self.fx["safe"].add(team)
+            text = f"{name} cannot lose points here"
+        elif eff == "pass":
+            self.fx["passed"].add(team)
+            text = f"{name} passes"
+        else:
+            self.fx["reroll"] = True
+            text = "The clue goes back on the board"
+        self.left[team][i] -= 1
+        self.fx["used"].add((team, i))
+        self.fx["log"].append({"team": team, "i": i, "effect": eff, "name": ll["name"], "text": text})
+        return {"ok": True, "effect": eff, "text": text, "team": team, "i": i}
+
+    def release(self):
+        """The clue goes back on the board without being used up (the New clue lifeline), and nothing of it stays."""
+        if self.cur is None:
+            return False
+        self.cur = None
+        self.wager = 0
+        self.fx = self._new_fx()
         return True
 
     def undo_last(self):

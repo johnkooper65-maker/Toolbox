@@ -52,6 +52,8 @@ class Stage:
         self.clue_t0 = 0.0
         self.timer_start = None
         self.marks = {}
+        self.ll_pick = None                 # the lifeline waiting for the host to say which team uses it
+        self.ll_note = None                 # (text, colour, t0): what the last lifeline did, shown for a moment
         self.final_marks = {}
         self.confetti = []
         self.images = {}
@@ -274,6 +276,9 @@ class Stage:
             return self.c.create_polygon(pts, smooth=True, fill=fill, outline=outline, width=width)
         return self.c.create_rectangle(x0, y0, x1, y1, fill=fill, outline=outline, width=width)
 
+    def c_oval(self, r, fill, outline):
+        return self.c.create_oval(self.X(r[0]), self.Y(r[1]), self.X(r[2]), self.Y(r[3]), fill=fill or "", outline=outline, width=2)
+
     _fonts = {}
 
     def measure(self, s, size):
@@ -410,6 +415,8 @@ class Stage:
             return
         self.cur_rect = self.tile_rect(c, k)
         self.marks = {}
+        self.ll_pick = None
+        self.ll_note = None
         self.timer_start = None
         self.tick_last = -1
         self.sound("select")
@@ -453,6 +460,8 @@ class Stage:
     def a_mark(self, data):
         team, ok = data
         s = self.session
+        if team in s.fx["passed"]:
+            return
         if team in self.marks or not (self.phase == "answer" or (self.phase == "clue" and not ok)):
             return                                   # before the answer is shown a team can only lose the money (a wrong answer)
         delta = s.mark(team, ok)
@@ -467,7 +476,53 @@ class Stage:
         if self.phase not in ("answer", "clue", "wager"):
             return
         self.timer_start = None
+        self.ll_pick = None
         self.go("close", 0.55, self._after_close)
+
+    # ---- lifelines (the host clicks one while a clue is showing; with several teams it asks which team uses it)
+    def a_lifeline(self, i):
+        s = self.session
+        if self.phase != "clue" or not (0 <= i < len(s.lifelines)):
+            return
+        teams = s.teams_for(i)
+        if not teams:
+            reason = next((s.why_not(t, i) for t in range(len(s.scores)) if s.why_not(t, i)), "")
+            self._ll_say(reason or "Nobody can use that now.", self.col["bad"])
+            return
+        if len(teams) == 1:
+            self.a_lifeline_team((i, teams[0]))
+        else:
+            self.ll_pick = i
+            self.sound("select")
+
+    def a_lifeline_team(self, data):
+        i, team = data
+        s = self.session
+        if self.phase != "clue":
+            return
+        res = s.use_lifeline(team, i)
+        self.ll_pick = None
+        if not res["ok"]:
+            self._ll_say(res["why"], self.col["bad"])
+            return
+        ll = s.lifelines[i]
+        self._ll_say(f"{self.game['teams'][team]['name']} used {ll['name']}.  {res['text']}", ll["color"])
+        self.sound("reveal" if res["effect"] == "hint" else "select")
+        if res["effect"] == "reroll":
+            self.timer_start = None
+            self.go("close", 0.55, self._after_reroll)
+
+    def a_lifeline_cancel(self, _):
+        self.ll_pick = None
+
+    def _after_reroll(self):
+        s = self.session
+        s.release()
+        self.marks = {}
+        self.go("board")
+
+    def _ll_say(self, text, colour):
+        self.ll_note = (text, colour, self.now())
 
     def _after_close(self):
         s = self.session
@@ -621,6 +676,8 @@ class Stage:
                 self.a_results(None)
             elif ph == "roundend":
                 self._roundend_default()
+        elif name.isdigit() and ph == "clue":
+            self.a_lifeline(int(name) - 1)
         elif name.isdigit() and ph == "answer":
             t = int(name) - 1
             if 0 <= t < len(self.session.scores):
@@ -639,7 +696,9 @@ class Stage:
     def timer_len(self):
         if self.phase == "final_clue":
             return self.settings.get("final_seconds", 30)
-        return self.settings.get("think_seconds", 0)
+        base = self.settings.get("think_seconds", 0)
+        s = self.session
+        return base + s.extra_time() if base > 0 and s is not None and s.cur is not None else base
 
     def type_dur(self, text):
         if not self.settings.get("typewriter", True) or not self.settings.get("animations", True):
@@ -671,7 +730,8 @@ class Stage:
             clue = s.clue(c, k)
             dd = s.is_dd(c, k)
             return {"category": s.board["categories"][c]["name"], "value": (f"Daily double: ${s.wager:,}" if dd and s.wager else ("Daily double" if dd else f"${clue['value']:,}")),
-                    "question": clue["question"], "answer": clue["answer"], "dd": dd}
+                    "question": clue["question"], "answer": clue["answer"], "dd": dd,
+                    "hint": s.hint_text(), "lifelines": "   ".join(f"{self.game['teams'][e['team']]['name']}: {e['name']}" + (f" ({e['text']})" if e["effect"] in ("hint", "time", "double") else "") for e in s.fx["log"])}
         return None
 
     def current_text(self):
@@ -914,11 +974,12 @@ class Stage:
             self.text(text_x, 130, q_short, 26, je.mix_colour(col["panel_text"], col["panel"], 0.4), width=text_w)
             self.text(text_x, 330, clue["answer"] or "(no answer written)", int(72 * z) if len(clue["answer"]) < 50 else int(52 * z), col["accent"], width=text_w, shadow=True)
         if pic and z > 0.5:
-            self.picture(pic, (860, 90, 1500, 505))
+            self.picture(pic, (860, 90, 1500, 465 if s.lifelines else 505))
         val = f"${clue['value']:,}" if not s.is_dd(c, k) else f"Daily double: ${s.wager:,}"
         self.text(cx, 62, val, 30, col["tile_text"], shadow=True)
         # the buttons at the bottom of the card
         if ph == "clue":
+            self.draw_lifelines()
             self.draw_team_minus()
             if self.timer_len() > 0:
                 left = self.time_left() if self.clue_ready() else float(self.timer_len())
@@ -934,6 +995,40 @@ class Stage:
         elif ph == "answer":
             self.draw_team_marks()
 
+    def draw_lifelines(self):
+        """While a clue is showing: what the lifelines did (a line of text) and one button per lifeline. With several teams that can
+        use it, a click asks which team first."""
+        col, s = self.col, self.session
+        lls = s.lifelines
+        if not lls:
+            return
+        notes = [e["text"] if e["effect"] == "hint" else f"{self.game['teams'][e['team']]['name']}: {e['name']}" + (f"  ({e['text']})" if e["effect"] in ("time", "double") else "") for e in s.fx["log"]]
+        if self.ll_note and self.ll_note[1] == col["bad"] and self.now() - self.ll_note[2] < 3.0:
+            self.text(VW / 2, 446, self.ll_note[0], 22, col["bad"], width=1400, fit=True)             # why a lifeline could not be used
+        elif notes:
+            self.text(VW / 2, 446, "   ·   ".join(notes), 22, col["accent"], width=1400, fit=True)
+        n = len(lls)
+        if self.ll_pick is not None and 0 <= self.ll_pick < n:
+            i = self.ll_pick
+            ll = lls[i]
+            teams = s.teams_for(i)
+            self.text(150, 499, f"Who uses {ll['name']}?", 22, ll["color"], anchor="w", width=330, fit=True)
+            slot = 880 / max(1, len(teams))
+            for j, t in enumerate(teams):
+                team = self.game["teams"][t]
+                x0 = 520 + j * slot
+                self.button((x0, 474, x0 + slot - 8, 524), f"{team['name']}  ({s.left[t][i]})", "lifeline_team", (i, t), fill=team["color"], size=20 if len(teams) <= 5 else 15)
+            self.button((1420, 474, 1500, 524), "Cancel", "lifeline_cancel", None, fill=col["tile"], fg=col["tile_text"], size=18)
+            return
+        slot = (1440 - 12 * (n - 1)) / n
+        for i, ll in enumerate(lls):
+            x0 = 80 + i * (slot + 12)
+            teams = s.teams_for(i)
+            left = sum(s.left[t][i] for t in range(len(s.scores)) if s.can_use(t, i)) if teams else sum(s.left[t][i] for t in range(len(s.scores)))
+            r = (x0, 474, x0 + slot, 524)
+            label = f"{i + 1}  {ll['name']}  ({left})"
+            self.button(r, label, "lifeline", i, fill=ll["color"], size=20 if n <= 3 else 17, enabled=bool(teams))
+
     def draw_team_minus(self):
         """While the clue is showing: one button per team that takes the clue's money off it (it answered wrong), before anyone sees the answer."""
         s = self.session
@@ -946,8 +1041,11 @@ class Stage:
             w = slot - 12
             team = self.game["teams"][t]
             r = (x0, 530, x0 + w, 584)
-            lose = f"-${s.stake():,}" if s.game["settings"]["wrong_subtracts"] else "wrong"
-            if t in self.marks:
+            lose = f"-${s.stake_for(t):,}" if s.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else ("safe" if t in s.fx["safe"] else "wrong")
+            if t in s.fx["passed"]:
+                self.rect(r, je.mix_colour(self.col["panel"], "#000000", 0.35), outline=team["color"], width=2, radius=10)
+                self.text(x0 + w / 2, 557, f"{team['name']}  passed", 22 if n <= 5 else 16, je.mix_colour(self.col["panel_text"], self.col["panel"], 0.4), width=w - 12, fit=True)
+            elif t in self.marks:
                 self.rect(r, self.col["bad"], outline="#000000", width=1, radius=10)
                 self.text(x0 + w / 2, 557, f"✗ {team['name']}  {lose}", 22 if n <= 5 else 16, "#000000", width=w - 12, fit=True)
             else:
@@ -965,12 +1063,16 @@ class Stage:
             w = slot - 12
             self.rect((x0, 560, x0 + w, 612), team["color"], outline="#000000", width=1, radius=10)
             self.text(x0 + w / 2, 586, team["name"], 22 if n <= 5 else 17, self.contrast(team["color"]), width=w - 10)
+            if t in s.fx["passed"]:
+                self.rect((x0, 620, x0 + w, 690), je.mix_colour(col["panel"], "#000000", 0.35), radius=10)
+                self.text(x0 + w / 2, 655, "passed", 26, je.mix_colour(col["panel_text"], col["panel"], 0.4))
+                continue
             done = t in self.marks and self.marks[t] is not None
             half = (w - 8) / 2
             if done:
                 ok = self.marks[t]
                 self.rect((x0, 620, x0 + w, 690), col["good"] if ok else col["bad"], radius=10)
-                self.text(x0 + w / 2, 655, ("✓ " if ok else "✗ ") + ("+" if ok else "-" if self.session.game["settings"]["wrong_subtracts"] else "") + f"{s.stake():,}", 26, "#000000")
+                self.text(x0 + w / 2, 655, ("✓ " if ok else "✗ ") + ("+" if ok else "-" if self.session.game["settings"]["wrong_subtracts"] and t not in s.fx["safe"] else "") + f"{s.stake_for(t):,}", 26, "#000000")
             else:
                 self.button((x0, 620, x0 + half, 690), "✓", "mark", (t, True), fill=col["good"], size=36)
                 self.button((x0 + half + 8, 620, x0 + w, 690), "✗", "mark", (t, False), fill=col["bad"], size=36)
@@ -994,6 +1096,14 @@ class Stage:
             self.text((r[0] + r[2]) / 2, r[1] + 17, team["name"] + ("  ◀ picks" if picker else ""), 20 if n <= 5 else 15, self.contrast(team["color"]), width=r[2] - r[0] - 10, fit=True)
             sc = int(round(self.disp[i] if i < len(self.disp) else s.scores[i]))
             self.text((r[0] + r[2]) / 2, r[1] + 88, f"{'-' if sc < 0 else ''}${abs(sc):,}", 52 if n <= 4 else 40, col["bad"] if sc < 0 else col["tile_text"], shadow=True, width=r[2] - r[0] - 16, fit=True)
+            lls = s.lifelines
+            for j, ll in enumerate(lls):                          # one dot per lifeline: lit while the team still has one
+                have = s.left[i][j] if i < len(s.left) else 0
+                cx = r[0] + 22 + j * 34
+                cy = r[3] - 20
+                self.c_oval((cx - 11, cy - 11, cx + 11, cy + 11), ll["color"] if have > 0 else None, ll["color"])
+                if have > 1:
+                    self.text(cx, cy, str(have), 14, self.contrast(ll["color"]))
             if self.phase in ("board", "roundend"):
                 self.hits.append((r, "score", i))
 
