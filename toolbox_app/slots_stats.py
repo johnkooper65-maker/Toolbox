@@ -102,12 +102,12 @@ def report(m, now=None):
     pays.append(("4 / 5 / 6 / 7 in a row", "x%d / x%d / x%d / x%d" % (sm.RUN_MULT[4], sm.RUN_MULT[5], sm.RUN_MULT[6], sm.RUN_MULT[7]), "Only on a grid wider than 3."))
     out.append(("What a pattern pays now", pays))
     # ---- prestige
-    nxt = su.credits_for_token(m.claimed + 1)
+    nxt = su.credits_for_token(m.claimed, b["token_pct"] + pb["token_pct"] + gb["token_pct"])
     out.append(("Prestige", [
         ("Clover tokens (spent + unspent / earned in all)", "%d / %d" % (m.claimed, m.tokens_total), "Tokens earned in all your runs."),
-        ("Tokens an ascension would give now", str(m.token_gain()), "Token k needs about %s x 1.35^k credits earned in all." % sn(su.TOKEN_DIVISOR)),
-        ("Credits earned in all runs", sn(int(m.banked + m.run_best)), "What the tokens are worked out from."),
-        ("Next token needs", sn(int(nxt / (1.0 + b["token_pct"] + pb["token_pct"] + gb["token_pct"]))) + " earned in all", "Cheaper with the token bonuses."),
+        ("Tokens an ascension would give now", str(m.token_gain()), "Worked out from this run alone. The first token needs a run worth %s; every token you own makes the next one x%s dearer." % (sn(su.TOKEN_DIVISOR), ("%g" % su.TOKEN_GROWTH))),
+        ("Credits this run is worth", sn(int(m.run_best)), "What the next ascension is worked out from (all runs together: %s)." % sn(int(m.banked + m.run_best))),
+        ("Next token needs", sn(int(nxt)) + " in one run", "Cheaper with the token bonuses, dearer with every token you own."),
         ("Token bonus (upgrades / web / giga)", "%s / %s / %s" % (pct(b["token_pct"], 0), pct(pb["token_pct"], 0), pct(gb["token_pct"], 0)), "More tokens per ascension."),
         ("Prestige nodes owned", "%d of %d" % (len(m.nodes), len(su.NODES) - 1), "The nodes of the prestige web."),
         ("Aether (to spend / earned in all)", "%d / %d" % (m.aether, m.aether_all), "From Transcends."),

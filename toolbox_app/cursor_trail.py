@@ -112,6 +112,15 @@ class CursorTrail:
         except Exception:                                    # noqa: BLE001
             pass
 
+    def _over_toolbox(self, x, y):
+        """Is the pointer over one of the Toolbox's windows (the main one, Settings, the Customization hub, a tool)? The sparkles are never drawn over other programs."""
+        try:
+            if self.root.state() == "iconic":
+                return False
+            return self.root.winfo_containing(x, y) is not None
+        except (tk.TclError, KeyError):
+            return False
+
     def tick(self):
         self.job = None
         if not self.on:
@@ -119,8 +128,7 @@ class CursorTrail:
         try:
             now = time.perf_counter()
             x, y = self.root.winfo_pointerxy()
-            inside = self.root.winfo_rootx() <= x <= self.root.winfo_rootx() + self.root.winfo_width() and \
-                self.root.winfo_rooty() <= y <= self.root.winfo_rooty() + self.root.winfo_height() and self.root.state() != "iconic"
+            inside = self._over_toolbox(x, y)
             if inside and (self.last_xy is None or math.hypot(x - self.last_xy[0], y - self.last_xy[1]) >= MIN_MOVE):
                 self.count += 1
                 self.history.append((now, x, y, self.count))

@@ -260,17 +260,8 @@ class GardenPage:
 
         def R(x, y, w_, h_, col):
             cv.create_rectangle(int(x // PX * PX), int(y // PX * PX), int(x // PX * PX + max(1, round(w_ / PX)) * PX), int(y // PX * PX + max(1, round(h_ / PX)) * PX), fill=col, outline="")
-        bands = 8
-        sky_h = int(h * 0.62)
-        for i in range(bands):                                # a sky of a few flat colours (no smooth gradient)
-            y0 = sky_h * i // bands // PX * PX
-            y1 = sky_h * (i + 1) // bands // PX * PX + (PX if i == bands - 1 else 0)
-            cv.create_rectangle(0, y0, gw, y1 + 1, fill=mix(lk["top"], lk["bot"], i / float(bands - 1)), outline="")
-            if i < bands - 1:                                 # a dithered edge between two bands
-                for x in range(0, gw, PX * 2):
-                    cv.create_rectangle(x + (PX if (y1 // PX) % 2 else 0), y1, x + (PX if (y1 // PX) % 2 else 0) + PX, y1 + PX,
-                                        fill=mix(lk["top"], lk["bot"], (i + 1) / float(bands - 1)), outline="")
         horizon = int(h * 0.55) // PX * PX
+        self._layer(cv, "sky", gw, h, sk, self._paint_sky)
         # sun / moons / stars: squares of pixels
         if sk in ("meadow", "desert"):
             sx, sy = int(gw * .82) // PX * PX, int(h * .14) // PX * PX
@@ -307,15 +298,7 @@ class GardenPage:
             sx, sy = int(gw * .8) // PX * PX, int(h * .14) // PX * PX
             R(sx - PX, sy - 2 * PX, 3 * PX, 5 * PX, "#f6f6ff")
             R(sx - 2 * PX, sy - PX, 5 * PX, 3 * PX, "#f6f6ff")
-        # hills / dunes / cave walls: stair steps, PX wide
-        for k, col in enumerate(lk["hill"]):
-            for x in range(0, gw, PX):
-                i = x / float(gw) * 16.0
-                top = horizon - 30 + k * 26 - 26 * math.sin(i * 0.9 + k * 2.0) - (18 if sk == "desert" else 0) * math.cos(i * .5)
-                top = int(top) // PX * PX
-                cv.create_rectangle(x, top, x + PX, h, fill=col, outline="")
-                if k == 0:                                    # a lighter top row of the hill
-                    cv.create_rectangle(x, top, x + PX, top + PX // 2, fill=mix(col, "#ffffff", .18), outline="")
+        self._layer(cv, "hills", gw, h, sk, self._paint_hills)
         if sk == "crystal":
             rr = random.Random(3)
             for i in range(9):
@@ -335,18 +318,7 @@ class GardenPage:
                 R(x + PX, horizon - 10, 2 * PX, PX, "#3a8a3a")
                 R(x + 2 * PX, horizon - 10 - 3 * PX, PX, 4 * PX, "#3a8a3a")
         gy = (horizon + 28) // PX * PX
-        cv.create_rectangle(0, gy, gw, h, fill=lk["ground"], outline="")
-        dark = mix(lk["ground"], "#000000", .14)
-        light = mix(lk["ground"], "#ffffff", .12)
-        for yy in range(gy, h, PX):                           # a dithered, checkered ground with little tufts
-            for xx in range((yy // PX % 2) * PX, gw, PX * 2):
-                cv.create_rectangle(xx, yy, xx + PX, yy + PX, fill=dark, outline="")
-        for k in range(14):
-            tx = int((k * 197 + 40) % max(1, gw - PX)) // PX * PX
-            ty = gy + PX * (1 + (k * 5) % max(1, (h - gy) // PX - 1))
-            R(tx, ty, PX, PX, light)
-            R(tx + PX, ty - PX, PX, PX, light)
-        cv.create_rectangle(0, gy, gw, gy + PX // 2, fill=light, outline="")
+        self._layer(cv, "ground", gw, h, sk, self._paint_ground)
         for i in range(30):                                  # ambient: pollen, snow, fireflies, spores, light drops: all square
             ph = self.sky_bits[i % len(self.sky_bits)]
             if sk == "winter":
@@ -367,6 +339,75 @@ class GardenPage:
                 x = (ph[0] * gw + t * 14 * ph[3]) % gw
                 y = h * .35 + ph[1] * h * .5 + math.sin(t + ph[2]) * 10
                 R(x, y, PX // 2 or 1, PX // 2 or 1, mix(lk["bot"], "#ffffff", .7))
+
+    # ---- the parts of the backdrop that never move are painted once into a picture (about 2,500 rectangles a frame made the page lag) and only drawn as pictures
+    def _layer(self, cv, name, gw, h, sk, painter):
+        key = (name, gw, h, sk)
+        cache = self.__dict__.setdefault("_scene_cache", {})
+        ph = cache.get(key)
+        if ph is None:
+            for k in [k for k in cache if k[0] == name]:
+                cache.pop(k)                                  # only the one that fits the window now
+            from PIL import Image, ImageDraw, ImageTk
+            img = Image.new("RGBA", (max(1, gw), max(1, h)), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(img)
+
+            class Rec:
+                @staticmethod
+                def create_rectangle(x0, y0, x1, y1, fill="", outline=""):
+                    dr.rectangle([int(x0), int(y0), max(int(x0), int(x1) - 1), max(int(y0), int(y1) - 1)], fill=fill)
+            painter(Rec, gw, h, sk)
+            ph = cache[key] = ImageTk.PhotoImage(img)
+        cv.create_image(0, 0, image=ph, anchor="nw")
+
+    def _paint_sky(self, cv, gw, h, sk):
+        lk = self.look()
+        PX = 8
+        bands = 8
+        sky_h = int(h * 0.62)
+        for i in range(bands):                                # a sky of a few flat colours (no smooth gradient)
+            y0 = sky_h * i // bands // PX * PX
+            y1 = sky_h * (i + 1) // bands // PX * PX + (PX if i == bands - 1 else 0)
+            cv.create_rectangle(0, y0, gw, y1 + 1, fill=mix(lk["top"], lk["bot"], i / float(bands - 1)), outline="")
+            if i < bands - 1:                                 # a dithered edge between two bands
+                for x in range(0, gw, PX * 2):
+                    cv.create_rectangle(x + (PX if (y1 // PX) % 2 else 0), y1, x + (PX if (y1 // PX) % 2 else 0) + PX, y1 + PX,
+                                        fill=mix(lk["top"], lk["bot"], (i + 1) / float(bands - 1)), outline="")
+
+    def _paint_hills(self, cv, gw, h, sk):
+        lk = self.look()
+        PX = 8
+        horizon = int(h * 0.55) // PX * PX
+        # hills / dunes / cave walls: stair steps, PX wide
+        for k, col in enumerate(lk["hill"]):
+            for x in range(0, gw, PX):
+                i = x / float(gw) * 16.0
+                top = horizon - 30 + k * 26 - 26 * math.sin(i * 0.9 + k * 2.0) - (18 if sk == "desert" else 0) * math.cos(i * .5)
+                top = int(top) // PX * PX
+                cv.create_rectangle(x, top, x + PX, h, fill=col, outline="")
+                if k == 0:                                    # a lighter top row of the hill
+                    cv.create_rectangle(x, top, x + PX, top + PX // 2, fill=mix(col, "#ffffff", .18), outline="")
+
+    def _paint_ground(self, cv, gw, h, sk):
+        lk = self.look()
+        PX = 8
+        horizon = int(h * 0.55) // PX * PX
+
+        def R(x, y, w_, h_, col):
+            cv.create_rectangle(int(x // PX * PX), int(y // PX * PX), int(x // PX * PX + max(1, round(w_ / PX)) * PX), int(y // PX * PX + max(1, round(h_ / PX)) * PX), fill=col, outline="")
+        gy = (horizon + 28) // PX * PX
+        cv.create_rectangle(0, gy, gw, h, fill=lk["ground"], outline="")
+        dark = mix(lk["ground"], "#000000", .14)
+        light = mix(lk["ground"], "#ffffff", .12)
+        for yy in range(gy, h, PX):                           # a dithered, checkered ground with little tufts
+            for xx in range((yy // PX % 2) * PX, gw, PX * 2):
+                cv.create_rectangle(xx, yy, xx + PX, yy + PX, fill=dark, outline="")
+        for k in range(14):
+            tx = int((k * 197 + 40) % max(1, gw - PX)) // PX * PX
+            ty = gy + PX * (1 + (k * 5) % max(1, (h - gy) // PX - 1))
+            R(tx, ty, PX, PX, light)
+            R(tx + PX, ty - PX, PX, PX, light)
+        cv.create_rectangle(0, gy, gw, gy + PX // 2, fill=light, outline="")
 
     def draw_plots(self, cv, gw, h, t):
         g, m = self.g, self.m

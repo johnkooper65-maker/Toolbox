@@ -1099,7 +1099,7 @@ class SlotMachine:
     def token_gain(self):
         """The Clover tokens an ascension would give now."""
         pct = self.bonus()["token_pct"] + self.pbonus()["token_pct"] + self.gbonus()["token_pct"]
-        return max(0, su.tokens_for(self.banked + self.run_best, pct) - self.claimed)
+        return su.tokens_for(self.run_best, pct, self.claimed)
 
     def ascend(self):
         """Start over (credits and upgrades go) for the Clover tokens. Returns the tokens given (0 = nothing happened)."""
@@ -1575,8 +1575,6 @@ class SlotMachine:
             self.crafting.load(data.get("crafting"))
             self.gacha.load(data.get("gacha"))
             self.skips, self.skipped_secs, self.play_secs = whole("skips"), whole("skipped_secs"), whole("play_secs")
-            if data.get("tokver") != 2:                     # (36.2: Clover tokens got dearer, so what was claimed before is counted again the new way)
-                self.claimed = min(self.claimed, su.tokens_for(self.banked))
             self._changed()
             if self.credits <= 0:
                 self.credits = START_CREDITS

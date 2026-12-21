@@ -330,7 +330,7 @@ class SettingsWindow:
 
     def _build_appearance(self):
         launcher = self.app
-        body = self._new_page("appearance", "Appearance", "How Toolbox looks: light or dark, and its colours.")
+        body = self._new_page("appearance", "Appearance", "How Toolbox looks: language, light or dark, snow and the search bar. Colours, clock, cursors and the logo are in the Customization hub.")
         self._build_language(body)                                # first: it is the setting people look for first
         box = _card(body, "Theme")
         self.dark = _switch_row(box, "Dark mode", "Dark is the default. Switch it off for the light look.",
@@ -340,8 +340,8 @@ class SettingsWindow:
                                              lambda v: launcher.set_look_setting(snow=v))
         self.snow_box = _b
         box = _card(body, "Customization hub")
-        tk.Label(box, text="The colours, the clock, cursor skins and trails and the logo in one place, with previews and sorting, and what the ones you have not unlocked yet need. "
-                 "(Light or dark, snow and the search bar are the switches in this page.)", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        tk.Label(box, text="The colour scheme, accent and text colours, the clock, the window bar colour, cursor skins and trails and the title and logo, in one place with previews and sorting, "
+                 "and what the ones you have not unlocked yet need. (Light or dark, snow and the search bar stay here in this page.)", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
         self.hub_btn = tk.Button(box, text="Open the Customization hub", font=(UI, 10, "bold"), padx=14, pady=4, command=self.open_hub)
         self.hub_btn.pack(anchor="w")
         box = _card(body, "Search bar")
@@ -349,53 +349,13 @@ class SettingsWindow:
                                      "The bar with the rainbow at the bottom of the menu (the top in the list view). "
                                      "In the grid view you can Shift+drag it to another edge.",
                                      launcher.search_visible, lambda on: launcher.toggle_search(on))
-        box = _card(body, "Colour scheme")
-        tk.Label(box, text="The main colour of the backgrounds and buttons.", font=(UI, 9), fg="#666666",
-                 anchor="w").pack(fill="x", pady=(0, 6))
-        row = tk.Frame(box)
-        row.pack(fill="x")
-        self.scheme_sw = {}
-        from toolbox_app import slots_unlocks
-        for name, spec in SCHEMES.items():
-            if not slots_unlocks.scheme_ok(name):
-                continue
-            color = spec[2] if spec else build_palette("light")["accent"]
-            sw = Swatch(row, color, lambda n=name: self.pick_scheme(n))
-            sw.pack(side="left", padx=(0, 4))
-            self.scheme_sw[name] = sw
-        self.scheme_custom = Swatch(row, launcher.scheme_color or "#9ca3af", self.pick_scheme_custom)
-        self.scheme_custom.pack(side="left", padx=(4, 4))
-        tk.Button(row, text="Custom…", font=(UI, 9), padx=8, pady=2,
-                  command=self.pick_scheme_custom).pack(side="left", padx=(4, 0))
-        self.scheme_name = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w")
-        self.scheme_name.pack(fill="x", pady=(4, 0))
-        box = _card(body, "Accent colour")
-        tk.Label(box, text="Used for highlights, switches and the selected tab.", font=(UI, 9), fg="#666666",
-                 anchor="w").pack(fill="x", pady=(0, 6))
-        arow = tk.Frame(box)
-        arow.pack(fill="x")
-        self.accent_sw = {}
-        for name, color in ACCENTS.items():
-            sw = Swatch(arow, color, lambda n=name: self.pick_accent(n))
-            sw.pack(side="left", padx=(0, 2))
-            self.accent_sw[name] = sw
-        self.accent_rgb = RgbSwatch(arow, self.pick_accent_rgb)
-        self.accent_rgb.pack(side="left", padx=(0, 2))
-        self.custom_btn = tk.Button(arow, text="Custom…", font=(UI, 9), padx=8, pady=2,
-                                    command=self.pick_custom)
-        self.custom_btn.pack(side="left", padx=(8, 0))
-        self.accent_name = tk.Label(box, text="", font=(UI, 9), fg="#666666", anchor="w")
-        self.accent_name.pack(fill="x", pady=(4, 0))
-        self._build_clock(body)
         self._build_look_extras(body)
-        self._build_caption(body)
-        self.secret_box = tk.Frame(body)                          # the cards a found secret adds (cursor skins, title colours)
-        self.secret_box.pack(fill="x")
-        self._fill_secret_cards()
+        # 36.2: the colour scheme, accent, text colour, clock, window bar colour, cursor skins and trails and the title and logo all live in the Customization hub now
 
     # ---- cards that exist only once their secret was found
     def secrets_changed(self):
-        """A secret was just found while Settings is open: add its card."""
+        """A secret was just found while Settings is open: its things are in the Customization hub now, nothing to add here."""
+        return
         for w in self.secret_box.winfo_children():
             w.destroy()
         self._fill_secret_cards()
@@ -724,7 +684,8 @@ class SettingsWindow:
         self._mark_caption()
 
     def achievements_changed(self):
-        """Every achievement was just earned while Settings is open: show the bar colour card now, not next time."""
+        """Every achievement was just earned while Settings is open: the bar colours are in the Customization hub (nothing to add here)."""
+        return
         if getattr(self, "caption_sw", None) is None and "appearance" in self.pages and achievements.caption_color() is not None:
             body = self.pages["appearance"][1]
             self._build_caption(body)
@@ -827,6 +788,8 @@ class SettingsWindow:
         self._clock_marks()
 
     def _clock_marks(self):
+        if not getattr(self, "clock_sw", None):
+            return
         cur = self.clock_cfg["color"]
         rgb = rgbmode.is_rgb(cur)
         for name, sw in self.clock_sw.items():
@@ -2362,6 +2325,8 @@ class SettingsWindow:
 
     # ---- appearance
     def refresh_marks(self):
+        if not getattr(self, "scheme_sw", None):
+            return
         app = self.app
         for name, sw in self.scheme_sw.items():
             sw.set_selected(name == app.scheme)

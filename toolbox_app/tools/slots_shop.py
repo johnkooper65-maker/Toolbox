@@ -324,10 +324,9 @@ class SlotsShop(tk.Frame):
 
     @staticmethod
     def _need_text(m):
-        have = m.banked + m.run_best
         pct = m.bonus()["token_pct"] + m.pbonus()["token_pct"] + m.gbonus()["token_pct"]
-        need = su.TOKEN_DIVISOR * (su.TOKEN_GROWTH ** ((m.claimed + 1) / (1.0 + pct)) - 1.0) / (su.TOKEN_GROWTH - 1.0)
-        return "The next Clover token needs %s credits earned in all (you have %s)." % (su.short_number(int(need)), su.short_number(int(have)))
+        need = su.credits_for_token(m.claimed, pct)
+        return "The next Clover token needs a run worth %s credits (this run: %s). The more tokens you own, the dearer it gets." % (su.short_number(int(need)), su.short_number(int(m.run_best)))
 
     def _autos_changed(self):
         self.app.auto_lever = bool(self.lever_var.get())

@@ -6,6 +6,7 @@ Light or dark, switching it by itself, snow and the search bar are plain switche
 and board items) have their own place in the arcade.
 
 An item is a dict: {id, name, cat, unlocked, need (text), source ("Free", "Daily challenge", "Slot machine", "Secret"), selected, order, preview (what the window draws)}."""
+import sys
 from toolbox_app import achievements, clock, cursor_skins, daily_engine as de, daily_store, rgbmode, slots_meta, slots_unlocks, system, theme, themes, title_colors
 
 CATEGORIES = (
@@ -114,8 +115,14 @@ def items(cat, launcher=None):
         return out
     if cat == "caption":
         cur = achievements.caption_color()
-        if cur is None:
-            return [_row("caption", "locked", "Window bar colours", False, "Earn every achievement of the Toolbox.", "Achievements", False, 0, {"kind": "swatch", "a": achievements.GOLD, "rgb": False})]
+        if cur is None:                                      # locked: the same tiles, every one of them with a lock (until every achievement is earned)
+            need = "Earn every achievement of the Toolbox."
+            out = [_row("caption", col.lower(), name, False, need, "Achievements", False, n, {"kind": "swatch", "a": col, "rgb": False})
+                   for n, (name, col) in enumerate(achievements.CAPTION_CHOICES)]
+            row = _row("caption", CUSTOM_ID, CUSTOM_BUTTONS["caption"], False, need, "Achievements", False, len(out), {"kind": "picker"})
+            row["custom"] = True
+            out.append(row)
+            return out
         out = [_free("caption", col.lower(), name, col.lower() == str(cur).lower(), n, {"kind": "swatch", "a": col, "rgb": False}) for n, (name, col) in enumerate(achievements.CAPTION_CHOICES)]
         if str(cur).lower() not in [c.lower() for _n, c in achievements.CAPTION_CHOICES]:
             out.append(_free("caption", str(cur).lower(), "Your own colour", True, len(out), {"kind": "swatch", "a": str(cur), "rgb": False}))
@@ -275,6 +282,16 @@ def apply_custom(cat, color, launcher=None):
     else:
         return False
     return True
+
+
+def trail_note():
+    """Why a trail that is on can still be invisible ('' when nothing stops it)."""
+    from toolbox_app import access
+    if access.reduce_motion():
+        return " The trail stays hidden because Reduce motion is on (Settings > Accessibility)."
+    if not sys.platform.startswith("win"):
+        return " (The trail only draws on Windows.)"
+    return ""
 
 
 def _apply(launcher):

@@ -6,7 +6,7 @@ from tkinter import colorchooser, ttk
 from toolbox_app import customization as cz
 
 UI = "Segoe UI"
-TILE_W, TILE_H = 132, 112
+TILE_W, TILE_H = 132, 124
 _OPEN = {}
 
 
@@ -80,8 +80,9 @@ class Hub:
         main.pack(side="left", fill="both", expand=True)
         self.title = tk.Label(main, text="", font=(UI, 13, "bold"), bg=self.bg, fg=self.fg, anchor="w")
         self.title.pack(fill="x")
-        self.hint = tk.Label(main, text="", font=(UI, 9), bg=self.bg, fg=self.muted, anchor="w")
+        self.hint = tk.Label(main, text="", font=(UI, 9), bg=self.bg, fg=self.muted, anchor="w", justify="left", wraplength=620)
         self.hint.pack(fill="x", pady=(0, 6))
+        main.bind("<Configure>", lambda e: (self.hint.config(wraplength=max(200, e.width - 16)), self.status_lbl.config(wraplength=max(200, e.width - 16))))
         bar = tk.Frame(main, bg=self.bg)
         bar.pack(fill="x", pady=(0, 6))
         tk.Label(bar, text="Show", font=(UI, 9), bg=self.bg, fg=self.muted).pack(side="left")
@@ -96,6 +97,8 @@ class Hub:
         self.sort_box.bind("<<ComboboxSelected>>", lambda e: self._filters())
         self.toggle_box = tk.Frame(main, bg=self.bg)
         self.toggle_box.pack(fill="x", pady=(0, 6))
+        self.status_lbl = tk.Label(main, textvariable=self.status, font=(UI, 9), bg=self.bg, fg=self.fg, anchor="w", justify="left", wraplength=620)
+        self.status_lbl.pack(side="bottom", fill="x", pady=(6, 0))
         holder = tk.Frame(main, bg=self.surface, highlightthickness=1, highlightbackground=self.pal.get("border", "#cccccc"))
         holder.pack(fill="both", expand=True)
         self.cv = tk.Canvas(holder, bg=self.surface, highlightthickness=0)
@@ -109,7 +112,6 @@ class Hub:
         self.cv.bind("<Button-1>", self.on_click)
         for seq, d in (("<MouseWheel>", None), ("<Button-4>", -1), ("<Button-5>", 1)):
             self.cv.bind(seq, lambda e, d=d: self.cv.yview_scroll(d if d else (-1 if e.delta > 0 else 1), "units"))
-        tk.Label(main, textvariable=self.status, font=(UI, 9), bg=self.bg, fg=self.fg, anchor="w", justify="left", wraplength=620).pack(fill="x", pady=(6, 0))
 
     def pick_cat(self, cid):
         self.cat = cid
@@ -210,11 +212,11 @@ class Hub:
         cv.create_rectangle(x0, y0, x0 + TILE_W, y0 + TILE_H, fill=_mix(self.surface, self.accent, .18) if hov else self.surface,
                             outline=self.accent if sel else (_mix(self.surface, self.fg, .3) if hov else _mix(self.surface, self.fg, .15)), width=3 if sel else 1)
         self.preview(row["preview"], x0 + 10, y0 + 8, TILE_W - 20, 58, have)
-        cv.create_text(x0 + TILE_W / 2, y0 + 78, text=row["name"], fill=self.fg if have else self.muted, font=(UI, 9, "bold"), width=TILE_W - 10)
-        sub = "In use" if sel else ("Click to pick" if row.get("custom") else ("Click to use" if have else "Locked"))
-        cv.create_text(x0 + TILE_W / 2, y0 + 98, text=sub + ("  \u00b7  " + row["source"] if row["source"] != "Free" and not sel else ""), fill=self.accent if sel else self.muted, font=(UI, 8))
+        cv.create_text(x0 + TILE_W / 2, y0 + 72, anchor="n", text=row["name"], fill=self.fg if have else self.muted, font=(UI, -12, "bold"), width=TILE_W - 10)
+        sub = "In use" if sel else ("Click to pick" if row.get("custom") and have else ("Click to use" if have else (row["source"] if row["source"] != "Free" else "Locked")))
+        cv.create_text(x0 + TILE_W / 2, y0 + TILE_H - 11, text=sub, fill=self.accent if sel else self.muted, font=(UI, -11), width=TILE_W - 8)
         if not have:
-            cv.create_text(x0 + TILE_W - 14, y0 + 14, text="\U0001f512", fill=self.muted, font=(UI, 10))
+            cv.create_text(x0 + TILE_W - 14, y0 + 14, text="\U0001f512", fill=self.muted, font=(UI, -13))
 
     def preview(self, p, x, y, w, h, have):
         cv = self.cv
@@ -225,9 +227,9 @@ class Hub:
             cx, cy = x + w / 2, y + h / 2
             cols = ("#ff5a5a", "#ff9f3a", "#ffe94a", "#9be84a", "#4acf6a", "#4ac8c8", "#4a9bff", "#6a6aff", "#a06bff", "#d06bff", "#ff6bd0", "#ff5a8a")
             for i in range(12):
-                cv.create_arc(cx - 24, cy - 24, cx + 24, cy + 24, start=i * 30, extent=30, fill=cols[i], outline="")
+                cv.create_arc(cx - 24, cy - 24, cx + 24, cy + 24, start=i * 30, extent=30, fill=dim(cols[i]), outline="")
             cv.create_oval(cx - 11, cy - 11, cx + 11, cy + 11, fill=self.surface, outline="")
-            cv.create_text(cx, cy, text="+", fill=self.fg, font=(UI, 13, "bold"))
+            cv.create_text(cx, cy, text="+", fill=self.fg, font=(UI, -17, "bold"))
         elif k == "mode":
             dark = p["mode"] == "dark"
             bg, fg, bar = ("#1e2128", "#e6e8eb", "#2f6fd0") if dark else ("#f3f3f3", "#202020", "#2f6fd0")
@@ -246,31 +248,31 @@ class Hub:
             else:
                 cv.create_oval(cx - 24, cy - 24, cx + 24, cy + 24, fill=dim(p["a"]), outline=_mix(p["a"], "#000000", .3), width=2)
         elif k == "textcol":
-            cv.create_text(x + w / 2, y + h / 2, text="Aa", fill=dim(p["a"] or self.fg), font=(UI, 26, "bold"))
+            cv.create_text(x + w / 2, y + h / 2, text="Aa", fill=dim(p["a"] or self.fg), font=(UI, -35, "bold"))
         elif k == "font":
-            cv.create_text(x + w / 2, y + h / 2, text="12:34:56", fill=dim(self.fg), font=(p["family"], 17))
+            cv.create_text(x + w / 2, y + h / 2, text="12:34:56", fill=dim(self.fg), font=(p["family"], -20))
         elif k == "words":
-            cv.create_text(x + w / 2, y + h / 2, text=p["text"], fill=dim(self.fg), font=(UI, 12, "bold"), width=w)
+            cv.create_text(x + w / 2, y + h / 2, text=p["text"], fill=dim(self.fg), font=(UI, -16, "bold"), width=w)
         elif k == "titlecol":
             cols = ("#ff5a5a", "#ffb03a", "#ffe94a", "#6bff6b", "#4ac8ff", "#a06bff", "#ff6bd0")
             import random as _r
             rr = _r.Random(3)
             for i, ch in enumerate("Toolbox"):
                 col = {"normal": self.fg, "rainbow": cols[i], "shimmer": cols[(i * 2) % 7], "random": "#%06x" % rr.randrange(0x404040, 0xffffff)}[p["mode"]]
-                cv.create_text(x + w / 2 - 54 + i * 18 + 9, y + h / 2, text=ch, fill=dim(col), font=(UI, 17, "bold"))
+                cv.create_text(x + w / 2 - 42 + i * 14 + 7, y + h / 2, text=ch, fill=dim(col), font=(UI, -16, "bold"))
         elif k == "trail":
             cv.create_rectangle(x, y, x + w, y + h, fill="#10131c", outline="")
             gl, cols = p["glyphs"], p["colors"]
             for i in range(9):
                 t = i / 8.0
-                cv.create_text(x + 8 + t * (w - 16), y + h * (0.75 - 0.5 * t) + (6 if i % 2 else -6), text=gl[i % len(gl)], fill=dim(cols[i % len(cols)]), font=(UI, 6 + int(7 * t)))
+                cv.create_text(x + 8 + t * (w - 16), y + h * (0.75 - 0.5 * t) + (6 if i % 2 else -6), text=gl[i % len(gl)], fill=dim(cols[i % len(cols)]), font=(UI, -(8 + int(9 * t))))
         elif k == "wfx":
             cv.create_rectangle(x, y, x + w, y + h, fill="#10131c", outline="")
             cols = p["colors"]
             if not cols:
-                cv.create_text(x + w / 2, y + h / 2, text="none", fill="#6a7086", font=(UI, 9))
+                cv.create_text(x + w / 2, y + h / 2, text="none", fill="#6a7086", font=(UI, -12))
             for i in range(14):
-                cv.create_text(x + 8 + (i * 37) % (w - 16), y + 6 + (i * 23) % (h - 12), text=p["glyph"], fill=dim(cols[i % len(cols)]), font=(UI, 8 + i % 4))
+                cv.create_text(x + 8 + (i * 37) % (w - 16), y + 6 + (i * 23) % (h - 12), text=p["glyph"], fill=dim(cols[i % len(cols)]), font=(UI, -(11 + (i % 4) * 2)))
         elif k == "scheme":
             a = dim(p["a"])
             cv.create_rectangle(x, y, x + w, y + h, fill=_mix(a, "#ffffff", .85), outline="")
@@ -317,14 +319,14 @@ class Hub:
         row = self.tile_at(e)
         if row is None:
             return
-        if row.get("custom"):
+        if row.get("custom") and row["unlocked"]:
             self.custom()
             return
         if not row["unlocked"]:
             self.status.set("%s is locked. %s" % (row["name"], row["need"]))
             return
         if cz.select(self.cat, row["id"], self.app):
-            self.status.set("%s is on." % row["name"])
+            self.status.set("%s is on." % row["name"] + (cz.trail_note() if self.cat == "trail" else ""))
             self.pal = getattr(self.app, "pal", None) or self.pal
             self.changed()
             self.refresh()

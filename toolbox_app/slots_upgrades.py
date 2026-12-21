@@ -297,24 +297,26 @@ def locked_by(owned, uid):
 
 
 # ================================================================ the prestige web
-TOKEN_DIVISOR = 1e11                                        # the first Clover token needs this many credits earned in all
-TOKEN_GROWTH = 1.35                                         # and every next token costs this many times more than the one before (36.2: exponential)
+TOKEN_DIVISOR = 1e12                                        # the first Clover token needs a run worth this many credits
+TOKEN_GROWTH = 1.25                                         # and every next token costs this many times (x1.25) the one before it (36.2: exponential; anywhere between 1.05 and 1.5 is sensible, this is the one number to tune)
 TOKEN_PER_LIFETIME = 0.02                                   # every token ever earned adds 2% to the income
 
 
-def tokens_for(lifetime, token_pct=0.0):
-    """The Clover tokens that all the credits earned so far (over all runs) are worth. Token k costs TOKEN_DIVISOR x TOKEN_GROWTH^(k-1) credits earned in
-    all, so ascending late gives several at once, but every one is dearer than the one before. The Token magnet etc. multiply the number."""
-    if lifetime < TOKEN_DIVISOR:
+def tokens_for(run_credits, token_pct=0.0, owned=0):
+    """The Clover tokens that the credits of THIS run are worth when you already own `owned` tokens (36.2: not what you earned over all runs). The next token
+    costs TOKEN_DIVISOR x TOKEN_GROWTH^owned credits, the one after that x TOKEN_GROWTH more, and so on, so a rich run gives several at once but the more tokens you
+    own the dearer the next one is. The Token magnet etc. multiply the number."""
+    first = TOKEN_DIVISOR * TOKEN_GROWTH ** max(0, int(owned))
+    if run_credits < first:
         return 0
-    n = math.log(lifetime * (TOKEN_GROWTH - 1.0) / TOKEN_DIVISOR + 1.0) / math.log(TOKEN_GROWTH)
+    n = math.log(run_credits * (TOKEN_GROWTH - 1.0) / first + 1.0) / math.log(TOKEN_GROWTH)
     return int(math.floor((n + 1e-9) * (1.0 + token_pct)))
 
 
-def credits_for_token(k):
-    """The credits earned in all that token number k (1, 2, 3 ...) needs, before any bonus."""
-    k = max(1, int(k))
-    return TOKEN_DIVISOR * (TOKEN_GROWTH ** k - 1.0) / (TOKEN_GROWTH - 1.0)
+def credits_for_token(owned, token_pct=0.0):
+    """The credits one run must be worth for the next token (you own `owned` of them), with the token bonus counted."""
+    first = TOKEN_DIVISOR * TOKEN_GROWTH ** max(0, int(owned))
+    return first * (TOKEN_GROWTH ** (1.0 / (1.0 + token_pct)) - 1.0) / (TOKEN_GROWTH - 1.0)
 
 
 # the 8 branches of the web: (name, colour, effect key, value of the ring-n node)
@@ -562,27 +564,35 @@ def _spread(nodes, gap, rounds=80):
             break
 
 
-ARM_ORDER = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 13, 14, 16)     # the arms around the core, in order (Crafting sits next to the Garden arm that it grows from)
+# How the web grows (36.2): only three nodes touch the core (the starters); every other branch grows out of a node of another branch, so the web expands the
+# further you go. {branch: (the branch it grows out of, the ring of that branch it needs)}. The stat branches and the ones that open a system are one tree now.
+STARTERS = ("Fortune", "Garden", "Fishing")
+GROWS_FROM = {
+    "Winnings": ("Fortune", 2), "Interest": ("Fortune", 4), "Luck": ("Winnings", 3), "Head start": ("Interest", 3), "Spark": ("Luck", 4),
+    "Crafting": ("Garden", 2), "Shrine": ("Crafting", 3), "Grid": ("Garden", 4), "Ascension": ("Garden", 6),
+    "Automation": ("Fishing", 2), "Trade": ("Fishing", 4), "Powerups": ("Automation", 3), "Surge": ("Powerups", 3), "Machine": ("Fishing", 6),
+}
+STEP = 68.0                                                 # the distance between two depths of the web
+FIRST = 84.0                                                # the distance of the first depth from the core
 
 
 def _build_web():
-    """The web is scattered like a galaxy: every branch is a curved arm, and every node sits a little off its place (always the same, a fixed seed)."""
+    """The web is a tree that fans out from the core like a spider web: every branch is an arm, a branch that grows out of another one forks off its arm, and every
+    node sits at the depth (distance from the core) of the number of steps from the core, in the wedge of its own part of the tree, so that no thread ever crosses
+    another one or runs through a node. Every node sits a little off its place (always the same, a fixed seed)."""
     rng = random.Random(20261221)
-    nodes = {CENTER: {"id": CENTER, "name": "The Core", "branch": -1, "ring": 0, "x": 0.0, "y": 0.0, "cost": 0, "effect": ("none", 0),
-                      "desc": "Where every ascension starts. Spend your Clover tokens on the nodes next to it, and then next to those.",
-                      "links": [], "color": "#ffffff", "coins": 0, "permanent": False, "extra": ()}}
-    nb = len(BRANCHES)
     names = [b[0] for b in BRANCHES]
-    garden_b = names.index("Garden")
-    for slot_i, b in enumerate(ARM_ORDER):
-        nm = BRANCHES[b][0]
-        base = -math.pi / 2 + 2 * math.pi * slot_i / nb + rng.uniform(-0.09, 0.09)
-        twist = rng.choice((-1, 1)) * rng.uniform(0.05, 0.10)
-        prev = CENTER if nm != "Crafting" else "n%d_1" % garden_b           # (the Crafting arm grows out of the Greenhouse)
-        push = 1.0 if nm == "Crafting" else 0.0                              # (and starts a ring farther out)
+    nodes = {CENTER: {"id": CENTER, "name": "The Core", "branch": -1, "ring": 0, "x": 0.0, "y": 0.0, "cost": 0, "effect": ("none", 0),
+                      "desc": "Where every ascension starts. Three nodes touch the core: Pocket change, the Greenhouse and the Fishing licence. Everything else grows out of them.",
+                      "links": [], "color": "#ffffff", "coins": 0, "permanent": False, "extra": ()}}
+    # 1. the nodes and their parents
+    parent = {}
+    for b, (nm, color, _key, _vals) in enumerate(BRANCHES):
+        prev = CENTER
+        if nm in GROWS_FROM:
+            pn, pr = GROWS_FROM[nm]
+            prev = "n%d_%d" % (names.index(pn), pr)
         for ring in range(1, RINGS + 1):
-            r = 70 + (ring + push) * 62 + rng.uniform(-14, 14)
-            ang = base + twist * ring + rng.uniform(-0.06, 0.06) * (1 + ring / 4.0)
             eff = _node_effect(b, ring)
             if nm == "Automation":
                 name = AUTO_NAMES[ring - 1]
@@ -593,9 +603,10 @@ def _build_web():
             nid = "n%d_%d" % (b, ring)
             extra = {"Fishing": FISH_EXTRA, "Powerups": POWER_EXTRA, "Crafting": CRAFT_EXTRA, "Shrine": GACHA_EXTRA}.get(nm, {}).get(ring, ())
             coins = sfi.node_coins(ring) if nm == "Fishing" else sfi.other_node_coins(ring)
-            nodes[nid] = {"id": nid, "name": name, "branch": b, "ring": ring, "x": r * math.cos(ang), "y": r * math.sin(ang),
+            nodes[nid] = {"id": nid, "name": name, "branch": b, "ring": ring, "x": 0.0, "y": 0.0,
                           "cost": RING_COST[ring - 1], "effect": eff, "desc": _node_text(b, ring, eff), "links": [prev],
-                          "color": BRANCHES[b][1], "coins": coins, "permanent": nid in PERMANENT, "extra": tuple(extra)}
+                          "color": color, "coins": coins, "permanent": nid in PERMANENT, "extra": tuple(extra)}
+            parent[nid] = prev
             if nm == "Fishing" and ring == 6:
                 nodes[nid]["desc"] = "Opens the exchange: one Fish coin turns into 0.01% of your credits (50% more with this node)."
             if nm == "Fishing" and ring == 1:
@@ -611,18 +622,61 @@ def _build_web():
             if coins:
                 nodes[nid]["desc"] += "  (Costs %s Fish coins too.)" % format(coins, ",")
             prev = nid
-    _spread(nodes, 72.0)
-    # the strands of the web: neighbouring arms are tied together on rings 2, 4, 6 and 8, and here and there on the others
-    for k in range(nb):
-        b, c = ARM_ORDER[k], ARM_ORDER[(k + 1) % nb]
-        for ring in range(2, RINGS + 1):
-            if ring % 2 == 0 or rng.random() < 0.35:
-                nodes["n%d_%d" % (b, ring)]["links"].append("n%d_%d" % (c, ring))
-    # the last node, far out: the way to transcend (next to the outer node of every arm)
-    fx, fy = 0.0, -(70 + (RINGS + 2) * 62 + 90)
+    kids = {nid: [] for nid in nodes}
+    for nid, par in parent.items():
+        kids[par].append(nid)
+    # 2. how much room every part of the tree needs (a leaf needs one wedge) and the depth of every node
+    weight, depth = {}, {CENTER: 0}
+
+    def measure(nid):
+        for c in kids[nid]:
+            depth[c] = depth[nid] + 1
+            measure(c)
+        weight[nid] = max(1, sum(weight[c] for c in kids[nid]))
+    measure(CENTER)
+    # 3. the wedges: a node splits its wedge between its next node and the branches that fork off it (the next node in the middle, the forks on both sides)
+    ang, half = {}, {}
+
+    def place(nid, a0, a1):
+        ang[nid] = (a0 + a1) / 2.0
+        half[nid] = (a1 - a0) / 2.0
+        ch = kids[nid]
+        if not ch:
+            return
+        if nid == CENTER:
+            order = [nodes_id for nodes_id in ("n%d_1" % names.index(n) for n in STARTERS)]
+            ws = [1.0 for c in order]
+        else:
+            chain = [c for c in ch if nodes[c]["branch"] == nodes[nid]["branch"]]
+            forks = [c for c in ch if c not in chain]
+            order, left = [], True
+            for f in forks:                                    # forks go left and right of the chain
+                (order.insert(0, f) if left else order.append(f))
+                left = not left
+            for c in chain:
+                order.insert(len(order) // 2, c)
+            ws = [float(weight[c]) for c in order]
+        tot = sum(ws)
+        x = a0
+        for c, w in zip(order, ws):
+            place(c, x, x + (a1 - a0) * w / tot)
+            x += (a1 - a0) * w / tot
+    place(CENTER, -math.pi / 2 - math.pi, -math.pi / 2 + math.pi)
+    for nid, n in nodes.items():
+        if nid == CENTER:
+            continue
+        r = FIRST + (depth[nid] - 1) * STEP + rng.uniform(-6, 6)
+        a = ang[nid] + rng.uniform(-0.01, 0.01)
+        n["x"], n["y"] = r * math.cos(a), r * math.sin(a)
+    _spread(nodes, 62.0)
+    # the last node, far out, beyond the end of the Fortune arm: the way to transcend
+    end = nodes["n0_8"]
+    ex, ey = end["x"], end["y"]
+    ln = math.hypot(ex, ey)
+    fx, fy = ex / ln * (ln + 130), ey / ln * (ln + 130)
     nodes[TRANSCEND_NODE] = {"id": TRANSCEND_NODE, "name": "The Threshold", "branch": -2, "ring": RINGS + 1, "x": fx, "y": fy, "cost": TRANSCEND_COST,
-                             "effect": ("transcend", 1), "desc": "Beyond the web: this opens the Transcend screen (a last reset for Aether and the 10 Aether upgrades).",
-                             "links": ["n%d_8" % b for b in range(nb)], "color": "#ffffff", "coins": sfi.THRESHOLD_COINS, "permanent": False, "extra": ()}
+                             "effect": ("transcend", 1), "desc": "Beyond the web, past the end of the Fortune arm: this opens the Transcend screen (a last reset for Aether and the 10 Aether upgrades).",
+                             "links": ["n0_8"], "color": "#ffffff", "coins": sfi.THRESHOLD_COINS, "permanent": False, "extra": ()}
     adj = {nid: set() for nid in nodes}
     for nid, n in nodes.items():
         for o in n["links"]:
