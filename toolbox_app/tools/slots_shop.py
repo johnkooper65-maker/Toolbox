@@ -674,12 +674,19 @@ class SlotsShop(tk.Frame):
     def node_at(self, sx, sy):
         rad = max(13.0, 16.0 * self.zoom)
         best, bd = None, rad * rad
+        void = self.void_core()
         for nid, n in su.NODES.items():
+            if (nid == su.CENTER and void) or (nid == su.TRANSCEND_NODE and not void):                # the Threshold takes the place of the core once the web is complete
+                continue
             x, y = self.world_to_screen(n["x"], n["y"])
             d = (x - sx) ** 2 + (y - sy) ** 2
             if d <= bd:
                 best, bd = nid, d
         return best
+
+    def void_core(self):
+        """The web is complete (or The Threshold is owned): the core is a void with The Threshold in it."""
+        return su.TRANSCEND_NODE in self.m.nodes or su.void_open(self.m.nodes)
 
     def node_state(self, nid):
         m = self.m
@@ -688,6 +695,31 @@ class SlotsShop(tk.Frame):
         if not su.can_reach(m.nodes, nid):
             return "far"
         return "ready" if m.tokens >= su.NODES[nid]["cost"] and m.has_mats("node", nid) and m.fish.coins >= m.node_coins(nid) else "reach"
+
+    def _draw_void(self, cv, x, y, r, now, st, lod, lift):
+        """The core when the web is complete: a black void that pulls purple and white specks in (they spiral to the middle and start again)."""
+        glow = 0.5 + 0.5 * math.sin(now * 2.2)
+        for k in range(3):
+            rr = r * (2.3 - 0.5 * k) + 4 * glow
+            cv.create_oval(x - rr, y - rr, x + rr, y + rr, fill=mix(BG, "#6a3cc8", 0.10 + 0.06 * k), outline="", stipple="gray25")
+        edge = "#d8c4ff" if st == "ready" else ("#b48cff" if st == "owned" else "#5a4a80")
+        cv.create_oval(x - r * (1 + 0.15 * lift), y - r * (1 + 0.15 * lift), x + r * (1 + 0.15 * lift), y + r * (1 + 0.15 * lift), fill="#020106", outline=edge, width=3 if st == "ready" else 2)
+        if st == "ready":
+            hr = 4 + 6 * glow
+            cv.create_oval(x - r - hr, y - r - hr, x + r + hr, y + r + hr, outline=mix("#b48cff", "#ffffff", 0.4), width=2)
+        n = 14 if lod else 34
+        for i in range(n):
+            ph = (now * (0.22 + 0.05 * (i % 5)) + i * 0.6180339) % 1.0            # 0 = far out, 1 = in the middle
+            ang = i * 2.399963 + ph * 5.5 * (1 if i % 2 else -1) + now * 0.3
+            rad = r * 2.4 * (1.0 - ph) ** 1.4 + 2
+            px, py = x + math.cos(ang) * rad, y + math.sin(ang) * rad * 0.9
+            sz = max(1.0, (3.0 - 2.0 * ph) * (0.6 + 0.4 * max(0.5, 1.0)))
+            col = mix("#b48cff" if i % 3 else "#ffffff", "#020106", ph ** 2)
+            cv.create_rectangle(px - sz, py - sz, px + sz, py + sz, fill=col, outline="")
+        if not lod:
+            cv.create_text(x, y + r + 16, text="THE THRESHOLD" if st != "owned" else "OPEN", fill="#d8c4ff" if st != "far" else "#5a4a80", font=(FONT, max(7, int(8 * self.zoom + 3)), "bold"))
+            if st in ("ready", "reach"):
+                cv.create_text(x, y + r + 30, text=str(su.NODES[su.TRANSCEND_NODE]["cost"]), fill="#ffe9a8" if st == "ready" else "#8a80a8", font=(FONT, max(7, int(8 * self.zoom + 2)), "bold"))
 
     def _web_motion(self, e):
         if self._drag and self._drag["moved"]:
@@ -767,13 +799,18 @@ class SlotsShop(tk.Frame):
         P = self.world_to_screen
         owned = set(m.nodes) | {su.CENTER}
         for nid in owned:                                                      # a soft glow round every node you own
+            if nid == su.CENTER and self.void_core():
+                continue
             n = su.NODES[nid]
             gx, gy = P(n["x"], n["y"])
             gr = (26 if nid != su.CENTER else 60) * z
             cv.create_oval(gx - gr, gy - gr, gx + gr, gy + gr, fill=mix(BG, n["color"], 0.16), outline="", stipple="gray25")
         # the threads between the nodes
         edges = su.node_edges()
+        void = self.void_core()
         for i, (a, b) in enumerate(edges):
+            if su.TRANSCEND_NODE in (a, b):                                       # (it sits in the core: no thread)
+                continue
             na, nb = su.NODES[a], su.NODES[b]
             x0, y0 = P(na["x"], na["y"])
             x1, y1 = P(nb["x"], nb["y"])
@@ -822,6 +859,13 @@ class SlotsShop(tk.Frame):
         for nid, n in su.NODES.items():
             x, y = P(n["x"], n["y"])
             if x < -40 or y < -40 or x > w + 40 or y > h + 40:
+                continue
+            if (nid == su.CENTER and void) or (nid == su.TRANSCEND_NODE and not void):
+                continue
+            if nid == su.TRANSCEND_NODE:
+                vr = max(8.0, 0.3 * su.FIRST * z)                                # (the particles reach 2.4 x this: never to the first nodes, 84 away)
+                self._draw_void(cv, x, y, vr, now, self.node_state(nid), lod, self._hov.get(nid, 0.0))
+                self._node_boxes[nid] = (x, y, vr)
                 continue
             st = self.node_state(nid)
             col = n["color"]
@@ -1096,7 +1140,7 @@ class SlotsShop(tk.Frame):
             cv.create_image(w / 2, y + 60, image=self.photo("n_transcend", 6, "locked"))
             cv.create_text(w / 2, y + 150, text="This is locked.", fill="#d8dcec", font=(FONT, 13, "bold"))
             cv.create_text(w / 2, y + 178, width=min(560, w - 40), justify="center", fill=DIM, font=(FONT, 10),
-                           text="At the far end of the prestige web there is one last node: The Threshold (%d Clover tokens). It opens Transcend: a reset of everything, "
+                           text="Own every node of the prestige web and the core turns into a void: The Threshold (%d Clover tokens) is what is left to buy there. It opens Transcend: a reset of everything, "
                                 "prestige included, for Aether, which buys 10 Aether upgrades that stay for ever." % su.TRANSCEND_COST)
             self.hits.append((w / 2 - 100, y + 215, w / 2 + 100, y + 247, "web", None))
             self._button(cv, w / 2 - 100, y + 215, w / 2 + 100, y + 247, "Open the prestige web", True, False)
@@ -1105,7 +1149,7 @@ class SlotsShop(tk.Frame):
         can = m.can_transcend()
         info = ("Transcending now gives %d Aether (half the square root of the Clover tokens you earned this cycle: you have %d; 100 give 5, 400 give 10)." % (gain, m.claimed)) \
             if can else ("You need more Clover tokens this cycle to earn Aether (%d now; 4 give your first Aether)." % m.claimed
-                         if m.pbonus()["transcend"] else "Buy The Threshold in the prestige web to transcend again (it was reset).")
+                         if m.pbonus()["transcend"] else "Own every node of the prestige web again and buy The Threshold in the void of the core to transcend again (it was reset).")
         cv.create_text(pad, y, anchor="nw", width=w - 2 * pad - 250, fill="#d8dcec", font=(FONT, 10), text=info)
         cv.create_text(pad, y + 44, anchor="nw", width=w - 2 * pad - 250, fill=DIM, font=(FONT, 9),
                        text="It resets: credits, upgrades, the prestige web, Clover tokens and ascensions.  It keeps: Aether, the Aether upgrades, skins, effects, unlocks and achievements.")

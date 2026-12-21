@@ -583,7 +583,7 @@ def _build_web():
     rng = random.Random(20261221)
     names = [b[0] for b in BRANCHES]
     nodes = {CENTER: {"id": CENTER, "name": "The Core", "branch": -1, "ring": 0, "x": 0.0, "y": 0.0, "cost": 0, "effect": ("none", 0),
-                      "desc": "Where every ascension starts. Three nodes touch the core: Pocket change, the Greenhouse and the Fishing licence. Everything else grows out of them.",
+                      "desc": "Where every ascension starts. Three nodes touch the core: Pocket change, the Greenhouse and the Fishing licence. Everything else grows out of them. When every node is yours, the core turns into a void.",
                       "links": [], "color": "#ffffff", "coins": 0, "permanent": False, "extra": ()}}
     # 1. the nodes and their parents
     parent = {}
@@ -669,14 +669,10 @@ def _build_web():
         a = ang[nid] + rng.uniform(-0.01, 0.01)
         n["x"], n["y"] = r * math.cos(a), r * math.sin(a)
     _spread(nodes, 62.0)
-    # the last node, far out, beyond the end of the Fortune arm: the way to transcend
-    end = nodes["n0_8"]
-    ex, ey = end["x"], end["y"]
-    ln = math.hypot(ex, ey)
-    fx, fy = ex / ln * (ln + 130), ey / ln * (ln + 130)
-    nodes[TRANSCEND_NODE] = {"id": TRANSCEND_NODE, "name": "The Threshold", "branch": -2, "ring": RINGS + 1, "x": fx, "y": fy, "cost": TRANSCEND_COST,
-                             "effect": ("transcend", 1), "desc": "Beyond the web, past the end of the Fortune arm: this opens the Transcend screen (a last reset for Aether and the 10 Aether upgrades).",
-                             "links": ["n0_8"], "color": "#ffffff", "coins": sfi.THRESHOLD_COINS, "permanent": False, "extra": ()}
+    # the last node sits IN the core: once every other node of the web is yours the core turns into a void and The Threshold is what is left to buy there
+    nodes[TRANSCEND_NODE] = {"id": TRANSCEND_NODE, "name": "The Threshold", "branch": -2, "ring": RINGS + 1, "x": 0.0, "y": 0.0, "cost": TRANSCEND_COST,
+                             "effect": ("transcend", 1), "desc": "The core has turned into a void. Buying this opens the Transcend screen (a last reset for Aether and the 10 Aether upgrades).",
+                             "links": [CENTER], "color": "#b48cff", "coins": sfi.THRESHOLD_COINS, "permanent": False, "extra": ()}
     adj = {nid: set() for nid in nodes}
     for nid, n in nodes.items():
         for o in n["links"]:
@@ -698,8 +694,15 @@ def node_edges():
     return out
 
 
+def void_open(owned):
+    """True when every node of the web (but The Threshold) is owned: the core is a void then, and The Threshold sits in it."""
+    return all(n in owned for n in NODES if n not in (CENTER, TRANSCEND_NODE))
+
+
 def can_reach(owned, nid):
-    """True when node `nid` is next to the core or to a node in `owned`."""
+    """True when node `nid` is next to the core or to a node in `owned` (The Threshold: when all the others are owned)."""
+    if nid == TRANSCEND_NODE:
+        return void_open(owned)
     return any(o == CENTER or o in owned for o in ADJ[nid])
 
 

@@ -27,4 +27,5 @@ CHANGED
 - Slot machine > the slot machine page header (credits and income) sits under the tabs so it never runs off the screen, and trinket and blessing icons were redrawn.
 - Slot machine > biggest bet and the cost of a spin follow the number of patterns that are on.
 - Slot machine > Prestige web: redone so it is easy to read. Only three nodes touch the core (Pocket change, the Greenhouse and the Fishing licence) and everything else grows out of those: Crafting after the Garden, the Shrine after Crafting, Powerups after Automation and so on, so the web opens up as you play. The 'stronger' and 'unlock' lines are one tree now, no thread crosses another one or runs through a node, and it is still a spider web.
+- Slot machine > The Threshold (the Transcend node) is no longer a node at the end of an arm. Once you own every other node of the Prestige web, the core in the middle turns into a void that pulls in purple and white specks, and The Threshold is bought there.
 - Slot machine > the Garden screen is much smoother (the backdrop is drawn once instead of thousands of times a second).
