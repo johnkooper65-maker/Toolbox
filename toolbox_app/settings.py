@@ -339,6 +339,11 @@ class SettingsWindow:
                                              self.SNOW_CHOICES, launcher.look_settings()["snow"],
                                              lambda v: launcher.set_look_setting(snow=v))
         self.snow_box = _b
+        box = _card(body, "Customization hub")
+        tk.Label(box, text="The colours, the clock, cursor skins and trails and the logo in one place, with previews and sorting, and what the ones you have not unlocked yet need. "
+                 "(Light or dark, snow and the search bar are the switches in this page.)", font=(UI, 9), fg="#666666", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(0, 6))
+        self.hub_btn = tk.Button(box, text="Open the Customization hub", font=(UI, 10, "bold"), padx=14, pady=4, command=self.open_hub)
+        self.hub_btn.pack(anchor="w")
         box = _card(body, "Search bar")
         self.search_sw = _switch_row(box, "Show the search bar",
                                      "The bar with the rainbow at the bottom of the menu (the top in the list view). "
@@ -2374,6 +2379,19 @@ class SettingsWindow:
 
     def set_dark(self, is_dark):
         self.app.set_look(mode="dark" if is_dark else "light")
+
+    def open_hub(self):
+        from toolbox_app.tools import customization_ui
+        hub = customization_ui.open_hub(self.app, self.dlg)
+        hub.on_change = self._hub_changed
+
+    def _hub_changed(self):
+        """Something was changed in the Customization hub: the marks on this page follow."""
+        for fn in (self.refresh_marks, self._clock_marks):
+            try:
+                fn()
+            except (tk.TclError, AttributeError, KeyError):
+                pass
 
     def pick_scheme(self, name):
         self.app.set_look(scheme=name)

@@ -10,6 +10,8 @@ permanent. prestige_bonus(nodes) adds them up."""
 import math
 import random
 
+from toolbox_app import slots_fish as sfi
+
 PRICE_TOP = 999 * 10 ** 69                                  # the price of the last upgrade: 999 duovigintillion (the Omega machine)
 
 
@@ -129,6 +131,37 @@ NEW_FAMILIES = (
 )
 
 
+# 36.2: upgrades with their own rules instead of plain percentages (first price, last price, value per tier)
+#            key        name                icon      tiers first   last    effect key    value  text of one tier
+MECH_FAMILIES = (
+    ("rowpay", "Row specialist", "rows", 6, 3000, 4e8, "row_pct", 0.04, "Rows pay {p}% more"),
+    ("diagpay", "Diagonal ace", "diag", 6, 9000, 2e9, "diag_pct", 0.05, "Diagonals and the other zigzag patterns pay {p}% more"),
+    ("colpay", "Column crusher", "columns", 6, 15000, 9e9, "col_pct", 0.05, "Vertical matches (columns) pay {p}% more"),
+    ("pitytune", "Pity tuner", "dice", 5, 20000, 5e11, "pity_pct", 0.25, "The soft pity luck boost is {p}% stronger"),
+    ("sevenspins", "Seven heaven", "seven", 5, 1e6, 2e13, "seven_spins", 1, "A winning pattern of sevens also gives {v} free spin(s)"),
+    ("bellsecs", "Bell tip", "bell", 6, 5e5, 9e12, "bell_secs", 2, "Every winning pattern of bells also pays {v} seconds of your income"),
+    ("afterbuy", "Shopper's luck", "bag", 6, 4e4, 6e15, "after_buy", 0.25, "After you buy an upgrade, your next win pays {p}% more"),
+)
+
+
+# Upgrades that belong to something the prestige web opens (36.2): they are not shown (and cannot be bought) until it is open. gate: "power" (a Powerups node
+# was bought), "craft" (the Workbench), "garden" (the Greenhouse) or "fish" (the Fishing licence). Same columns as MECH_FAMILIES plus the gate.
+GATED_FAMILIES = (
+    ("orbcoil", "Orb coil", "orb", 6, 2e6, 2e15, "pu_rate", 0.10, "Power-ups show up {p}% more often", "power"),
+    ("orbtank", "Orb tank", "hourglass", 6, 5e6, 5e15, "pu_time", 0.08, "Power-ups last {p}% longer", "power"),
+    ("orbamp", "Orb amplifier", "bolt", 5, 2e7, 1e16, "pu_power", 0.06, "Power-ups are {p}% stronger", "power"),
+    ("bench", "Better bench", "n_craft", 6, 1e8, 1e17, "craft_speed", 0.08, "Crafting is {p}% faster", "craft"),
+    ("bulk", "Bulk parts", "bag", 5, 3e8, 3e16, "craft_save", 0.02, "Trinkets need {p}% fewer materials (up to 60% in all)", "craft"),
+    ("polish", "Trinket polish", "star", 6, 5e8, 5e17, "trinket_power", 0.03, "Worn trinkets are {p}% stronger", "craft"),
+    ("gsoil", "Rich soil", "sprout", 6, 1e7, 1e16, "garden_yield", 0.05, "Harvests are {p}% bigger", "garden"),
+    ("gwater", "Sprinklers", "umbrella", 6, 2e7, 2e16, "garden_speed", 0.06, "The garden grows {p}% faster", "garden"),
+    ("fbox", "Tackle box", "n_fish", 5, 5e7, 5e16, "fish_luck", 0.04, "Rare fish are {p}% more likely", "fish"),
+    ("fmonger", "Fishmonger", "fcoin", 5, 1e8, 1e17, "fish_coin", 0.05, "Fish sell for {p}% more", "fish"),
+)
+# the older Power-up upgrades only make sense with orbs, so they are gated too
+GATE_OF_FAMILY = {"puradar": "power", "pubattery": "power", "pucore": "power"}
+
+
 # New symbols for the reels (upgrades): (symbol, upgrade name, icon, price, text). Every one has to be bought after the one before it.
 SYMBOL_UPGRADES = (
     ("star", "Star symbol", "star", 4000, "A Star joins the reels: three in a row pay 350 times the bet on that pattern."),
@@ -140,6 +173,9 @@ SYMBOL_UPGRADES = (
 
 def _describe(text, v):
     return text.format(v=fmt(v), p=("%g" % round(v * 100, 2)), r=("%g" % round(v * 100, 3)))
+
+
+GATE_TEXT = {"power": "a Powerups node is bought", "craft": "you have a Workbench", "garden": "the Greenhouse is open", "fish": "Fishing is open"}
 
 
 def _build():
@@ -185,6 +221,30 @@ def _build():
             ups.append({"id": uid, "family": key, "tier": t + 1, "name": "%s %s" % (name, roman(t + 1)), "icon": icon, "kind": "plain",
                         "cost": cost, "effect": (eff, per), "requires": prev, "desc": _describe(text, per) + "."})
             prev = uid
+    for key, name, icon, tiers, first, last, eff, per, text in MECH_FAMILIES:
+        growth = (float(last) / float(first)) ** (1.0 / (tiers - 1))
+        prev = None
+        for t in range(tiers):
+            cost = _r2(first * growth ** t)
+            uid = "%s_%d" % (key, t + 1)
+            ups.append({"id": uid, "family": key, "tier": t + 1, "name": "%s %s" % (name, roman(t + 1)), "icon": icon, "kind": "plain",
+                        "cost": cost, "effect": (eff, per), "requires": prev, "desc": _describe(text, per) + "."})
+            prev = uid
+    for key, name, icon, tiers, first, last, eff, per, text, gate in GATED_FAMILIES:
+        growth = (float(last) / float(first)) ** (1.0 / (tiers - 1))
+        prev = None
+        for t in range(tiers):
+            cost = _r2(first * growth ** t)
+            uid = "%s_%d" % (key, t + 1)
+            ups.append({"id": uid, "family": key, "tier": t + 1, "name": "%s %s" % (name, roman(t + 1)), "icon": icon, "kind": "plain",
+                        "cost": cost, "effect": (eff, per), "requires": prev, "desc": _describe(text, per) + ".", "gate": gate})
+            prev = uid
+    ups.append({"id": "vertical", "family": "vertical", "tier": 1, "name": "Vertical matches", "icon": "columns", "kind": "plain", "cost": _r2(6000),
+                "effect": ("vertical", 1), "requires": None,
+                "desc": "Columns count as winning patterns too: three or more of a kind going down a reel pay. More patterns also cost more per spin."})
+    ups.append({"id": "hairtrigger", "family": "pitytune", "tier": 6, "name": "Hair trigger", "icon": "dice", "kind": "plain", "cost": _r2(2e8),
+                "effect": ("pity_early", 1), "requires": "pitytune_3",
+                "desc": "The soft pity luck boost already starts after one dead spin instead of two."})
     prev = None
     for sym, name, icon, cost, text in SYMBOL_UPGRADES:
         uid = "sym_" + sym
@@ -197,6 +257,10 @@ def _build():
     ups.sort(key=lambda u: (u["cost"], u["id"]))
     for n, u in enumerate(ups):
         u["n"] = n
+        if "gate" not in u:
+            u["gate"] = GATE_OF_FAMILY.get(u["family"])
+        elif u["gate"]:
+            u["desc"] += " (Shown once %s.)" % GATE_TEXT[u["gate"]]
     return ups
 
 
@@ -212,7 +276,9 @@ def bonus(owned):
          "income_pct": 0.0, "income_flat": 0.0, "omega": 0,
          "sym_diamond": 0.0, "sym_seven": 0.0, "sym_bar": 0.0, "sym_bell": 0.0, "sym_fruit": 0.0, "combo": 0.0, "streak": 0.0, "comeback": 0.0,
          "free_spin": 0.0, "jackpot": 0.0, "discount": 0.0, "token_pct": 0.0, "pu_rate": 0.0, "pu_time": 0.0, "pu_power": 0.0, "collector": 0.0,
-         "industry": 0.0, "refund": 0.0, "offline_pct": 0.0, "per_ascension": 0.0}
+         "industry": 0.0, "refund": 0.0, "offline_pct": 0.0, "per_ascension": 0.0,
+         "vertical": 0, "row_pct": 0.0, "diag_pct": 0.0, "col_pct": 0.0, "pity_pct": 0.0, "pity_early": 0, "seven_spins": 0, "bell_secs": 0.0, "after_buy": 0.0,
+         "craft_speed": 0.0, "craft_save": 0.0, "trinket_power": 0.0, "garden_yield": 0.0, "garden_speed": 0.0, "fish_luck": 0.0, "fish_coin": 0.0}
     for sym in ("star", "horseshoe", "heart", "crown", "ruby", "comet"):
         b["add_" + sym] = 0
     for uid in owned:
@@ -231,15 +297,24 @@ def locked_by(owned, uid):
 
 
 # ================================================================ the prestige web
-TOKEN_DIVISOR = 1e12                                        # tokens = (all the credits ever earned / this) ^ (1/3)
+TOKEN_DIVISOR = 1e11                                        # the first Clover token needs this many credits earned in all
+TOKEN_GROWTH = 1.35                                         # and every next token costs this many times more than the one before (36.2: exponential)
 TOKEN_PER_LIFETIME = 0.02                                   # every token ever earned adds 2% to the income
 
 
 def tokens_for(lifetime, token_pct=0.0):
-    """The Clover tokens that all the credits earned so far (over all runs) are worth."""
-    if lifetime <= TOKEN_DIVISOR:
+    """The Clover tokens that all the credits earned so far (over all runs) are worth. Token k costs TOKEN_DIVISOR x TOKEN_GROWTH^(k-1) credits earned in
+    all, so ascending late gives several at once, but every one is dearer than the one before. The Token magnet etc. multiply the number."""
+    if lifetime < TOKEN_DIVISOR:
         return 0
-    return int(math.floor(((lifetime / TOKEN_DIVISOR) ** (1.0 / 3.0)) * (1.0 + token_pct)))
+    n = math.log(lifetime * (TOKEN_GROWTH - 1.0) / TOKEN_DIVISOR + 1.0) / math.log(TOKEN_GROWTH)
+    return int(math.floor((n + 1e-9) * (1.0 + token_pct)))
+
+
+def credits_for_token(k):
+    """The credits earned in all that token number k (1, 2, 3 ...) needs, before any bonus."""
+    k = max(1, int(k))
+    return TOKEN_DIVISOR * (TOKEN_GROWTH ** k - 1.0) / (TOKEN_GROWTH - 1.0)
 
 
 # the 8 branches of the web: (name, colour, effect key, value of the ring-n node)
@@ -257,8 +332,12 @@ BRANCHES = (
     ("Spark", "#e066ff", "spark", (0.005, 0.002, 0.005, 0.003, 0.010, 0.004, 0.015, 0.008)),
     ("Grid", "#ff8a5c", "grid", (1, 1, 1, 1, 1, 1, 1, 1)),
     ("Garden", "#7bd66b", "garden", (1, 1, 1, 1, 1, 1, 1, 1)),
+    ("Fishing", "#3ad0d8", "fish", (1, 1, 1, 1, 1, 1, 1, 1)),
+    ("Powerups", "#ffb020", "powerup", (1, 1, 1, 1, 1, 1, 1, 1)),
+    ("Crafting", "#d9a066", "craft", (1, 1, 1, 1, 1, 1, 1, 1)),
+    ("Shrine", "#ffe08a", "gacha", (1, 1, 1, 1, 1, 1, 1, 1)),
 )
-RING_COST = (1, 2, 4, 7, 12, 20, 35, 60)                    # tokens for the nodes of ring 1..8
+RING_COST = (1, 2, 3, 5, 8, 13, 21, 34)                     # tokens for the nodes of ring 1..8
 RINGS = 8
 BRANCH_NAMES = tuple(b[0] for b in BRANCHES)
 AUTO_TEXT = ("Auto lever: the machine pulls its own lever every 4 seconds (a switch in the shop)",
@@ -282,10 +361,31 @@ NODE_NAMES = {
     "Trade": ("Coupon", "Haggle", "Bulk deal", "Wholesale", "Auction", "Monopoly", "Cartel", "Free market"),
     "Spark": ("Twinkle", "Glitter", "Shimmer", "Glow", "Flare", "Nova", "Blaze", "Starfall"),
     "Garden": ("Greenhouse", "Raised soil", "Grow lamps", "Pollinators", "Wider fields", "Sun dial", "Heirloom seeds", "Eden"),
+    "Fishing": ("Fishing licence", "Sharp hooks", "Fish market", "Stock exchange", "Robo-angler", "Currency swap", "Night nets", "Poseidon's gift"),
+    "Powerups": ("Orb radar", "Lucky lantern", "Flash sale", "Frenzy engine", "Time warp", "Vault orb", "Ticket orb", "Orb apex"),
+    "Shrine": ("Wishing well", "Offering bowl", "Second altar", "Prayer beads", "Devotion", "Third altar", "Starlight", "Heaven's gate"),
+    "Crafting": ("Workbench", "Sharp tools", "Smith's eye", "Spare parts", "Master forge", "Enchanting table", "Rune carving", "Legendary forge"),
     "Grid": ("Fourth row", "Fourth reel", "Fifth reel", "Fifth row", "Ruby symbol", "Sixth reel", "Seventh reel", "Comet symbol"),
 }
 GARDEN_EFFECTS = {1: ("garden", 1), 2: ("garden_plots", 3), 3: ("garden_speed", 0.25), 4: ("garden_mut", 0.08), 5: ("garden_plots", 3),
                   6: ("garden_speed", 0.5), 7: ("garden_yield", 0.5), 8: ("garden_speed", 1.0)}
+# Fishing (36.2): the licence opens the Fishing tab for good, the Stock exchange opens the market, the Currency swap opens the exchange of Fish coins for credits
+FISH_EFFECTS = {1: ("fish_open", 1), 2: ("fish_speed", 0.10), 3: ("fish_coin", 0.25), 4: ("fish_stocks", 1), 5: ("fish_auto", 0.30),
+                6: ("fish_exchange", 1), 7: ("fish_offline", 0.25), 8: ("fish_luck", 1.50)}
+FISH_EXTRA = {4: (("fish_market", 0.05),), 6: (("fish_xchg", 0.50),), 1: (("fish_luck", 0.15),)}
+# Powerups (36.2): every node opens one kind of power-up (the orbs only show up for the kinds that were opened), the later ones are the stronger ones
+POWER_EFFECTS = {1: ("pu_unlock", "cash"), 2: ("pu_unlock", "lucky"), 3: ("pu_unlock", "sale"), 4: ("pu_unlock", "frenzy"), 5: ("pu_unlock", "warp"),
+                 6: ("pu_unlock", "vault"), 7: ("pu_unlock", "spins"), 8: ("pu_power", 0.5)}
+POWER_EXTRA = {8: (("pu_rate", 0.5),)}
+# Crafting (36.2): the Workbench opens the crafting page (it needs the Greenhouse); the others make crafting faster and cheaper and open rarer trinkets
+CRAFT_EFFECTS = {1: ("craft", 1), 2: ("craft_speed", 0.5), 3: ("craft_tier", 2), 4: ("craft_save", 0.15), 5: ("craft_tier", 3),
+                 6: ("trinket_power", 0.25), 7: ("craft_tier", 4), 8: ("craft_tier", 5)}
+CRAFT_EXTRA = {8: (("trinket_power", 0.25),)}
+# Shrine (36.2): the Wishing well opens the Shrine (a gacha of divine blessings); the others give more tickets, more places for blessings, a kinder pity and stronger blessings
+GACHA_EFFECTS = {1: ("gacha", 1), 2: ("gacha_ticket", 0.5), 3: ("gacha_slot", 2), 4: ("gacha_pity", 10), 5: ("gacha_power", 0.25), 6: ("gacha_slot", 3),
+                 7: ("gacha_rate", 0.5), 8: ("gacha_free", 0.10)}
+GACHA_EXTRA = {8: (("gacha_power", 0.25),)}
+PERMANENT = ("n12_1", "n13_1")                              # nodes that a Transcend does not take away: the Greenhouse and the Fishing licence
 GRID_EFFECTS = {1: "grid_rows", 2: "grid_cols", 3: "grid_cols", 4: "grid_rows", 5: "add_ruby", 6: "grid_cols", 7: "grid_cols", 8: "add_comet"}
 TRANSCEND_NODE = "xfinal"
 TRANSCEND_COST = 100
@@ -305,6 +405,14 @@ def _node_effect(b, ring):
         return ({1: "pu_rate", 4: "pu_rate", 7: "pu_rate", 2: "pu_time", 5: "pu_time", 8: "pu_time", 3: "pu_power", 6: "pu_power"}[ring], v)
     if key == "garden":                                     # the garden: the greenhouse (opens it), more plots, faster growth, rare seeds, bigger harvests
         return GARDEN_EFFECTS[ring]
+    if key == "fish":                                       # fishing: the licence, faster bites, more Fish coins, the stock market, the auto-fisher, the exchange, night nets
+        return FISH_EFFECTS[ring]
+    if key == "powerup":
+        return POWER_EFFECTS[ring]
+    if key == "craft":
+        return CRAFT_EFFECTS[ring]
+    if key == "gacha":
+        return GACHA_EFFECTS[ring]
     if key == "grid":                                       # a taller grid, more reels, and two more symbols
         return (GRID_EFFECTS[ring], 1)
     if key == "spark":                                      # odd rings: free spins, even rings: jackpot chance
@@ -317,6 +425,15 @@ SYMBOL_PAY = {"star": 350, "horseshoe": 850, "heart": 1000, "crown": 5200, "ruby
 
 def _sym_pay(sym):
     return SYMBOL_PAY[sym]
+
+
+POWER_TEXT = {"cash": "Opens power-up orbs, starting with the Cash drop (some seconds of your income, right now).",
+              "lucky": "Opens the Lucky streak orb: every win pays more for a while.",
+              "sale": "Opens the Flash sale orb: every upgrade costs less for a while.",
+              "frenzy": "Opens the Frenzy orb: your income is multiplied for a while.",
+              "warp": "Opens the Time warp orb: 10 minutes of your income, right now.",
+              "vault": "Opens the Vault orb: a whole hour of your income, right now.",
+              "spins": "Opens the Free spins orb: a few spins that cost nothing."}
 
 
 def _node_text(b, ring, eff):
@@ -359,6 +476,52 @@ def _node_text(b, ring, eff):
         return "Harvests have a %g%% bigger chance of a seed of a rarer crop." % round(v * 100, 2)
     if k == "garden_yield":
         return "Every harvest is %g%% bigger." % round(v * 100, 2)
+    if k == "fish_open":
+        return "Opens the Fishing tab: catch exotic fish, sell them for Fish coins. Fishing stays open for ever, also after a Transcend."
+    if k == "fish_stocks":
+        return "Opens the Stock market in the Fishing tab (and stocks sell for 5% more)."
+    if k == "fish_exchange":
+        return "Opens the exchange: one Fish coin turns into 0.01% of your credits (and 50% more than that)."
+    if k == "pu_unlock":
+        return POWER_TEXT[v]
+    if k == "gacha":
+        return "Opens the Shrine: wish for divine blessings with the Wish tickets you find (big wins, fishing treasure, harvests). One blessing can be used at first; each has a price too."
+    if k == "gacha_ticket":
+        return "Wish tickets turn up %g%% more often (big wins, treasure chests, harvests)." % round(v * 100, 2)
+    if k == "gacha_slot":
+        return "A %s place for a blessing at the Shrine (%d places in all)." % ("second" if v == 2 else "third", v)
+    if k == "gacha_pity":
+        return "The 5-star soft pity starts %d wishes sooner." % v
+    if k == "gacha_power":
+        return "Blessings give %g%% more of the good they do (the price stays)." % round(v * 100, 2)
+    if k == "gacha_rate":
+        return "The base chance of a 5-star is %g%% higher." % round(v * 100, 2)
+    if k == "gacha_free":
+        return "%g%% of the wishes cost no ticket." % round(v * 100, 2)
+    if k == "craft":
+        return "Opens the Crafting page: build trinkets from garden materials. Three trinkets can be worn at a time. Needs the Greenhouse."
+    if k == "craft_speed":
+        return "Crafting is %g%% faster." % round(v * 100, 2)
+    if k == "craft_tier":
+        return "You can craft %s trinkets." % ("uncommon", "rare", "epic", "legendary")[v - 2]
+    if k == "craft_save":
+        return "Crafting uses %g%% fewer materials." % round(v * 100, 2)
+    if k == "trinket_power":
+        return "Worn trinkets are %g%% stronger." % round(v * 100, 2)
+    if k == "fish_luck":
+        return "Rare fish are %g%% more likely." % round(v * 100, 2)
+    if k == "fish_speed":
+        return "Fish bite %g%% sooner." % round(v * 100, 2)
+    if k == "fish_coin":
+        return "Every fish sells for %g%% more Fish coins." % round(v * 100, 2)
+    if k == "fish_market":
+        return "Stocks sell for %g%% more." % round(v * 100, 2)
+    if k == "fish_auto":
+        return "The auto-fisher is %g%% faster." % round(v * 100, 2)
+    if k == "fish_xchg":
+        return "Fish coins turn into %g%% more credits." % round(v * 100, 2)
+    if k == "fish_offline":
+        return "The night net catches %g%% more while the Toolbox is closed." % round(v * 100, 2)
     if k == "grid_rows":
         return "The grid gets one more row, and with it new patterns."
     if k == "grid_cols":
@@ -399,22 +562,28 @@ def _spread(nodes, gap, rounds=80):
             break
 
 
+ARM_ORDER = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 13, 14, 16)     # the arms around the core, in order (Crafting sits next to the Garden arm that it grows from)
+
+
 def _build_web():
     """The web is scattered like a galaxy: every branch is a curved arm, and every node sits a little off its place (always the same, a fixed seed)."""
-    rng = random.Random(20261220)
+    rng = random.Random(20261221)
     nodes = {CENTER: {"id": CENTER, "name": "The Core", "branch": -1, "ring": 0, "x": 0.0, "y": 0.0, "cost": 0, "effect": ("none", 0),
                       "desc": "Where every ascension starts. Spend your Clover tokens on the nodes next to it, and then next to those.",
-                      "links": [], "color": "#ffffff"}}
+                      "links": [], "color": "#ffffff", "coins": 0, "permanent": False, "extra": ()}}
     nb = len(BRANCHES)
-    for b in range(nb):
-        base = -math.pi / 2 + 2 * math.pi * b / nb + rng.uniform(-0.09, 0.09)
+    names = [b[0] for b in BRANCHES]
+    garden_b = names.index("Garden")
+    for slot_i, b in enumerate(ARM_ORDER):
+        nm = BRANCHES[b][0]
+        base = -math.pi / 2 + 2 * math.pi * slot_i / nb + rng.uniform(-0.09, 0.09)
         twist = rng.choice((-1, 1)) * rng.uniform(0.05, 0.10)
-        prev = CENTER
+        prev = CENTER if nm != "Crafting" else "n%d_1" % garden_b           # (the Crafting arm grows out of the Greenhouse)
+        push = 1.0 if nm == "Crafting" else 0.0                              # (and starts a ring farther out)
         for ring in range(1, RINGS + 1):
-            r = 70 + ring * 62 + rng.uniform(-14, 14)
+            r = 70 + (ring + push) * 62 + rng.uniform(-14, 14)
             ang = base + twist * ring + rng.uniform(-0.06, 0.06) * (1 + ring / 4.0)
             eff = _node_effect(b, ring)
-            nm = BRANCHES[b][0]
             if nm == "Automation":
                 name = AUTO_NAMES[ring - 1]
             elif nm == "Machine":
@@ -422,22 +591,38 @@ def _build_web():
             else:
                 name = NODE_NAMES[nm][ring - 1]
             nid = "n%d_%d" % (b, ring)
+            extra = {"Fishing": FISH_EXTRA, "Powerups": POWER_EXTRA, "Crafting": CRAFT_EXTRA, "Shrine": GACHA_EXTRA}.get(nm, {}).get(ring, ())
+            coins = sfi.node_coins(ring) if nm == "Fishing" else sfi.other_node_coins(ring)
             nodes[nid] = {"id": nid, "name": name, "branch": b, "ring": ring, "x": r * math.cos(ang), "y": r * math.sin(ang),
                           "cost": RING_COST[ring - 1], "effect": eff, "desc": _node_text(b, ring, eff), "links": [prev],
-                          "color": BRANCHES[b][1]}
+                          "color": BRANCHES[b][1], "coins": coins, "permanent": nid in PERMANENT, "extra": tuple(extra)}
+            if nm == "Fishing" and ring == 6:
+                nodes[nid]["desc"] = "Opens the exchange: one Fish coin turns into 0.01% of your credits (50% more with this node)."
+            if nm == "Fishing" and ring == 1:
+                nodes[nid]["desc"] += " Rare fish are 15% more likely."
+            if nm == "Powerups" and ring == 8:
+                nodes[nid]["desc"] = "Every power-up is 50% stronger and orbs show up 50% more often."
+            if nm == "Shrine" and ring == 8:
+                nodes[nid]["desc"] += " Blessings give 25% more good too."
+            if nm == "Crafting" and ring == 8:
+                nodes[nid]["desc"] += " Worn trinkets are 25% stronger too."
+            if nid in PERMANENT:
+                nodes[nid]["desc"] += " A Transcend does not take this node away."
+            if coins:
+                nodes[nid]["desc"] += "  (Costs %s Fish coins too.)" % format(coins, ",")
             prev = nid
     _spread(nodes, 72.0)
     # the strands of the web: neighbouring arms are tied together on rings 2, 4, 6 and 8, and here and there on the others
-    for b in range(nb):
-        c = (b + 1) % nb
+    for k in range(nb):
+        b, c = ARM_ORDER[k], ARM_ORDER[(k + 1) % nb]
         for ring in range(2, RINGS + 1):
             if ring % 2 == 0 or rng.random() < 0.35:
                 nodes["n%d_%d" % (b, ring)]["links"].append("n%d_%d" % (c, ring))
     # the last node, far out: the way to transcend (next to the outer node of every arm)
-    fx, fy = 0.0, -(70 + (RINGS + 1) * 62 + 90)
+    fx, fy = 0.0, -(70 + (RINGS + 2) * 62 + 90)
     nodes[TRANSCEND_NODE] = {"id": TRANSCEND_NODE, "name": "The Threshold", "branch": -2, "ring": RINGS + 1, "x": fx, "y": fy, "cost": TRANSCEND_COST,
                              "effect": ("transcend", 1), "desc": "Beyond the web: this opens the Transcend screen (a last reset for Aether and the 10 Aether upgrades).",
-                             "links": ["n%d_8" % b for b in range(nb)], "color": "#ffffff"}
+                             "links": ["n%d_8" % b for b in range(nb)], "color": "#ffffff", "coins": sfi.THRESHOLD_COINS, "permanent": False, "extra": ()}
     adj = {nid: set() for nid in nodes}
     for nid, n in nodes.items():
         for o in n["links"]:
@@ -469,7 +654,11 @@ def prestige_bonus(owned):
          "machine": 0.0, "machine_nodes": 0, "auto": 0, "lever": 0, "autobuy": False, "offline": 0.0, "offline_hours": 0,
          "pu_rate": 0.0, "pu_time": 0.0, "pu_power": 0.0, "discount": 0.0, "free_spin": 0.0, "jackpot": 0.0, "transcend": False,
          "grid_rows": 0, "grid_cols": 0, "add_ruby": 0, "add_comet": 0,
-         "garden": 0, "garden_plots": 0, "garden_speed": 0.0, "garden_mut": 0.0, "garden_yield": 0.0}
+         "garden": 0, "garden_plots": 0, "garden_speed": 0.0, "garden_mut": 0.0, "garden_yield": 0.0,
+         "fish_luck": 0.0, "fish_speed": 0.0, "fish_coin": 0.0, "fish_market": 0.0, "fish_auto": 0.0, "fish_xchg": 0.0, "fish_offline": 0.0,
+         "fish_open": 0, "fish_stocks": 0, "fish_exchange": 0, "pu_kinds": set(), "craft": 0, "craft_speed": 0.0, "craft_tier": 0, "craft_save": 0.0,
+         "trinket_power": 0.0, "breed_speed": 0.0, "gacha": 0, "gacha_slots": 1, "gacha_ticket": 0.0, "gacha_pity": 0, "gacha_power": 0.0, "gacha_rate": 0.0,
+         "gacha_free": 0.0}
     for sym in ("star", "horseshoe", "heart", "crown"):
         b["add_" + sym] = 0
     levers = []
@@ -478,8 +667,21 @@ def prestige_bonus(owned):
         if not n or nid == CENTER:
             continue
         k, v = n["effect"]
+        for ek, ev in n.get("extra", ()):
+            b[ek] += ev
         if k == "transcend":
             b["transcend"] = True
+        elif k == "pu_unlock":
+            b["pu_kinds"].add(v)
+        elif k == "craft_tier":
+            b["craft_tier"] = max(b["craft_tier"], v)
+        elif k == "gacha":
+            b["gacha"] = 1
+        elif k == "gacha_slot":
+            b["gacha_slots"] = max(b["gacha_slots"], v)
+        elif k == "craft":
+            b["craft"] = 1
+            b["craft_tier"] = max(b["craft_tier"], 1)
         elif k == "start_credits":
             b[k] += v
         elif k == "machine":

@@ -10,13 +10,16 @@ ORB_LIFE = 14.0                                     # an orb stays this long bef
 POWERUPS = {
     "frenzy": ("Frenzy", "x7", "#ffb020", 7, 30, "Income x{v} for {s} seconds."),
     "lucky": ("Lucky streak", "x2", "#7dff8a", 2, 25, "Every win pays x{v} for {s} seconds."),
-    "spins": ("Free spins", "5", "#ff6bd6", 5, 0, "The next {v} spins cost nothing."),
+    "spins": ("Free spins", "2", "#ff6bd6", 2, 0, "The next {v} spins cost nothing."),
     "cash": ("Cash drop", "$", "#ffe14a", 60, 0, "{v} seconds of your income, right now."),
     "warp": ("Time warp", ">>", "#5ad1ff", 600, 0, "{v} seconds (10 minutes) of your income, right now."),
+    "vault": ("Vault orb", "$$", "#ffd23f", 3600, 0, "{v} seconds (an hour) of your income, right now."),
     "sale": ("Flash sale", "%", "#c58bff", 50, 30, "Every upgrade costs {v}% less for {s} seconds."),
 }
-POWERUP_ORDER = ("frenzy", "lucky", "spins", "cash", "warp", "sale")
-POWERUP_WEIGHT = {"frenzy": 3, "lucky": 3, "spins": 2, "cash": 3, "warp": 1, "sale": 2}
+POWERUP_ORDER = ("cash", "lucky", "sale", "frenzy", "warp", "vault", "spins")        # in the order that the Powerups branch of the prestige web opens them
+POWERUP_WEIGHT = {"frenzy": 3, "lucky": 3, "spins": 1, "cash": 4, "warp": 2, "sale": 2, "vault": 1}
+FREE_SPIN_SHARE = 0.5                               # a free-spins orb is not as strong as the others: more power adds only this share of it per step (it was far too strong)
+FREE_SPIN_CAP = 8                                   # and it never gives more than this many spins
 
 
 def power_value(kind, strength):
@@ -28,6 +31,8 @@ def power_value(kind, strength):
         return 1 + (base - 1) * strength
     if kind == "sale":
         return min(80, int(round(base * strength)))
+    if kind == "spins":
+        return max(1, min(FREE_SPIN_CAP, int(round(base * (1.0 + (strength - 1.0) * FREE_SPIN_SHARE)))))
     return int(round(base * strength))
 
 
@@ -47,8 +52,8 @@ FINALE_AT = 10                                      # the special animation show
 
 
 def aether_gain(claimed):
-    """The Aether a Transcend gives for the Clover tokens earned in this cycle: half the square root of them (100 tokens: 5, 1,600: 20)."""
-    return int(math.sqrt(max(0, claimed)) / 2.0)
+    """The Aether a Transcend gives for the Clover tokens earned in this cycle: their square root (100 tokens: 10, 400: 20). (Tokens are rarer since 36.2.)"""
+    return int(math.sqrt(max(0, claimed)))
 
 
 # id, name, icon key, price in Aether, text, effects
@@ -127,7 +132,7 @@ UNLOCKS = (
     ("su_felt_casino", "Casino felt for the card games", "Ascend 5 times.", lambda f: f["ascensions"] >= 5),
     ("su_back_royale", "Casino royale card back", "Own 150 upgrades at the same time.", lambda f: f["best_owned"] >= 150),
     ("su_scheme_casino", "Casino colours for the Toolbox", "Own 40 nodes of the prestige web.", lambda f: f["nodes"] >= 40),
-    ("su_trail_clover", "Lucky clovers cursor trail", "Earn 1,000 Clover tokens in all.", lambda f: f["tokens_all"] >= 1000),
+    ("su_trail_clover", "Lucky clovers cursor trail", "Earn 150 Clover tokens in all.", lambda f: f["tokens_all"] >= 150),
     ("su_fx_jackpot", "Jackpot win effect", "Buy the Omega machine.", lambda f: f["golden"]),
     ("skin_ace", "Ace card faces", "Transcend once.", lambda f: f["transcends"] >= 1),
     ("su_trail_galaxy", "Galaxy cursor trail", "Transcend once.", lambda f: f["transcends"] >= 1),

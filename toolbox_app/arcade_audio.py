@@ -12,7 +12,7 @@ from toolbox_app import sfx34
 ENABLED = [True]
 VOLUME = [0.7]                                  # 0.0 - 1.0, the slider on the Mini arcade's main menu
 DEFAULT_VOLUME = 70                             # in percent
-PRIORITY = {"win": 3, "gameover": 3, "die": 3, "jackpot": 3, "start": 2, "explode": 2, "boom": 2, "power": 2, "ghost": 2, "levelup": 2,
+PRIORITY = {"s_jackpot": 3, "s_transcend": 3, "s_achieve": 2, "s_good2": 2, "s_catch": 2, "win": 3, "gameover": 3, "die": 3, "jackpot": 3, "start": 2, "explode": 2, "boom": 2, "power": 2, "ghost": 2, "levelup": 2,
             "drain": 2, "fruit": 2, "merge": 2}
 HISTORY = []                                    # the last sounds asked for (for the tests)
 _CACHE = {}
@@ -24,6 +24,11 @@ MIN_GAP = 0.05                                # when the sound that is playing e
 def _tables():
     from toolbox_app.arcade_sound_data import DATA
     from toolbox_app.card_sound_data import DATA as CARDS
+    try:
+        from toolbox_app.slots_sound_data import DATA as SLOTS            # (the synthesised sounds of the slot machine: names start with "s_")
+        CARDS = dict(CARDS, **SLOTS)
+    except ImportError:
+        pass
     return DATA, CARDS
 
 

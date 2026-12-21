@@ -9,6 +9,7 @@ from tkinter import messagebox
 
 from PIL import ImageTk
 
+from toolbox_app import slots_fish as sfi
 from toolbox_app import slots_garden as sg
 from toolbox_app import slots_icons as icons
 from toolbox_app import slots_meta as meta
@@ -77,14 +78,27 @@ class SlotsShop(tk.Frame):
         self.skin_btn.pack(side="left", padx=2)
         self.garden_btn = self._btn(top, "Garden", lambda: self.show("garden"))
         self.garden_btn.pack(side="left", padx=2)
-        self.head = tk.Label(top, text="", anchor="e", font=(FONT, 11, "bold"), bg=PANEL, fg=GOLD_L)
+        self.fish_btn = self._btn(top, "Fishing", lambda: self.show("fish"))
+        self.fish_btn.pack(side="left", padx=2)
+        self.craft_btn = self._btn(top, "Crafting", lambda: self.show("craft"))
+        self.craft_btn.pack(side="left", padx=2)
+        self.shrine_btn = self._btn(top, "Shrine", lambda: self.show("shrine"))
+        self.shrine_btn.pack(side="left", padx=2)
+        self.stats_btn = self._btn(top, "Stats", lambda: self.show("stats"))
+        self.stats_btn.pack(side="left", padx=2)
+        self.top_btn = self._btn(top, "", app.toggle_top)
+        self.top_btn.pack(side="right", padx=(8, 0))
+        self.filter = "all"                                    # the upgrade grid: all / owned / todo (not bought yet)
+        subrow = tk.Frame(self, bg=PANEL)                      # (the filter sits on the line of the text, so that the top bar has room for every tab)
+        subrow._own_bg = True
+        subrow.pack(fill="x", padx=8)
+        self.head = tk.Label(subrow, text="", anchor="e", font=(FONT, 11, "bold"), bg=PANEL, fg=GOLD_L)          # (credits and income: on the line under the tabs, where there is room)
         self.head._own_bg = True
         self.head.pack(side="right")
-        self.filter = "all"                                    # the upgrade grid: all / owned / todo (not bought yet)
-        self.filter_btn = self._btn(top, "Show: all", self.cycle_filter)
-        self.sub = tk.Label(self, text="", anchor="w", fg=DIM, bg=PANEL)
+        self.filter_btn = self._btn(subrow, "Show: all", self.cycle_filter)
+        self.sub = tk.Label(subrow, text="", anchor="w", fg=DIM, bg=PANEL)
         self.sub._own_bg = True
-        self.sub.pack(fill="x", padx=8)
+        self.sub.pack(side="left", fill="x", expand=True)
         # ---- the upgrade grid
         self.up_frame = tk.Frame(self, bg=PANEL)
         self.up_frame._own_bg = True
@@ -97,6 +111,9 @@ class SlotsShop(tk.Frame):
         self.grid_cv.scroll_px = self._grid_scroll_px
         self.grid_cv.bind("<Configure>", lambda e: self.layout_grid())
         self.grid_cv.bind("<Motion>", self._grid_motion)
+        self.grid_cv.bind("<Enter>", lambda e: self.grid_cv.focus_set())          # (on Windows the wheel goes to the widget that has the focus)
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.grid_cv.bind(seq, self._grid_wheel)
         self.grid_cv.bind("<Leave>", lambda e: self._hide_tip())
         self.grid_cv.bind("<Button-1>", self._grid_click)
         # ---- the prestige web
@@ -141,10 +158,22 @@ class SlotsShop(tk.Frame):
         self.pg_cv.pack(side="left", fill="both", expand=True)
         self.pg_cv.scroll_px = lambda px: __import__("toolbox_app.scroll", fromlist=["x"]).canvas_scroll_px(self.pg_cv, px)
         self.pg_cv.bind("<Motion>", self._pg_motion)
+        self.pg_cv.bind("<Enter>", lambda e: self.pg_cv.focus_set())
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.pg_cv.bind(seq, self._pg_wheel)
         self.pg_cv.bind("<Leave>", lambda e: setattr(self, "pg_hover", None))
         self.pg_cv.bind("<Button-1>", self._pg_click)
         from toolbox_app.tools import slots_garden_ui
         self.garden = slots_garden_ui.GardenPage(self, self)
+        from toolbox_app.tools import slots_fish_ui
+        self.fishing = slots_fish_ui.FishPage(self, self)
+        from toolbox_app.tools import slots_craft_ui
+        self.crafting = slots_craft_ui.CraftPage(self, self)
+        from toolbox_app.tools import slots_gacha_ui
+        self.shrine = slots_gacha_ui.ShrinePage(self, self)
+        from toolbox_app.tools import slots_stats_ui
+        self.stats = slots_stats_ui.StatsPage(self, self)
+        self.top_changed()
         self.show("up")
 
     @staticmethod
@@ -162,14 +191,14 @@ class SlotsShop(tk.Frame):
 
     def show(self, tab):
         self.tab = tab
-        for f in (self.up_frame, self.web_frame, self.pg_frame, self.garden.frame):
+        for f in (self.up_frame, self.web_frame, self.pg_frame, self.garden.frame, self.fishing.frame, self.crafting.frame, self.shrine.frame, self.stats.frame):
             f.pack_forget()
-        {"up": self.up_frame, "web": self.web_frame, "garden": self.garden.frame}.get(tab, self.pg_frame).pack(fill="both", expand=True, padx=4, pady=4)
-        for t, b in (("up", self.up_btn), ("web", self.web_btn), ("tr", self.tr_btn), ("skins", self.skin_btn), ("garden", self.garden_btn)):
+        {"up": self.up_frame, "web": self.web_frame, "garden": self.garden.frame, "fish": self.fishing.frame, "craft": self.crafting.frame, "shrine": self.shrine.frame, "stats": self.stats.frame}.get(tab, self.pg_frame).pack(fill="both", expand=True, padx=4, pady=4)
+        for t, b in (("up", self.up_btn), ("web", self.web_btn), ("tr", self.tr_btn), ("skins", self.skin_btn), ("garden", self.garden_btn), ("fish", self.fish_btn), ("craft", self.craft_btn), ("shrine", self.shrine_btn), ("stats", self.stats_btn)):
             b.config(relief="sunken" if tab == t else "raised")
         self._hide_tip()
         if tab == "up":
-            self.filter_btn.pack(side="right", padx=(0, 10))
+            self.filter_btn.pack(side="right", padx=(0, 2), before=self.sub)
         else:
             self.filter_btn.pack_forget()
         self.update_idletasks()
@@ -179,9 +208,22 @@ class SlotsShop(tk.Frame):
             self._web_fit()
         elif tab == "garden":
             self.garden.scroll = 0.0
+        elif tab == "fish":
+            self.fishing.scroll = 0.0
+        elif tab == "craft":
+            self.crafting.scroll = 0.0
+        elif tab == "shrine":
+            self.shrine.scroll = 0.0
+        elif tab == "stats":
+            self.stats.scroll = 0.0
+            self.stats._last = 0.0
         else:
             self.pg_cv.yview_moveto(0)
         self.refresh()
+
+    def top_changed(self):
+        """The text of the button that hides or shows the Toolbox's bars (the ones with "Back to menu")."""
+        self.top_btn.config(text="Show top bar" if self.app.top_hidden else "Hide top bar")
 
     def start(self):
         self.running = True
@@ -240,6 +282,9 @@ class SlotsShop(tk.Frame):
         self.head.config(text="Credits: %s     Income: %s a second%s" % (big(m.credits), big(m.income()), self.pu_summary()))
         self.tr_btn.config(state="normal" if (m.pbonus()["transcend"] or m.transcends or m.aether) else "disabled")
         self.garden_btn.config(state="normal" if m.garden_open() else "disabled", text="Garden" if m.garden_open() else "Garden (locked)")
+        self.fish_btn.config(state="normal" if m.fish_open() else "disabled", text="Fishing" if m.fish_open() else "Fishing (locked)")
+        self.craft_btn.config(state="normal" if m.craft_open() else "disabled", text="Crafting" if m.craft_open() else "Crafting (locked)")
+        self.shrine_btn.config(state="normal" if m.gacha_open() else "disabled", text="Shrine" if m.gacha_open() else "Shrine (locked)")
         if time.perf_counter() < self.note_until and self.note_text:
             self.sub.config(text=self.note_text, fg=GOLD_L)
             self._refresh_autos(m)
@@ -253,7 +298,7 @@ class SlotsShop(tk.Frame):
         elif self.tab == "up":
             ready = sum(1 for uid in m.buyable())
             self.sub.config(text="%d of %d upgrades bought. Click one to buy it; a lit one can be bought now, a dark one costs more than you have." % (
-                len(m.owned), len(su.UPGRADES)) + ("   %d to buy now." % ready if ready else ""))
+                len(m.owned), sum(1 for u in su.UPGRADES if m.gate_open(u["id"]))) + ("   %d to buy now." % ready if ready else ""))
         elif self.tab == "web":
             self.sub.config(text="Clover tokens: %d to spend  \u00b7  %d earned in all  \u00b7  %d ascension%s  \u00b7  Every token adds 2%% to your income.   "
                                  "Click a lit node to buy it, wheel = zoom, drag = move, double click = fit." % (
@@ -281,7 +326,7 @@ class SlotsShop(tk.Frame):
     def _need_text(m):
         have = m.banked + m.run_best
         pct = m.bonus()["token_pct"] + m.pbonus()["token_pct"] + m.gbonus()["token_pct"]
-        need = su.TOKEN_DIVISOR * ((m.claimed + 1) / (1.0 + pct)) ** 3
+        need = su.TOKEN_DIVISOR * (su.TOKEN_GROWTH ** ((m.claimed + 1) / (1.0 + pct)) - 1.0) / (su.TOKEN_GROWTH - 1.0)
         return "The next Clover token needs %s credits earned in all (you have %s)." % (su.short_number(int(need)), su.short_number(int(have)))
 
     def _autos_changed(self):
@@ -317,7 +362,12 @@ class SlotsShop(tk.Frame):
         self.grid_cv.yview_moveto(0)
 
     def _passes(self, uid):
+        if not self.m.gate_open(uid):                          # (the upgrades of something that is not open yet stay hidden)
+            return False
         return self.filter == "all" or (uid in self.m.owned) == (self.filter == "owned")
+
+    def _gates_now(self):
+        return tuple(self.m.gate_open(u["id"]) for u in su.UPGRADES if u.get("gate") and u["id"] not in self.m.owned)
 
     def layout_grid(self):
         if self.tab != "up":
@@ -330,6 +380,7 @@ class SlotsShop(tk.Frame):
         cv = self.grid_cv
         cv.delete("all")
         self.cells = {}
+        self._laid_gates = self._gates_now()
         self.order = [u["id"] for u in su.UPGRADES if self._passes(u["id"])]
         self._laid_owned = len(self.m.owned)
         if not self.order:
@@ -358,19 +409,34 @@ class SlotsShop(tk.Frame):
             return "owned"
         if m.locked_by(uid):
             return "locked"
-        return "ready" if m.credits >= m.price(uid) and m.has_mats("upgrade", uid) else "gray"
+        return "ready" if m.credits >= m.price(uid) and m.has_mats("upgrade", uid) and m.fish.has_extra(sfi.extra_cost("upgrade", uid)) else "gray"
 
     def mat_line(self, kind, ident):
         """'Needs 2 Gold (you have 1)' for something that costs materials (an empty string for most things)."""
         mats = self.m.mats_of(kind, ident)
-        if not mats:
-            return ""
-        have = self.m.garden.mats
-        return "Needs: " + ", ".join("%d %s (you have %d)" % (n, sg.mat_name(c), have.get(c, 0)) for c, n in mats.items())
+        extra = sfi.extra_cost(kind, ident)
+        out = []
+        if mats:
+            have = self.m.garden.mats
+            out.append("Needs: " + ", ".join("%d %s (you have %d)" % (n, sg.mat_name(c), have.get(c, 0)) for c, n in mats.items()))
+        if extra:
+            f = self.m.fish
+            bits = []
+            if extra.get("coins"):
+                bits.append("%s Fish coins (you have %s)" % (format(extra["coins"], ","), format(f.coins, ",")))
+            for fid, n in extra.get("fish", {}).items():
+                bits.append("%d x %s (you have %d)" % (n, sfi.BY_ID[fid][1], f.bag.get(fid, [0, 0])[0]))
+            out.append("Also needs: " + ", ".join(bits) + ("" if self.m.fish_open() else "  \u2014 open Fishing in the prestige web first"))
+        return "\n".join(out)
 
     def refresh_cells(self, force=False):
         cv = self.grid_cv
         m = self.m
+        gates = self._gates_now()
+        if gates != getattr(self, "_laid_gates", gates):
+            self._cols = None                                  # (a prestige node opened some more upgrades)
+            self.layout_grid()
+            return
         if self.filter != "all" and getattr(self, "_laid_owned", len(m.owned)) != len(m.owned):
             self._cols = None                                  # (something was bought or lost: the filter shows different upgrades now)
             self.layout_grid()
@@ -423,6 +489,21 @@ class SlotsShop(tk.Frame):
                 return uid
         return None
 
+    def _grid_wheel(self, e):
+        from toolbox_app import scroll
+        d = scroll.wheel_delta(e)
+        if d:
+            self._hide_tip()
+            self._grid_scroll_px(-d / 120.0 * scroll.WHEEL_PX)
+        return "break"
+
+    def _pg_wheel(self, e):
+        from toolbox_app import scroll
+        d = scroll.wheel_delta(e)
+        if d:
+            scroll.canvas_scroll_px(self.pg_cv, -d / 120.0 * scroll.WHEEL_PX)
+        return "break"
+
     def _grid_motion(self, e):
         uid = self.cell_at(self.grid_cv.canvasx(e.x), self.grid_cv.canvasy(e.y))
         self._show_tip(uid, self.grid_cv.canvasx(e.x), self.grid_cv.canvasy(e.y)) if uid else self._hide_tip()
@@ -461,10 +542,12 @@ class SlotsShop(tk.Frame):
 
     def _draw_tip(self, cv, x, y, title, lines, col):
         items = [cv.create_text(0, 0, anchor="nw", text=title, fill=col, font=(FONT, 10, "bold"), tags="tip", width=260)]
-        y_off = 18
-        for ln in lines:
-            items.append(cv.create_text(0, y_off, anchor="nw", text=ln, fill="#dfe3f0", font=(FONT, 9), tags="tip", width=260))
-            y_off += 15 * (1 + len(ln) // 38)
+        y_off = cv.bbox(items[0])[3] + 3 if cv.bbox(items[0]) else 18
+        for ln in lines:                                        # (every line starts under the real bottom of the one before: long numbers and long names wrap)
+            it = cv.create_text(0, y_off, anchor="nw", text=ln, fill="#dfe3f0", font=(FONT, 9), tags="tip", width=260)
+            items.append(it)
+            bb = cv.bbox(it)
+            y_off = (bb[3] if bb else y_off + 15) + 3
         x0, y0, x1, y1 = cv.bbox("tip")
         w, h = x1 - x0 + 16, y1 - y0 + 12
         vx0, vy0 = cv.canvasx(0), cv.canvasy(0)
@@ -605,7 +688,7 @@ class SlotsShop(tk.Frame):
             return "owned"
         if not su.can_reach(m.nodes, nid):
             return "far"
-        return "ready" if m.tokens >= su.NODES[nid]["cost"] and m.has_mats("node", nid) else "reach"
+        return "ready" if m.tokens >= su.NODES[nid]["cost"] and m.has_mats("node", nid) and m.fish.coins >= m.node_coins(nid) else "reach"
 
     def _web_motion(self, e):
         if self._drag and self._drag["moved"]:
@@ -854,8 +937,11 @@ class SlotsShop(tk.Frame):
                 need = self.mat_line("node", hn)
                 if need:
                     lines.append(need)
+                if n.get("coins") and hn not in m.nodes:
+                    lines.append("Also costs %s Fish coins (you have %s)." % (format(n["coins"], ","), format(m.fish.coins, ",")))
                 lines.append({"owned": "Bought.", "ready": "You can buy this now: click it.",
-                              "reach": ("%d more tokens needed." % (n["cost"] - m.tokens)) if m.tokens < n["cost"] else "Grow the materials in the garden first.",
+                              "reach": ("%d more tokens needed." % (n["cost"] - m.tokens)) if m.tokens < n["cost"] else
+                              ("Grow the materials in the garden first." if not m.has_mats("node", hn) else "You need more Fish coins: go fishing."),
                               "far": "Buy a node next to it first."}[st])
             self._draw_tip(cv, x + r, y, n["name"], lines, n["color"] if st != "far" else "#8a8fa0")
 
@@ -1201,6 +1287,14 @@ class SlotsShop(tk.Frame):
             self.draw_web(now)
         elif self.tab == "garden":
             self.garden.frame_update(now, dt)
+        elif self.tab == "fish":
+            self.fishing.frame_update(now, dt)
+        elif self.tab == "craft":
+            self.crafting.frame_update(now, dt)
+        elif self.tab == "shrine":
+            self.shrine.frame_update(now, dt)
+        elif self.tab == "stats":
+            self.stats.frame_update(now, dt)
         else:
             self.draw_page(now)
         if int(now * 4) != getattr(self, "_rt", None):                  # the texts four times a second

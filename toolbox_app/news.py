@@ -36,6 +36,9 @@ NEWS = {
         "Silly", "Silly/aim",
         "SFTP", "SFTP::server",
     ),
+    "36.2": (
+        "Mini arcade", "Mini arcade/slots",
+    ),
 }
 
 
@@ -62,7 +65,8 @@ CHANGES = {
     "Silly/useless": "Lots more to find: try keys, the mouse wheel, right-click, different days of the week and keep pressing.",
     "SFTP": "The Local file server now lets people download a whole folder as one ZIP file.",
     "SFTP::server": "New: a folder on the page has a Download as one ZIP file button, and the Local file transfer window has a Download folder button that packs and downloads it without the host doing anything.",
-    "Mini arcade": "Four new games (Breakout, Blocks, Flap, Hopper), 93 achievements with medals, and new menu looks.",
+    "Mini arcade": "Four new games (Breakout, Blocks, Flap, Hopper), achievements with medals you can filter by game, and new menu looks.",
+    "Mini arcade/slots": "The slot machine grew a lot: crafting with 30 trinkets, a Shrine with wishes and divine blessings, a power-up line, Stats, time skips, vertical matches as an upgrade, quick buttons for every page, and much more.",
     "Mini arcade/pacman": "From level 3 every level is a new random maze, and the ghosts hunt in different ways and get faster each level.",
     "Mini arcade/cards": "More streak rewards in the Daily challenge (up to a 365 day streak), Reroll dice, new card backs, table colours and trails, and your own card back.",
 }

@@ -510,3 +510,5 @@ def locked(im):
 
 
 from toolbox_app import slots_garden_icons  # noqa: E402,F401  (adds the icons of the garden)
+from toolbox_app import slots_fish_icons  # noqa: E402,F401  (adds the icons of fishing)
+from toolbox_app import slots_craft_icons  # noqa: E402,F401  (adds the icons of crafting and the new branches)

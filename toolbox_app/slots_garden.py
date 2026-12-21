@@ -12,6 +12,7 @@ BASE_PLOTS = 4
 OFFLINE_CAP = 24 * 3600                                 # the seconds the garden grows while the Toolbox is closed, at most
 DROP_SEED = 0.25                                        # the chance that a harvest also gives a seed of the same crop
 BASE_MUTATION = 0.02                                    # the chance that a harvest also gives a seed of a rarer crop
+GROW_MULT = 2.5                                         # 36.2: everything takes this many times as long to grow as the times in CROPS (and the bench takes twice the average of its two crops)
 
 # (id, name, material, tier, seconds to grow, yield low, yield high, shape, colour 1, colour 2, leaf colour, what it is)
 CROPS = (
@@ -108,9 +109,14 @@ RECIPES = {
 CHILD_RECIPE = {v: tuple(sorted(k)) for k, v in RECIPES.items()}
 
 
-def breed_seconds(child):
-    """How long the bench needs for a seed of this crop (rarer takes longer)."""
-    return 12 * tier(child) ** 2
+def grow_seconds(cid):
+    """How long a crop takes to grow (before the sprinklers and the prestige web)."""
+    return CROP[cid][4] * GROW_MULT
+
+
+def breed_seconds(a, b):
+    """How long the bench needs to cross two crops: twice the average growing time of the two, so the sum of both."""
+    return float(grow_seconds(a) + grow_seconds(b))
 
 
 def sell_price(cid):
@@ -129,7 +135,12 @@ FERTS = (
 FERT = {f[0]: f for f in FERTS}
 FERT_COLORS = {"quick": "#7dff8a", "rich": "#ffb23a", "lucky": "#5ec8ff", "mutagen": "#c58bff", "instant": "#ffe14a"}
 
-SEED_PRICE = {1: 6, 2: 45}                                # the shop sells seeds of the first two tiers
+SEED_PRICE = {1: 6, 2: 45}                                # what a seed costs in sprouts, by tier
+SHOP_SEEDS = ("copper", "iron", "cookie", "coal", "glass", "tin", "salt", "sugar", "clay")      # 36.2: the trader sells only the nine first-tier crops (every rarer crop is found by crossbreeding)
+
+
+def shop_sells(cid):
+    return cid in SHOP_SEEDS
 
 # ---- things that are bought once or in steps: (id, name, [prices in sprouts], text)
 UPGRADES = (
@@ -233,6 +244,7 @@ def mats_text(m):
 class Garden:
     def __init__(self, rng=random):
         self.rng = rng
+        self.harvest_hook = None                             # called with every harvest (the machine rolls a Wish ticket there)
         self.unlocked = False                                # set by the Greenhouse node of the prestige web (and kept for ever)
         self.sprouts = 30
         self.seeds = {"copper": 2, "cookie": 1}
@@ -277,7 +289,7 @@ class Garden:
         self.seeds[cid] -= 1
         if self.seeds[cid] <= 0:
             del self.seeds[cid]
-        self.plots[i] = {"crop": cid, "grown": 0.0, "need": float(CROP[cid][4]), "ferts": []}
+        self.plots[i] = {"crop": cid, "grown": 0.0, "need": float(grow_seconds(cid)), "ferts": []}
         self.last_plant[i] = cid
         self.codex.add(cid)
         return True
@@ -302,7 +314,11 @@ class Garden:
             p["grown"] = p["need"]
         return True
 
-    def tick(self, dt, bonus=0.0, n_plots=BASE_PLOTS):
+    def bench_speed(self, bonus=0.0, breed=0.0):
+        """How fast the crossbreeding benches work: the growth speed times the crossbreeding speed (the Patient seed blessings and the like)."""
+        return max(0.05, self.speed(bonus) * max(0.1, 1.0 + breed))
+
+    def tick(self, dt, bonus=0.0, n_plots=BASE_PLOTS, breed=0.0):
         """Let everything grow for dt seconds (and the bench work). `bonus` is the speed the prestige web adds (0.25 = 25% faster)."""
         sp = self.speed(bonus)
         for i in range(min(n_plots, MAX_PLOTS)):
@@ -312,12 +328,12 @@ class Garden:
         for k in range(self.bench_count()):
             b = self.bench[k]
             if b is not None and b["left"] > 0:
-                b["left"] = max(0.0, b["left"] - dt * sp)
+                b["left"] = max(0.0, b["left"] - dt * self.bench_speed(bonus, breed))
 
-    def catch_up(self, secs, bonus=0.0, n_plots=BASE_PLOTS):
+    def catch_up(self, secs, bonus=0.0, n_plots=BASE_PLOTS, breed=0.0):
         secs = max(0.0, min(OFFLINE_CAP, secs))
         if secs > 0:
-            self.tick(secs, bonus, n_plots)
+            self.tick(secs, bonus, n_plots, breed)
 
     def harvest(self, i, yield_bonus=0.0, mut_bonus=0.0):
         """Pick a ripe plant. Returns {'crop', 'amount', 'seeds': {id: n}} or None."""
@@ -347,7 +363,10 @@ class Garden:
         self.plots[i] = None
         self.harvested += amount
         self.best_tier = max(self.best_tier, t)
-        return {"crop": cid, "amount": amount, "seeds": got, "plot": i}
+        res = {"crop": cid, "amount": amount, "seeds": got, "plot": i}
+        if self.harvest_hook is not None:
+            self.harvest_hook(res)
+        return res
 
     def harvest_all(self, n_plots, yield_bonus=0.0, mut_bonus=0.0):
         out = []
@@ -394,7 +413,7 @@ class Garden:
             if self.seeds[c] <= 0:
                 del self.seeds[c]
         child = self.child_of(a, b, mutation)
-        secs = float(breed_seconds(child))
+        secs = breed_seconds(a, b)
         self.bench[slot] = {"a": a, "b": b, "child": child, "left": secs, "total": secs}
         return child
 
@@ -428,7 +447,7 @@ class Garden:
         return gain
 
     def buy_seed(self, cid):
-        price = SEED_PRICE.get(tier(cid)) if cid in CROP else None
+        price = SEED_PRICE.get(tier(cid)) if cid in SHOP_SEEDS else None
         if price is None or self.sprouts < price:
             return None
         self.sprouts -= price
@@ -515,7 +534,7 @@ class Garden:
         if isinstance(plots, list):
             for i, p in enumerate(plots[:MAX_PLOTS]):
                 if isinstance(p, dict) and p.get("crop") in CROP:
-                    need = float(CROP[p["crop"]][4])
+                    need = float(grow_seconds(p["crop"]))
                     g = p.get("grown", 0)
                     g = float(g) if isinstance(g, (int, float)) and not isinstance(g, bool) and g == g else 0.0
                     ferts = [f for f in p.get("ferts", []) if f in FERT] if isinstance(p.get("ferts"), list) else []
@@ -525,7 +544,7 @@ class Garden:
         if isinstance(bench, list):
             for i, b in enumerate(bench[:2]):
                 if isinstance(b, dict) and b.get("child") in CROP and b.get("a") in CROP and b.get("b") in CROP:
-                    tot = float(breed_seconds(b["child"]))
+                    tot = breed_seconds(b["a"], b["b"])
                     left = b.get("left", tot)
                     left = float(left) if isinstance(left, (int, float)) and not isinstance(left, bool) and left == left else tot
                     self.bench[i] = {"a": b["a"], "b": b["b"], "child": b["child"], "left": max(0.0, min(tot, left)), "total": tot}

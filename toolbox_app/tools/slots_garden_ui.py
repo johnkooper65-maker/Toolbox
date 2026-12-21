@@ -40,6 +40,7 @@ class GardenPage:
         self.cv.pack(fill="both", expand=True)
         self.cv.bind("<Button-1>", self.on_click)
         self.cv.bind("<Motion>", self.on_motion)
+        self.cv.bind("<Enter>", lambda e: self.cv.focus_set())
         self.cv.bind("<Leave>", lambda e: setattr(self, "hover", None))
         self.cv.bind("<MouseWheel>", self.on_wheel)
         self.cv.bind("<Button-4>", lambda e: self.scroll_by(-40))
@@ -137,7 +138,7 @@ class GardenPage:
             for r in got:
                 self.after_harvest(r)
             if got:
-                app.sfx("coin")
+                app.sfx("sparkle")
                 app.garden_changed()
             else:
                 self.say("Nothing is ripe yet.")
@@ -196,13 +197,13 @@ class GardenPage:
         x, y = self.plot_xy(i)
         if g.ready(i):
             self.after_harvest(m.garden_harvest(i))
-            app.sfx("coin")
+            app.sfx("sparkle")
             app.garden_changed()
         elif g.plots[i] is None:
             if self.tool and self.tool[0] == "seed":
                 if g.plant(i, self.tool[1], n):
                     self.burst(x, y, "#8a6238", 8)
-                    app.sfx("tick")
+                    app.sfx("plant")
                     if g.seeds.get(self.tool[1], 0) <= 0:
                         self.tool = None
                     app.garden_changed()
@@ -251,80 +252,121 @@ class GardenPage:
         return LOOKS[self.g.skin if self.g.skin in LOOKS else "meadow"]
 
     def draw_scene(self, cv, gw, h, t):
+        """The backdrop, drawn like an 8-bit game: a banded sky, square suns and clouds, stair-step hills and a dithered ground (everything sits on a grid of PX pixels)."""
         lk = self.look()
         sk = self.g.skin
-        n = 24
-        for i in range(n):
-            cv.create_rectangle(0, h * 0.62 * i / n, gw, h * 0.62 * (i + 1) / n + 1, fill=mix(lk["top"], lk["bot"], i / float(n - 1)), outline="")
-        horizon = h * 0.55
-        # sun / moons / stars / cave crystals
+        PX = 8
+        gw, h = int(gw), int(h)
+
+        def R(x, y, w_, h_, col):
+            cv.create_rectangle(int(x // PX * PX), int(y // PX * PX), int(x // PX * PX + max(1, round(w_ / PX)) * PX), int(y // PX * PX + max(1, round(h_ / PX)) * PX), fill=col, outline="")
+        bands = 8
+        sky_h = int(h * 0.62)
+        for i in range(bands):                                # a sky of a few flat colours (no smooth gradient)
+            y0 = sky_h * i // bands // PX * PX
+            y1 = sky_h * (i + 1) // bands // PX * PX + (PX if i == bands - 1 else 0)
+            cv.create_rectangle(0, y0, gw, y1 + 1, fill=mix(lk["top"], lk["bot"], i / float(bands - 1)), outline="")
+            if i < bands - 1:                                 # a dithered edge between two bands
+                for x in range(0, gw, PX * 2):
+                    cv.create_rectangle(x + (PX if (y1 // PX) % 2 else 0), y1, x + (PX if (y1 // PX) % 2 else 0) + PX, y1 + PX,
+                                        fill=mix(lk["top"], lk["bot"], (i + 1) / float(bands - 1)), outline="")
+        horizon = int(h * 0.55) // PX * PX
+        # sun / moons / stars: squares of pixels
         if sk in ("meadow", "desert"):
-            sx, sy = gw * .82, h * .14
-            cv.create_oval(sx - 46, sy - 46, sx + 46, sy + 46, fill=mix(lk["bot"], "#ffffff", .5), outline="")
-            cv.create_oval(sx - 30, sy - 30, sx + 30, sy + 30, fill="#fff2a0", outline="")
-            for j in range(3):
+            sx, sy = int(gw * .82) // PX * PX, int(h * .14) // PX * PX
+            R(sx - 3 * PX, sy - PX, 7 * PX, 3 * PX, mix(lk["bot"], "#ffffff", .5))
+            R(sx - PX, sy - 3 * PX, 3 * PX, 7 * PX, mix(lk["bot"], "#ffffff", .5))
+            R(sx - 2 * PX, sy - 2 * PX, 5 * PX, 5 * PX, "#ffe86a")
+            R(sx - PX, sy - PX, 3 * PX, 3 * PX, "#fff6b0")
+            for j in range(3):                                # blocky clouds, drifting
                 cx = (gw * (0.2 + 0.3 * j) + t * (6 + j * 3)) % (gw + 200) - 100
                 cy = h * (0.08 + 0.07 * j)
-                for dx, dy, r in ((0, 0, 26), (-24, 8, 18), (26, 8, 20), (6, -10, 20)):
-                    cv.create_oval(cx + dx - r, cy + dy - r * .6, cx + dx + r, cy + dy + r * .6, fill="#ffffff", outline="")
+                R(cx, cy + 2 * PX, 7 * PX, PX, "#ffffff")
+                R(cx + PX, cy + PX, 5 * PX, PX, "#ffffff")
+                R(cx + 2 * PX, cy, 3 * PX, PX, "#ffffff")
+                R(cx, cy + 3 * PX, 7 * PX, PX, "#c8dcf0")
         elif sk in ("night", "alien", "crystal"):
             for x, y, ph, sz in self.sky_bits:
-                tw = .5 + .5 * math.sin(t * 2 + ph)
                 if sk == "crystal":
                     continue
-                cv.create_oval(x * gw - sz, y * h * .5 - sz, x * gw + sz, y * h * .5 + sz, fill=mix(lk["top"], "#ffffff", .3 + .6 * tw), outline="")
+                tw = .5 + .5 * math.sin(t * 2 + ph)
+                if tw > 0.25:
+                    R(x * gw, y * h * .5, PX if sz < .8 else PX, PX if sz < .8 else PX, mix(lk["top"], "#ffffff", .35 + .6 * tw))
             if sk == "night":
-                mx, my = gw * .78, h * .15
-                cv.create_oval(mx - 34, my - 34, mx + 34, my + 34, fill="#f4f0d8", outline="")
-                cv.create_oval(mx - 14, my - 22, mx + 22, my + 14, fill="#d8d4b8", outline="", stipple="gray25")
+                mx, my = int(gw * .78) // PX * PX, int(h * .15) // PX * PX
+                R(mx - PX, my - 2 * PX, 3 * PX, 5 * PX, "#f4f0d8")
+                R(mx - 2 * PX, my - PX, 5 * PX, 3 * PX, "#f4f0d8")
+                R(mx, my, PX, PX, "#cfc9a8")
+                R(mx - PX, my + PX, PX, PX, "#cfc9a8")
             elif sk == "alien":
-                for mx, my, r, c in ((gw * .74, h * .16, 34, "#ffb0e8"), (gw * .6, h * .1, 16, "#a0f0ff")):
-                    cv.create_oval(mx - r, my - r, mx + r, my + r, fill=c, outline="")
-            else:
-                pass
+                for mx, my, r, c in ((gw * .74, h * .16, 3, "#ffb0e8"), (gw * .6, h * .1, 1, "#a0f0ff")):
+                    mx, my = int(mx) // PX * PX, int(my) // PX * PX
+                    R(mx - (r - 1) * PX, my - r * PX, (2 * r - 1) * PX, (2 * r + 1) * PX, c)
+                    R(mx - r * PX, my - (r - 1) * PX, (2 * r + 1) * PX, (2 * r - 1) * PX, c)
         elif sk == "winter":
-            cv.create_oval(gw * .8 - 28, h * .14 - 28, gw * .8 + 28, h * .14 + 28, fill="#f6f6ff", outline="")
-        # hills / dunes / cave walls
+            sx, sy = int(gw * .8) // PX * PX, int(h * .14) // PX * PX
+            R(sx - PX, sy - 2 * PX, 3 * PX, 5 * PX, "#f6f6ff")
+            R(sx - 2 * PX, sy - PX, 5 * PX, 3 * PX, "#f6f6ff")
+        # hills / dunes / cave walls: stair steps, PX wide
         for k, col in enumerate(lk["hill"]):
-            pts = [0, horizon + 20 * k]
-            for i in range(0, 17):
-                x = gw * i / 16.0
-                pts += [x, horizon - 30 + k * 26 - 26 * math.sin(i * 0.9 + k * 2.0) - (18 if sk == "desert" else 0) * math.cos(i * .5)]
-            pts += [gw, h, 0, h]
-            cv.create_polygon(*pts, fill=col, outline="", smooth=False)
+            for x in range(0, gw, PX):
+                i = x / float(gw) * 16.0
+                top = horizon - 30 + k * 26 - 26 * math.sin(i * 0.9 + k * 2.0) - (18 if sk == "desert" else 0) * math.cos(i * .5)
+                top = int(top) // PX * PX
+                cv.create_rectangle(x, top, x + PX, h, fill=col, outline="")
+                if k == 0:                                    # a lighter top row of the hill
+                    cv.create_rectangle(x, top, x + PX, top + PX // 2, fill=mix(col, "#ffffff", .18), outline="")
         if sk == "crystal":
             rr = random.Random(3)
             for i in range(9):
-                x = gw * (i + 0.5) / 9.0
-                hh = rr.uniform(50, 130)
+                x = int(gw * (i + 0.5) / 9.0) // PX * PX
+                rows = rr.randint(4, 12)
                 glow = .5 + .5 * math.sin(t * 1.6 + i)
                 col = mix("#5a3aa8", "#c8a8ff", glow)
-                cv.create_polygon(x - 16, horizon + 30, x, horizon + 30 - hh, x + 16, horizon + 30, fill=col, outline=mix(col, "#ffffff", .4))
+                for r in range(rows):                         # a crystal that gets thinner towards the tip
+                    wdt = max(1, 3 - r * 3 // rows)
+                    R(x - (wdt // 2) * PX, horizon + 30 - r * PX, wdt * PX, PX, col if r % 3 else mix(col, "#ffffff", .4))
         if sk == "desert":
             for x in (gw * .12, gw * .9):
-                cv.create_line(x, horizon + 30, x + 6, horizon - 50, fill="#6a4a2a", width=5)
-                for a in (-1.2, -.5, .1, .8, 1.4):
-                    cv.create_line(x + 6, horizon - 50, x + 6 + math.cos(a) * 36, horizon - 50 + math.sin(a) * 22 - 10, fill="#3a8a3a", width=4)
-        cv.create_rectangle(0, horizon + 28, gw, h, fill=lk["ground"], outline="")
-        for i in range(30):                                  # ambient: clouds of pollen, snow, fireflies, spores, light drops
+                x = int(x) // PX * PX
+                R(x, horizon - 50, PX, 11 * PX, "#3a8a3a")
+                R(x - 2 * PX, horizon - 30, 2 * PX, PX, "#3a8a3a")
+                R(x - 2 * PX, horizon - 30 - 3 * PX, PX, 4 * PX, "#3a8a3a")
+                R(x + PX, horizon - 10, 2 * PX, PX, "#3a8a3a")
+                R(x + 2 * PX, horizon - 10 - 3 * PX, PX, 4 * PX, "#3a8a3a")
+        gy = (horizon + 28) // PX * PX
+        cv.create_rectangle(0, gy, gw, h, fill=lk["ground"], outline="")
+        dark = mix(lk["ground"], "#000000", .14)
+        light = mix(lk["ground"], "#ffffff", .12)
+        for yy in range(gy, h, PX):                           # a dithered, checkered ground with little tufts
+            for xx in range((yy // PX % 2) * PX, gw, PX * 2):
+                cv.create_rectangle(xx, yy, xx + PX, yy + PX, fill=dark, outline="")
+        for k in range(14):
+            tx = int((k * 197 + 40) % max(1, gw - PX)) // PX * PX
+            ty = gy + PX * (1 + (k * 5) % max(1, (h - gy) // PX - 1))
+            R(tx, ty, PX, PX, light)
+            R(tx + PX, ty - PX, PX, PX, light)
+        cv.create_rectangle(0, gy, gw, gy + PX // 2, fill=light, outline="")
+        for i in range(30):                                  # ambient: pollen, snow, fireflies, spores, light drops: all square
             ph = self.sky_bits[i % len(self.sky_bits)]
             if sk == "winter":
                 x = (ph[0] * gw + math.sin(t + ph[2]) * 18) % gw
                 y = (ph[1] * h + t * (20 + 30 * ph[3])) % h
-                cv.create_oval(x - 2, y - 2, x + 2, y + 2, fill="#ffffff", outline="")
+                R(x, y, PX // 2 or 1, PX // 2 or 1, "#ffffff")
             elif sk in ("night", "alien"):
                 x = ph[0] * gw + math.sin(t * .7 + ph[2]) * 30
                 y = h * .5 + ph[1] * h * .45 + math.cos(t * .5 + ph[2]) * 18
                 tw = .5 + .5 * math.sin(t * 3 + ph[2])
-                cv.create_oval(x - 3, y - 3, x + 3, y + 3, fill=mix(lk["ground"], "#d8ff7a" if sk == "night" else "#7affd8", .3 + .7 * tw), outline="")
+                if tw > .3:
+                    R(x, y, PX // 2 or 1, PX // 2 or 1, mix(lk["ground"], "#d8ff7a" if sk == "night" else "#7affd8", .3 + .7 * tw))
             elif sk == "crystal":
                 x = ph[0] * gw
                 y = (ph[1] * h * .5 + t * 30 * ph[3]) % (h * .6) + h * .1
-                cv.create_oval(x - 1.5, y - 1.5, x + 1.5, y + 1.5, fill="#c8b0ff", outline="")
+                R(x, y, PX // 2 or 1, PX // 2 or 1, "#c8b0ff")
             elif i < 14:
                 x = (ph[0] * gw + t * 14 * ph[3]) % gw
                 y = h * .35 + ph[1] * h * .5 + math.sin(t + ph[2]) * 10
-                cv.create_oval(x - 1.5, y - 1.5, x + 1.5, y + 1.5, fill=mix(lk["bot"], "#ffffff", .7), outline="")
+                R(x, y, PX // 2 or 1, PX // 2 or 1, mix(lk["bot"], "#ffffff", .7))
 
     def draw_plots(self, cv, gw, h, t):
         g, m = self.g, self.m
@@ -533,7 +575,7 @@ class GardenPage:
             y += 22
         for cid, n in seeds:
             y = self.item_row(cv, px, y, pw, "crop_" + cid, sg.name(cid), "x%d" % n, sg.TIER_COLORS[sg.tier(cid)], ("tool", ("seed", cid)),
-                              self.tool == ("seed", cid), "%s, %s" % (sg.TIER_NAMES[sg.tier(cid)], self.dur(sg.CROP[cid][4])))
+                              self.tool == ("seed", cid), "%s, %s" % (sg.TIER_NAMES[sg.tier(cid)], self.dur(sg.grow_seconds(cid))))
         y = self.head(cv, px, y + 6, pw, "Fertilizer", "click one, then a growing plant")
         fe = [(f, n) for f, n in g.ferts.items()]
         if not fe:
@@ -597,7 +639,7 @@ class GardenPage:
                 self.button(cv, x1 - 100, y + 30, x1 - 8, y + 56, "Crossbreed", "breed_go", slot, ok, "#2d6a3a", 9)
                 if len(self.pick) == 2:
                     rec = sg.RECIPES.get(frozenset(self.pick))
-                    txt = "Known recipe: %s" % sg.name(rec) if rec and rec in g.found else "A surprise! (a new recipe if you are lucky)"
+                    txt = ("Known recipe: %s" % sg.name(rec) if rec and rec in g.found else "A surprise! (a new recipe if you are lucky)") + "  \u00b7  takes %s" % self.dur(sg.breed_seconds(*self.pick) / max(0.01, g.speed(m.pbonus()["garden_speed"])))
                     cv.create_text(px + 16, y + 92, anchor="w", text=txt, fill="#c8ffc8" if rec and rec in g.found else DIM, font=(FONT, 8))
             else:
                 done = b["left"] <= 0
@@ -624,7 +666,7 @@ class GardenPage:
             y += 22
         for cid, n in seeds:
             y = self.item_row(cv, px, y, pw, "crop_" + cid, sg.name(cid), "x%d" % n, sg.TIER_COLORS[sg.tier(cid)], ("pick", cid), cid in self.pick,
-                              "%s \u00b7 bench time for its seeds %s" % (sg.TIER_NAMES[sg.tier(cid)], self.dur(sg.breed_seconds(cid))))
+                              "%s \u00b7 bench time for its seeds %s" % (sg.TIER_NAMES[sg.tier(cid)], self.dur(sg.grow_seconds(cid) * 2)))
         return y + 6
 
     def panel_shop(self, cv, px, y, pw):
@@ -655,10 +697,12 @@ class GardenPage:
         shown = 0
         for t in (1, 2):
             for cid in sg.by_tier(t):
+                if not sg.shop_sells(cid):
+                    continue
                 if own and g.seeds.get(cid, 0) <= 0:
                     continue
                 shown += 1
-                row("crop_" + cid, sg.name(cid), "%s \u00b7 grows in %s" % (sg.TIER_NAMES[t], self.dur(sg.CROP[cid][4])), sg.SEED_PRICE[t], None, ("seed", cid),
+                row("crop_" + cid, sg.name(cid), "%s \u00b7 grows in %s" % (sg.TIER_NAMES[t], self.dur(sg.grow_seconds(cid))), sg.SEED_PRICE[t], None, ("seed", cid),
                     g.sprouts >= sg.SEED_PRICE[t])
         if own and not shown:
             none_text()
@@ -718,7 +762,7 @@ class GardenPage:
         for t in range(1, 7):
             if own and not any(c in g.codex for c in sg.by_tier(t)):
                 continue
-            cv.create_text(px + 12, y + 8, anchor="w", text="%s  (grows in %s)" % (sg.TIER_NAMES[t], self.dur(sg.CROP[sg.by_tier(t)[0]][4])), fill=sg.TIER_COLORS[t], font=(FONT, 9, "bold"))
+            cv.create_text(px + 12, y + 8, anchor="w", text="%s  (grows in %s)" % (sg.TIER_NAMES[t], self.dur(sg.grow_seconds(sg.by_tier(t)[0]))), fill=sg.TIER_COLORS[t], font=(FONT, 9, "bold"))
             y += 20
             for cid in sg.by_tier(t):
                 seen = cid in g.codex
@@ -739,6 +783,6 @@ class GardenPage:
                     cv.create_text(px + 52, y + 42, anchor="w", text="Needed for %d thing%s  \u00b7  you have %d" % (needs.get(cid, 0), "" if needs.get(cid, 0) == 1 else "s", g.mats.get(cid, 0)), fill=DIM, font=(FONT, 8))
                 else:
                     cv.create_text(px + 52, y + 18, anchor="w", text="???", fill="#6a6f80", font=(FONT, 11, "bold"))
-                    cv.create_text(px + 52, y + 36, anchor="w", text="Crossbreed to find it.", fill="#555a6a", font=(FONT, 8))
+                    cv.create_text(px + 52, y + 36, anchor="w", text="Sold by the trader." if sg.shop_sells(cid) else "Crossbreed to find it.", fill="#555a6a", font=(FONT, 8))
                 y += 58
         return y + 6

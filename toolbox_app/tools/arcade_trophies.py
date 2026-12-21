@@ -41,6 +41,12 @@ class TrophiesApp(App):
         tk.Label(row, text="Show:").pack(side="left")
         for key, text in (("all", "Everything"), ("open", "Not yet earned"), ("done", "Earned")):
             tk.Radiobutton(row, text=text, value=key, variable=self.filter, command=self.build_list).pack(side="left", padx=(6, 0))
+        tk.Label(row, text="Game:").pack(side="left", padx=(22, 0))
+        self.games = [("", "All games")] + [(gid, name) for gid, name in aa.GAMES if aa.of_game(gid)]
+        self.game_var = tk.StringVar(value="All games")
+        self.game_box = ttk.Combobox(row, textvariable=self.game_var, values=[n for _g, n in self.games], state="readonly", width=16)
+        self.game_box.pack(side="left", padx=(6, 0))
+        self.game_box.bind("<<ComboboxSelected>>", lambda _e: self.build_list())
         self.look = tk.Frame(f)
         self.look.pack(fill="x", padx=14, pady=(8, 2))
         box = tk.Frame(f)
@@ -154,7 +160,10 @@ class TrophiesApp(App):
         t.tag_configure("when", foreground=col["muted"], font=(UI, 8), lmargin1=px(30), lmargin2=px(30))
         t.tag_configure("empty", foreground=col["muted"], spacing1=px(20))
         shown = 0
+        only = next((g for g, n in self.games if n == self.game_var.get()), "")
         for gid, name in aa.GAMES:
+            if only and gid != only:
+                continue
             items = [a for a in aa.of_game(gid) if (mode == "all" or (mode == "done") == (a[0] in st["earned"]))]
             if not items:
                 continue

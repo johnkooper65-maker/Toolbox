@@ -11,11 +11,12 @@ from toolbox_app import silly_more as sm
 from toolbox_app import slots_meta as meta
 from toolbox_app import slots_unlocks
 from toolbox_app import slots_garden as sg
+from toolbox_app import slots_fish as sf
 from toolbox_app import slots_upgrades as su
 from toolbox_app.silly_base import App
 from toolbox_app.tools import slots_dialogs, slots_fx
 
-W, H = 640, 520                                            # the machine is drawn in these units and scaled to the window
+W, H = 784, 520                                            # the machine is drawn in these units and scaled to the window
 CELL = 94
 GX, GY = 177, 150                                          # top-left of the 3x3 grid
 BODY = (130, 22, 506, 494)
@@ -269,6 +270,8 @@ class SlotsApp(App):
         self.shop = None
         self.auto_lever = bool(isinstance(saved, dict) and saved.get("auto_lever"))
         self.auto_buyer = bool(isinstance(saved, dict) and saved.get("auto_buyer"))
+        self._play_t = time.perf_counter()
+        self._idle_t = time.perf_counter()                 # (the generators earn from the moment the machine is opened, not only after the first spin)
         self._last_auto = time.perf_counter()
         self._last_buy = time.perf_counter()
         self.rng = random.Random()
@@ -286,7 +289,6 @@ class SlotsApp(App):
         self.stopped = [True] * sm.MAX_COLS
         self.t_stop = [0.0] * sm.MAX_COLS
         self.poster_open = not (isinstance(saved, dict) and saved.get("ui_poster") is False)     # the poster with the patterns (it can be folded away)
-        self.panel_open = not (isinstance(saved, dict) and saved.get("ui_panel") is False)      # the column on the right (it can be folded away)
         self.coins, self.sparks, self.popups = [], [], []
         self.lever_t = None
         self.shake = 0.0
@@ -318,6 +320,7 @@ class SlotsApp(App):
         self.canvas.bind("<Configure>", lambda e: self.resized())
         self.canvas.bind("<Button-1>", self.on_click)
         self.canvas.bind("<Motion>", self.on_motion)
+        self.canvas.bind("<Leave>", self.on_leave)
         self.msg = tk.Label(left, text="Pull the lever (or press SPIN / Space).", font=(FONT, 11), anchor="w")
         self.msg.pack(fill="x", pady=(4, 2))
         bar = tk.Frame(left)
@@ -339,65 +342,27 @@ class SlotsApp(App):
         self.sound_on = tk.BooleanVar(value=bool(tool.cfg.get("arcade_sound", True)))
         arcade_audio.set_enabled(self.sound_on.get())
         tk.Checkbutton(bar, text="Sound", variable=self.sound_on, command=self.sound_changed).pack(side="right")
-        self.panel_btn = tk.Button(bar, text="", command=self.toggle_panel)
-        self.panel_btn.pack(side="right", padx=(0, 6))
+        self.top_btn = tk.Button(bar, text="", command=self.toggle_top)             # hide / show the bars of the Toolbox above the machine
+        self.top_btn.pack(side="right", padx=(0, 6))
         self.poster_btn = tk.Button(bar, text="", command=self.toggle_poster)
         self.poster_btn.pack(side="right", padx=2)
         self.bar = bar
-        self.bar_shop = tk.Frame(bar)                                  # (the shop buttons live here while the right column is folded away)
-        self.bar_shop.pack(side="right", padx=(6, 6))
+        self.stats = tk.Label(left, text="", fg="#888888", anchor="w")                # (the numbers that used to be in the column on the right)
+        self.stats.pack(fill="x")
         tk.Label(left, text="Fake money only. Nothing here is real.", fg="#888888", anchor="w").pack(fill="x")
         self.main = main
         self.left = left
-        right = tk.Frame(main)
-        self.right = right
-        right.pack(side="left", anchor="n", pady=8)
-        sw = tk.Frame(right)
-        sw.pack(anchor="w", fill="x")
-        sw2 = tk.Frame(right)
-        sw2.pack(anchor="w", fill="x", pady=(2, 0))
-        self.sw, self.sw2 = sw, sw2
-        self.shop_btn = tk.Button(self.frame, text="Upgrades", command=lambda: self.open_shop("up"))
-        self.prestige_btn = tk.Button(self.frame, text="Prestige web", command=lambda: self.open_shop("web"))
-        self.transcend_btn = tk.Button(self.frame, text="Transcend", command=lambda: self.open_shop("tr"))
-        self.skins_btn = tk.Button(self.frame, text="Skins", command=lambda: self.open_shop("skins"))
-        self.shop_btn.pack(in_=sw, side="left", padx=(0, 2))
-        self.prestige_btn.pack(in_=sw, side="left")
-        self.skins_btn.pack(in_=sw2, side="left", padx=(0, 2))
-        self.side = tk.Frame(right)
-        self.side.pack(anchor="w", fill="x", pady=(6, 0))
-        pay = self.pay_frame = tk.Frame(self.side)
-        tk.Label(pay, text="What a pattern pays", font=(FONT, 10, "bold")).pack(anchor="w")
-        self.pay_note = tk.Label(pay, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
-        self.pay_note.pack(anchor="w")
-        table = tk.Frame(pay)
-        table.pack(anchor="w", pady=(4, 0))
-        self._mini = []
-        self.pay_labels = {}
-        self.pay_rows = {}
-        for r, name in enumerate(reversed(sm.ALL_SYMBOLS)):
-            mini = tk.Canvas(table, width=dpi.px(28), height=dpi.px(26), highlightthickness=0)
-            mini.grid(row=r, column=0, pady=0)
-            self._mini.append((mini, name))
-            lab = tk.Label(table, text="", anchor="w")
-            lab.grid(row=r, column=1, sticky="w", padx=4)
-            self.pay_labels[name] = lab
-            self.pay_rows[name] = (mini, lab, r)
-        self.two_label = tk.Label(pay, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
-        self.two_label.pack(anchor="w", pady=(6, 0))
-        self.run_label = tk.Label(pay, text="", fg="#888888", justify="left", wraplength=dpi.px(190))
-        self.run_label.pack(anchor="w", pady=(2, 0))
-        tk.Label(pay, text="Every pattern is on all the time. The more patterns, the more one spin costs (and the more it can win).", fg="#888888",
-                 justify="left", wraplength=dpi.px(190)).pack(anchor="w", pady=(2, 0))
-        self.pay_frame.pack(anchor="w", fill="x")
-        self.stats = tk.Label(right, text="", fg="#888888", justify="left")
-        self.stats.pack(anchor="w", pady=(10, 0))
+        self.nav_hover = None                                                       # the button above the phone that the pointer is on
+        self._nav_boxes = []
+        self._nav_imgs = {}
         self._key_ids = []
         top = tool.winfo_toplevel()
         for seq in ("<space>", "<Return>"):
             self._key_ids.append((top, seq, top.bind(seq, self.on_key, add="+")))
-        self.draw_minis()
+        self.top_hidden = False
         self.apply_folds()
+        if bool(tool.cfg.get("slots_hide_top")):
+            self.set_top_hidden(True)
         slots_unlocks.add(sorted(self.machine.unlocked))      # (what an older save of the machine had earned counts for the Toolbox too)
         self.refresh()
         if self.machine.offline_gain:
@@ -415,7 +380,8 @@ class SlotsApp(App):
 
     @staticmethod
     def sfx(name):
-        return arcade_audio.play(name)
+        """Play a sound of the slot machine: the synthesised "s_<name>" one when there is one (see slots_sound_data), else the arcade's."""
+        return arcade_audio.play("s_" + name if arcade_audio.get("s_" + name) else name)
 
     def on_key(self, e=None):
         try:
@@ -429,6 +395,10 @@ class SlotsApp(App):
         return None
 
     def close(self):
+        if self.top_hidden:                                  # (the bars are back for the other games; the choice is kept for the next time)
+            hidden_pref = True
+            self.set_top_hidden(False)
+            self.tool.cfg["slots_hide_top"] = hidden_pref
         if self.shop is not None:
             self.shop.stop()
         for top, seq, fid in self._key_ids:
@@ -443,15 +413,10 @@ class SlotsApp(App):
     def save(self):
         st = self.machine.state()
         st["auto_lever"], st["auto_buyer"] = bool(self.auto_lever), bool(self.auto_buyer)
-        st["ui_poster"], st["ui_panel"] = bool(self.poster_open), bool(self.panel_open)
+        st["ui_poster"] = bool(self.poster_open)
         st["settings"] = dict(self.settings)
         self.tool.cfg["slots"] = st
         self.tool.save()
-
-    def draw_minis(self):
-        for mini, name in self._mini:
-            mini.delete("all")
-            draw_symbol(Pen(mini, 1.0), name, dpi.px(14), dpi.px(13), dpi.px(24))
 
     # ---------------------------------------------------------------- geometry
     def view_x0(self):
@@ -491,32 +456,43 @@ class SlotsApp(App):
         self.apply_folds()
         self.save()
 
-    def toggle_panel(self):
-        self.panel_open = not self.panel_open
-        self.apply_folds()
-        self.save()
-
     def apply_folds(self):
-        """Show or fold away the poster (on the machine) and the right column. With the column folded away the shop buttons move to the bottom bar."""
+        """Show or fold away the poster with the patterns (on the machine)."""
         self.poster_btn.config(text="Hide patterns" if self.poster_open else "Show patterns")
-        self.panel_btn.config(text="Hide side panel \u00bb" if self.panel_open else "\u00ab Side panel")
-        for b in (self.shop_btn, self.prestige_btn, self.transcend_btn, self.skins_btn):
-            b.pack_forget()
-        if self.panel_open:
-            self.right.pack(side="left", anchor="n", pady=8)
-            self.shop_btn.pack(in_=self.sw, side="left", padx=(0, 2))
-            self.prestige_btn.pack(in_=self.sw, side="left")
-            self.skins_btn.pack(in_=self.sw2, side="left", padx=(0, 2))
-        else:
-            self.right.pack_forget()
-            for b in (self.shop_btn, self.prestige_btn, self.skins_btn):
-                b.pack(in_=self.bar_shop, side="left", padx=1)
-        self.refresh_shop_buttons()
+        self.top_btn.config(text="Show top bar" if self.top_hidden else "Hide top bar")
         self._geom = None
         try:
             self.canvas.after_idle(self.resized)
         except tk.TclError:
             pass
+
+    # ---- the bars of the Toolbox above the machine ("Back to menu", "All the games"): they can be hidden so that nobody takes them for "Back to the machine"
+    def top_widgets(self):
+        t = self.tool
+        return [w for w in (getattr(t, "top_bar", None), getattr(t, "header", None)) if w is not None]
+
+    def set_top_hidden(self, hidden):
+        hidden = bool(hidden)
+        self.top_hidden = hidden
+        t = self.tool
+        for w in self.top_widgets():
+            try:
+                if hidden:
+                    w.pack_forget()
+                elif w is getattr(t, "top_bar", None):
+                    w.pack(fill="x", padx=8, pady=(8, 0), before=t.scroller)
+                else:
+                    w.pack(fill="x", padx=10, pady=(8, 0), before=t.content)
+            except tk.TclError:
+                pass
+        t.cfg["slots_hide_top"] = hidden
+        self.apply_folds()
+        if self.shop is not None:
+            self.shop.top_changed()
+
+    def toggle_top(self):
+        self.set_top_hidden(not self.top_hidden)
+        self.tool.save()
 
     def resized(self):
         if not self.ok():
@@ -633,6 +609,11 @@ class SlotsApp(App):
             return
         k, ox, oy = self.view_k()
         x, y = (e.x - ox) / k, (e.y - oy) / k
+        key, tab = self.nav_at(x, y)
+        if key is not None:
+            self.sfx("tick")
+            self.open_shop(tab)
+            return
         if self.phone_hit(x, y):
             self.open_phone()
             return
@@ -646,14 +627,79 @@ class SlotsApp(App):
         if d_knob < 26 or d_arm < 12:
             self.spin()
 
+    def on_leave(self, e=None):
+        if self.nav_hover is not None:
+            self.nav_hover = None
+            self.draw_dyn_safe()
+
     def on_motion(self, e):
         k, ox, oy = self.view_k()
         x, y = (e.x - ox) / k, (e.y - oy) / k
         kx, ky = self.lever_knob()
+        key, _tab = self.nav_at(x, y)
         try:
-            self.canvas.config(cursor="hand2" if math.hypot(x - kx, y - ky) < 26 or self.phone_hit(x, y) else "")
+            self.canvas.config(cursor="hand2" if math.hypot(x - kx, y - ky) < 26 or self.phone_hit(x, y) or key else "")
         except tk.TclError:
             pass
+        if key != self.nav_hover:
+            self.nav_hover = key
+            self.draw_dyn_safe()
+
+    # ---- the buttons above the phone (Upgrades, Skins, and Prestige / Transcend / Garden / Fishing / Crafting once they exist)
+    NAV_X0, NAV_X1, NAV_Y0, NAV_H, NAV_GAP = 672.0, 766.0, 38.0, 38.0, 6.0
+
+    def nav_photo(self, icon, size):
+        from PIL import Image, ImageTk
+        from toolbox_app import slots_icons
+        key = (icon, size)
+        ph = self._nav_imgs.get(key)
+        if ph is None:
+            im = slots_icons.icon(icon, 1)
+            ph = self._nav_imgs[key] = ImageTk.PhotoImage(im.resize((size, size), Image.NEAREST))
+        return ph
+
+    def nav_at(self, x, y):
+        for key, x0, y0, x1, y1, tab in self._nav_boxes:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return key, tab
+        return None, None
+
+    def draw_nav(self, p, now):
+        """Nice chunky 8-bit buttons on the right of the machine, above the phone."""
+        self._nav_boxes = []
+        if self.machine.seized or self.over_btn is not None:
+            return
+        k, _ox, _oy = self.view_k()
+        size = max(12, int(round(24 * k)))
+        for i, (key, label, col, icon, badge, tab) in enumerate(self.nav_items()):
+            x0, x1 = self.NAV_X0, self.NAV_X1
+            y0 = self.NAV_Y0 + i * (self.NAV_H + self.NAV_GAP)
+            y1 = y0 + self.NAV_H
+            self._nav_boxes.append((key, x0, y0, x1, y1, tab))
+            hov = self.nav_hover == key
+            lift = -1.5 if hov else 0.0
+            y0 += lift
+            y1 += lift
+            c = 3.0                                                    # chamfered corners: the 8-bit look
+
+            def shape(a, b, c_, d, cut):
+                return [(a + cut, b), (c_ - cut, b), (c_, b + cut), (c_, d - cut), (c_ - cut, d), (a + cut, d), (a, d - cut), (a, b + cut)]
+            p.poly(shape(x0 + 2, y0 + 3, x1 + 2, y1 + 3, c), "#000000", stipple="gray50")                       # the shadow
+            p.poly(shape(x0, y0, x1, y1, c), "#0a0c10")                                                           # the dark edge
+            base = mix(col, "#000000", .55 if not hov else .38)
+            p.poly(shape(x0 + 1.5, y0 + 1.5, x1 - 1.5, y1 - 1.5, c - 1), base)
+            p.poly(shape(x0 + 1.5, y0 + 1.5, x1 - 1.5, y0 + (y1 - y0) * .46, c - 1), mix(base, col, .42 if hov else .3))     # the shiny top half
+            p.rect(x0 + 5, y0 + 1.5, x1 - 5, y0 + 2.5, mix(col, "#ffffff", .55))                                   # a bright line on the top edge
+            p.rect(x0 + 5, y1 - 2.5, x1 - 5, y1 - 1.5, mix(col, "#000000", .7))                                    # and a dark one at the bottom
+            p.rect(x0 + 1.5, y0 + 5, x0 + 4.5, y1 - 5, col)                                                         # the stripe in the colour of the button
+            ix, iy = x0 + 17, (y0 + y1) / 2.0
+            ax, ay = p._p(ix, iy)
+            self.canvas.create_image(ax, ay, image=self.nav_photo(icon, size), tags="dy")
+            ty = (y0 + y1) / 2.0 - (6.0 if badge else 0.0)
+            p.text(x0 + 32 + 1, ty + 1, label, 10, "#000000", font=FONT, anchor="w")
+            p.text(x0 + 32, ty, label, 10, "#ffffff" if hov else "#f2f2f2", font=FONT, anchor="w")
+            if badge:
+                p.text(x0 + 32, ty + 12, badge, 8, "#ffe9a0", font=FONT, anchor="w")
 
     def phone_hit(self, x, y):
         if self.phone_t < 0.6:
@@ -679,10 +725,12 @@ class SlotsApp(App):
             self.phone_t = min(want, self.phone_t + dt * 2.2) if want > self.phone_t else max(want, self.phone_t - dt * 2.2)
         ringing = self.machine.can_borrow() and self.phone_t >= 1.0
         self.phone_ring = 1.0 if ringing else 0.0
-        if ringing and now - self.phone_beep > 3.5:
+        if not self.phone_wanted():
+            self.phone_rings = 0
+        if ringing and now - self.phone_beep > 3.5 and getattr(self, "phone_rings", 0) < 3:       # (it rings three times, then it only waits)
             self.phone_beep = now
-            self.sfx("tick")
-            self.later(180, lambda: self.sfx("tick"))
+            self.phone_rings = getattr(self, "phone_rings", 0) + 1
+            self.sfx("phone")
         return (self.phone_t != want) or (ringing and not calm)
 
     def draw_phone(self, p, now):
@@ -926,6 +974,7 @@ class SlotsApp(App):
         slots_fx.effects_dyn(p, m.effects_on, t, calm, m.win_run, bool(m.active_powerups()), self.big > 0)
         self.draw_chips(p, now)
         self.draw_phone(p, now)
+        self.draw_nav(p, now)
         # ---- the big win
         if self.big > 0:
             age = now - self.big_t0
@@ -974,8 +1023,8 @@ class SlotsApp(App):
             else:
                 slide = min(1.0, age / 0.3) if age < 4.2 else max(0.0, (4.6 - age) / 0.4)
                 y = -34 + 42 * slide
-                p.rect(W / 2 - 230, y, W / 2 + 230, y + 30, "#0b0e16", tt["col"], 2)
-                p.text(W / 2, y + 15, tt["text"], 12, tt["col"])
+                p.rect(318 - 230, y, 318 + 230, y + 30, "#0b0e16", tt["col"], 2)
+                p.text(318, y + 15, tt["text"], 12, tt["col"])
 
     # ---------------------------------------------------------------- the loop
     def tick(self):
@@ -985,6 +1034,8 @@ class SlotsApp(App):
         dt = min(0.05, now - getattr(self, "_last", now))
         self._last = now
         busy = self.update(now, dt)
+        self.machine.play_secs += min(1.0, now - getattr(self, "_play_t", now)) if hasattr(self, "_play_t") else 0.0
+        self._play_t = now
         self.passive_income(now)
         try:
             self.draw_dyn_safe()
@@ -1024,6 +1075,7 @@ class SlotsApp(App):
         m = self.machine
         if not m.seized:
             self.garden_background(now)
+            self.fish_background(now)
         if self.spinning or m.seized:
             self._idle_t = now
             return
@@ -1062,6 +1114,8 @@ class SlotsApp(App):
                 if self.shop_open():
                     self.shop.refresh_cells()
         self.orb_update()
+        self.craft_background(now)
+        self.tickets_toast()
         lever = m.lever_secs()
         if self.auto_lever and lever > 0 and now - self._last_auto >= lever:
             self._last_auto = now
@@ -1093,7 +1147,7 @@ class SlotsApp(App):
                         self.stopped[r] = True
                         self.t_stop[r] = now
                         self.shake = 0.0 if calm or self.settings["noshake"] else 5.0
-                        self.sfx("place")
+                        self.sfx("stop")
                     tau = t - a["time"]
                     if tau < self.BOUNCE_S and not calm:
                         self.offsets[r] = a["from"] - a["dist"] + .09 * math.exp(-9 * tau) * math.sin(32 * tau)
@@ -1199,49 +1253,55 @@ class SlotsApp(App):
         self.info.config(text="Credits: %s      Bet per line: %s      Lines: %d      Total bet: %s" % (
             cr if cr < 10 ** 9 else short_number(cr), m.bet if m.bet < 10 ** 9 else short_number(m.bet), m.lines,
             m.total_bet() if m.total_bet() < 10 ** 9 else short_number(m.total_bet())))
-        self.pay_note.config(text="three or more in a row from the left of a pattern, with %s credits on each of the %d patterns (%s in all)" % (
-            short_number(m.bet), m.lines, short_number(m.total_bet())))
-        mult = m.pay_mult()
-        for name, (mini, lab, r) in self.pay_rows.items():
-            have = name in m.symbols
-            if have and not getattr(lab, "_shown", False):
-                mini.grid()
-                lab.grid()
-                lab._shown = True
-            elif not have and getattr(lab, "_shown", True):
-                mini.grid_remove()
-                lab.grid_remove()
-                lab._shown = False
-            f = m.sym_mults().get(name, 1.0)
-            lab.config(text="%s  x%d = %s" % (SYMBOL_NAMES[name], sm.PAYOUT[name], short_number(int(round(sm.PAYOUT[name] * m.bet * mult * f)))))
-        self.run_label.config(text=("4 in a row pays x%d, 5: x%d, 6: x%d, 7: x%d (the first symbols of a pattern, from the left)." % (
-            sm.RUN_MULT[4], sm.RUN_MULT[5], sm.RUN_MULT[6], sm.RUN_MULT[7])) if m.cols > 3 or m.rows > 3 else "")
-        self.two_label.config(text="Two cherries at the start of a pattern pay x%d = %d." % (
-            m.two_cherries(), int(round(m.two_cherries() * m.bet * mult * m.sym_mults()["cherry"]))))
         busy = self.spinning
         self.spin_btn.config(state="disabled" if busy or not m.can_spin() or m.seized else "normal")
         for b in (self.bet_dn, self.bet_up, self.max_btn):
             b.config(state="disabled" if busy else "normal")
-        self.stats.config(text="Spins: %d\nBiggest win: %d\nPlayed: %d\nWon: %d" % (m.spins, m.biggest, m.spent, m.won)
-                          + ("\nIncome: %s a second" % short_number(int(m.income())) if m.income() >= 1 else "")
-                          + ("\nTranscends: %d" % m.transcends if m.transcends else "") + ("\nAether: %d" % m.aether if m.aether else ""))
+        bits = ["Spins: %d" % m.spins, "Biggest win: %s" % self.short(m.biggest), "Played: %s" % self.short(m.spent), "Won: %s" % self.short(m.won)]
+        if m.income() >= 1:
+            bits.append("Income: %s a second" % short_number(int(m.income())))
+        if m.pity_chance() > 0:
+            bits.append("Luck boost: %d%% (%d dead spins)" % (round(m.pity_chance() * 100), m.loss_run))
+        if m.transcends:
+            bits.append("Transcends: %d" % m.transcends)
+        if m.aether:
+            bits.append("Aether: %d" % m.aether)
+        self.stats.config(text="   \u00b7   ".join(bits))
         self.refresh_shop_buttons()
 
-    def refresh_shop_buttons(self):
+    @staticmethod
+    def short(n):
+        """A number for the small texts: whole up to 100 million, then 1.2B style."""
+        n = int(n)
+        return format(n, ",") if n < 10 ** 8 else short_number(n)
+
+    def nav_items(self):
+        """The buttons above the phone: [(key, label, colour, icon, badge text, the shop tab it opens)]. Upgrades and Skins are always there; the others
+        come when there is something to open: Prestige after the first ascension (or when one is possible), Transcend once the Threshold is owned or
+        after a transcend, Garden, Fishing and Crafting once they are unlocked."""
         m = self.machine
         ready = len(m.buyable())
-        self.shop_btn.config(text="Upgrades" + (" (%d)" % ready if ready else ""))
         gain = m.token_gain()
-        self.prestige_btn.config(text="Prestige web" + (" (+%d)" % gain if gain else (" (%d)" % m.tokens if m.tokens else "")))
-        show = bool(m.pbonus()["transcend"] or m.transcends or m.aether)
-        if show and self.transcend_btn.winfo_manager() == "":
-            if self.panel_open:
-                self.transcend_btn.pack(in_=self.sw2, side="left", padx=(0, 2), before=self.skins_btn)
-            else:
-                self.transcend_btn.pack(in_=self.bar_shop, side="left", padx=1, before=self.skins_btn)
-        elif not show and self.transcend_btn.winfo_manager() != "":
-            self.transcend_btn.pack_forget()
-        self.transcend_btn.config(text="Transcend" + (" (+%d)" % m.aether_gain() if m.can_transcend() else (" (%d)" % m.aether if m.aether else "")))
+        items = [("up", "Upgrades", "#e0a82a", "cog", ("%d ready" % ready) if ready else "", "up"),
+                 ("skins", "Skins", "#c070e0", "star", "", "skins"),
+                 ("stats", "Stats", "#e8e8f0", "percent", "", "stats")]
+        if m.ascensions or m.tokens or gain:
+            items.append(("web", "Prestige", "#58c878", "clover", ("+%d token%s" % (gain, "" if gain == 1 else "s")) if gain else ("%d token%s" % (m.tokens, "" if m.tokens == 1 else "s") if m.tokens else ""), "web"))
+        if m.pbonus()["transcend"] or m.transcends or m.aether:
+            items.append(("tr", "Transcend", "#5ec8ff", "n_transcend", ("+%d aether" % m.aether_gain()) if m.can_transcend() else ("%d aether" % m.aether if m.aether else ""), "tr"))
+        if m.garden_open():
+            items.append(("garden", "Garden", "#7ad04a", "n_garden", "", "garden"))
+        if m.fish_open():
+            items.append(("fish", "Fishing", "#4aa3ff", "n_fish", "", "fish"))
+        if m.craft_open():
+            items.append(("craft", "Crafting", "#d9a066", "n_craft", "", "craft"))
+        if m.gacha_open():
+            items.append(("shrine", "Shrine", "#ffe08a", "n_gacha", ("%d ticket%s" % (m.gacha.tickets, "" if m.gacha.tickets == 1 else "s")) if m.gacha.tickets else "", "shrine"))
+        return items
+
+    def refresh_shop_buttons(self):
+        """(The buttons are drawn on the machine every frame; this only makes sure the picture is redrawn when something about them changed.)"""
+        self._nav_key = None
 
     # ---------------------------------------------------------------- the shop
     def open_shop(self, tab="up"):
@@ -1250,7 +1310,6 @@ class SlotsApp(App):
         if self.shop is None:
             self.shop = slots_shop.SlotsShop(self, self.main)
         self.left.pack_forget()
-        self.right.pack_forget()
         self.shop.pack(fill="both", expand=True)
         self.shop.show(tab)
         self.shop.start()
@@ -1260,9 +1319,7 @@ class SlotsApp(App):
         if self.shop is not None:
             self.shop.stop()
             self.shop.pack_forget()
-        self.left.pack(side="left", fill="both", expand=True, padx=(4, 8), pady=4)
-        if self.panel_open:
-            self.right.pack(side="left", anchor="n", pady=8)
+        self.left.pack(side="left", fill="both", expand=True, padx=(4, 4), pady=4)
         self._geom = None
         self.refresh()
         return True
@@ -1282,7 +1339,7 @@ class SlotsApp(App):
             self.need_materials("upgrade", uid)
             return False
         self.shown_credits = m.credits
-        self.sfx("coin")
+        self.sfx("buy")
         u = su.UPGRADE[uid]
         self.msg.config(text="Bought %s: %s" % (u["name"], u["desc"]))
         self.achieve("upgrades", len(m.owned))
@@ -1388,6 +1445,91 @@ class SlotsApp(App):
         a("g_bred", g.bred)
         a("g_codex", len(g.codex))
         a("g_tier", g.best_tier)
+
+    # ---- fishing (the page is in slots_fish_ui.py; the auto-fisher and the market run in the background)
+    def fish_changed(self):
+        self.refresh()
+        self.report_fish()
+        self.save()
+        if self.shop_open():
+            self.shop.refresh_cells(force=True)
+
+    def report_fish(self):
+        f = self.machine.fish
+        a = self.achieve
+        a("f_caught", f.fish_total)
+        a("f_codex", f.codex_count())
+        a("f_tier", f.best_tier_caught())
+        a("f_coins", min(10 ** 15, f.coins_total))
+        a("f_profit", max(0, int(f.market.profit)))
+        a("f_chests", f.chests)
+        a("f_streak", f.best_streak)
+
+    def fish_background(self, now):
+        m = self.machine
+        if not m.fish_open():
+            self._f_last = now
+            return
+        dt = min(5.0, max(0.0, now - getattr(self, "_f_last", now)))
+        self._f_last = now
+        if dt <= 0:
+            return
+        got = m.fish_tick(dt)
+        if got:
+            for c in got:
+                if c["tier"] >= 4 or c["new"]:
+                    nm = sf.BY_ID[c["fish"]][1]
+                    self.toast("Auto-fisher caught: %s%s" % (nm, " (new!)" if c["new"] else ""), sf.TIER_COLORS[c["tier"] - 1])
+            self.report_fish()
+        if now - getattr(self, "_f_save", 0.0) > 20.0:
+            self._f_save = now
+            self.report_fish()
+
+    def craft_changed(self):
+        self.refresh()
+        self.report_craft()
+        self.save()
+        if self.shop_open():
+            self.shop.refresh_cells(force=True)
+
+    def gacha_changed(self):
+        self.refresh()
+        self.report_gacha()
+        self.save()
+        self.refresh_shop_buttons()
+
+    def report_gacha(self):
+        g = self.machine.gacha
+        self.achieve("w_wishes", g.pulls)
+        self.achieve("w_blessings", len(g.seen))
+        self.achieve("w_five", g.five)
+
+    def tickets_toast(self):
+        """A Wish ticket was found (a big win, a harvest): say so."""
+        n = self.machine.pop_tickets()
+        if n:
+            self.toast("Wish ticket found!" if n == 1 else "%d Wish tickets found!" % n, "#ffe08a")
+            self.sfx("sparkle")
+            self.refresh_shop_buttons()
+
+    def report_craft(self):
+        c = self.machine.crafting
+        self.achieve("c_made", len(c.crafted))
+
+    def craft_background(self, now):
+        m = self.machine
+        if not m.craft_open():
+            self._c_last = now
+            return
+        dt = min(5.0, max(0.0, now - getattr(self, "_c_last", now)))
+        self._c_last = now
+        done = m.craft_tick(dt)
+        if done:
+            from toolbox_app import slots_craft as scr
+            self.toast("Crafted: %s" % scr.TRINKET[done][1], scr.TIER_COLORS[scr.tier_of(done)])
+            self.sfx("good")
+            self.report_craft()
+            self.refresh()
 
     def garden_background(self, now):
         m = self.machine
@@ -1644,7 +1786,7 @@ class SlotsApp(App):
             text += "  +%s credits." % short_number(res["gain"])
             self.shown_credits = m.credits
         self.toast(text, meta.POWERUPS[res["kind"]][2])
-        self.sfx("good2")
+        self.sfx("orb")
         if not self.calm():
             self.burst_coins(12)
             gg = self.geo()
@@ -1685,7 +1827,7 @@ class SlotsApp(App):
             return 0
         self.shown_credits = m.credits
         self.disp_credits = float(m.credits)
-        self.sfx("jackpot")
+        self.sfx("transcend")
         self.toast("You transcended: +%d Aether. Everything starts again." % got, "#b9b9ff")
         self._geom = None
         self.report_stats()
@@ -1721,7 +1863,7 @@ class SlotsApp(App):
         tk.Misc.lift(self.fin_canvas)                # (a Canvas has its own lift: tag_raise)
         text = "Unlocked for the Toolbox: the rainbow logo" if "logo_rgb" in self.machine.unlocked and not replay else ""
         self.finale = slots_fx.Finale(self.fin_canvas, self.end_finale, self.calm(), text)
-        self.sfx("jackpot")
+        self.sfx("transcend")
         self.finale.start()
         return True
 
@@ -1802,7 +1944,7 @@ class SlotsApp(App):
         calm = self.calm()
         if res["win"]:
             names = ", ".join("%s" % SYMBOL_NAMES[w[1][0]] for w in res["wins"][:3])
-            self.msg.config(text="You won %d!  (%s)" % (res["win"], names))
+            self.msg.config(text="You won %s!  (%s)" % (self.short(res["win"]), names))
             ratio = res["win"] / float(max(1, self.machine.total_bet()))
             self.achieve("biggest", res["win"])
             if ratio >= self.JACKPOT_X:
@@ -1812,9 +1954,8 @@ class SlotsApp(App):
             if not calm:
                 self.burst_coins(int(min(70, 6 + ratio * 1.6)))
                 x, y = self.cell_xy(1, 1)
-                self.popups.append({"x": x, "y": y, "text": "+%d" % res["win"], "age": 0.0, "life": 1.4})
-                for i in range(min(8, 2 + int(ratio / 4))):
-                    self.later(80 * i, lambda: self.sfx("coin"))
+                self.popups.append({"x": x, "y": y, "text": "+" + self.short(res["win"]), "age": 0.0, "life": 1.4})
+                self.sfx("shower_big" if ratio >= 12 else "shower")
             else:
                 self.sfx("coin")
             if ratio >= self.JACKPOT_X:
@@ -1827,6 +1968,10 @@ class SlotsApp(App):
                 self.sfx("good")
         else:
             self.msg.config(text="No win this time." + ("  Cashback: %d." % res["cash"] if res.get("cash") else ""))
+        if res.get("pity"):
+            self.msg.config(text=self.msg.cget("text") + "  Soft pity: your luck broke a streak of %d dead spins." % res["pity"])
+            self.toast("Luck turned: a win after %d dead spins" % res["pity"], "#8fe3ff")
+            self.achieve("pity", 1, True)
         if res.get("bonus"):
             self.msg.config(text=self.msg.cget("text") + "  Spin bonus: +%s." % short_number(res["bonus"]))
         if res.get("lucky"):
