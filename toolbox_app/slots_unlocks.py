@@ -40,7 +40,8 @@ def add(ids):
     return new
 
 
-SCHEME_UNLOCKS = {"Casino": "su_scheme_casino", "Cosmic": "su_scheme_cosmic", "Singularity": "su_scheme_singularity", "Winter": "su_scheme_winter"}
+SCHEME_UNLOCKS = {"Casino": "su_scheme_casino", "Cosmic": "su_scheme_cosmic", "Singularity": "su_scheme_singularity", "Winter": "su_scheme_winter",
+                  "Brick": "su_scheme_brick", "Alpha": "su_scheme_alpha"}
 
 
 def scheme_ok(name):

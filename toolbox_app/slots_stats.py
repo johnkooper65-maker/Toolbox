@@ -135,7 +135,7 @@ def report(m, now=None):
     if c.unlocked:
         extra_rows += [("Crafting: trinkets made", "%d of %d" % (len(c.crafted), len(scr.TRINKETS)), ""),
                        ("Trinket power / craft speed / saving", "+%s / +%s / %s" % (pct(pb["trinket_power"], 0), pct(pb["craft_speed"], 0), pct(min(0.6, pb["craft_save"]), 0)), ""),
-                       ("Worn trinkets", ", ".join(scr.TRINKET[t][1] for t in c.worn) or "none", "At most %d at a time." % scr.MAX_WORN)]
+                       ("Worn trinkets", ", ".join(scr.TRINKET[t][1] for t in c.worn) or "none", "At most %d at a time." % c.max_worn)]
     if m.gacha_open():
         ga = m.gacha
         src = ga.sources

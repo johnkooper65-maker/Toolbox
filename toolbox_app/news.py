@@ -39,6 +39,10 @@ NEWS = {
     "36.2": (
         "Mini arcade", "Mini arcade/slots",
     ),
+    "36.3": (
+        "Paint", "Paint::extend",
+        "Mini arcade", "Mini arcade/slots",
+    ),
 }
 
 
@@ -56,8 +60,8 @@ CHANGES = {
     "Video trimmer::edit": "Drop videos, pictures and sounds in from Explorer. Portrait videos and phone photos show upright in a taller preview, and the timeline scrubs, trims, reorders, zooms and scrolls properly.",
     "Mic tools": "The Recorder has a spectrogram view, punch-in recording and normalize, compress, equalizer and fade effects. The Soundboard now mutes itself with a message when the microphone and speakers start to howl.",
     "Mic tools::recorder": "New: a spectrogram view, punch-in recording (re-record just a selected part), and Normalize, Compressor, Equalizer and Fade in / out effects for every track.",
-    "Paint": "Extend canvas has picture types now (Real photo, Anime / cartoon), and the AI looks at more of your picture.",
-    "Paint::extend": "New: pick a picture type. Real photo keeps the new edges as sharp, grainy and bright as your photo; Anime / cartoon gives flat colours and a crisp seam.",
+    "Paint": "Extend canvas no longer makes a blurry mess: the new edges get your picture's own colour, grain and fine detail, and it works offline too.",
+    "Paint::extend": "Much sharper: the new edges match the colour of your picture (no pale frame around it any more) and copy real texture from the picture itself instead of a smooth blur. Anime / cartoon still gives flat colours.",
     "Dice & Coin": "New Physical dice tab: real 3D dice that tumble over their edges across a table.",
     "Dice & Coin::physical": "New: throw d4 to d20 and d100 across a table. They tip over their edges, bounce off the walls and you can flick them with the mouse.",
     "Silly": "The aim trainer is now a 2D Aimlabs-style trainer, and the useless button has lots more tricks.",
@@ -66,7 +70,7 @@ CHANGES = {
     "SFTP": "The Local file server now lets people download a whole folder as one ZIP file.",
     "SFTP::server": "New: a folder on the page has a Download as one ZIP file button, and the Local file transfer window has a Download folder button that packs and downloads it without the host doing anything.",
     "Mini arcade": "Four new games (Breakout, Blocks, Flap, Hopper), achievements with medals you can filter by game, and new menu looks.",
-    "Mini arcade/slots": "The slot machine grew a lot: crafting with 30 trinkets, a Shrine with wishes and divine blessings, a power-up line, Stats, time skips, vertical matches as an upgrade, quick buttons for every page, and much more.",
+    "Mini arcade/slots": "The slot machine grew a lot more: 957 upgrades, 64 crops, 70 fish, 70 trinkets (wear up to 5), 50 blessings, six new Mastery arms, garden Heirlooms, Fish ascensions with Pearls, auto-sellers, a new Arcade (Coin pusher, Plinko, Keno and Mines that play by themselves), a House with bricks and Alpha coins, and a redrawn fishing pond.",
     "Mini arcade/pacman": "From level 3 every level is a new random maze, and the ghosts hunt in different ways and get faster each level.",
     "Mini arcade/cards": "More streak rewards in the Daily challenge (up to a 365 day streak), Reroll dice, new card backs, table colours and trails, and your own card back.",
 }

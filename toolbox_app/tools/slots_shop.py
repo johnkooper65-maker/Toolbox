@@ -84,6 +84,10 @@ class SlotsShop(tk.Frame):
         self.craft_btn.pack(side="left", padx=2)
         self.shrine_btn = self._btn(top, "Shrine", lambda: self.show("shrine"))
         self.shrine_btn.pack(side="left", padx=2)
+        self.arcade_btn = self._btn(top, "Arcade", lambda: self.show("arcade"))
+        self.arcade_btn.pack(side="left", padx=2)
+        self.house_btn = self._btn(top, "House", lambda: self.show("house"))
+        self.house_btn.pack(side="left", padx=2)
         self.stats_btn = self._btn(top, "Stats", lambda: self.show("stats"))
         self.stats_btn.pack(side="left", padx=2)
         self.top_btn = self._btn(top, "", app.toggle_top)
@@ -171,6 +175,9 @@ class SlotsShop(tk.Frame):
         self.crafting = slots_craft_ui.CraftPage(self, self)
         from toolbox_app.tools import slots_gacha_ui
         self.shrine = slots_gacha_ui.ShrinePage(self, self)
+        from toolbox_app.tools import slots_arcade_ui
+        self.arcade = slots_arcade_ui.ArcadePage(self, self)
+        self.house = slots_arcade_ui.HousePage(self, self)
         from toolbox_app.tools import slots_stats_ui
         self.stats = slots_stats_ui.StatsPage(self, self)
         self.top_changed()
@@ -179,7 +186,7 @@ class SlotsShop(tk.Frame):
     @staticmethod
     def _btn(parent, text, command, bold=False):
         b = tk.Button(parent, text=text, command=command, bg=BTN, fg=TXT, activebackground="#343c52", activeforeground="#ffffff",
-                      disabledforeground="#5a6070", relief="raised", bd=2, font=(FONT, 11, "bold") if bold else (FONT, 9))
+                      disabledforeground="#5a6070", relief="raised", bd=2, font=(FONT, 11, "bold") if bold else (FONT, 9), padx=5 if not bold else 8)
         b._own_bg = True
         b._keep_colors = True
         return b
@@ -191,10 +198,10 @@ class SlotsShop(tk.Frame):
 
     def show(self, tab):
         self.tab = tab
-        for f in (self.up_frame, self.web_frame, self.pg_frame, self.garden.frame, self.fishing.frame, self.crafting.frame, self.shrine.frame, self.stats.frame):
+        for f in (self.up_frame, self.web_frame, self.pg_frame, self.garden.frame, self.fishing.frame, self.crafting.frame, self.shrine.frame, self.arcade.frame, self.house.frame, self.stats.frame):
             f.pack_forget()
-        {"up": self.up_frame, "web": self.web_frame, "garden": self.garden.frame, "fish": self.fishing.frame, "craft": self.crafting.frame, "shrine": self.shrine.frame, "stats": self.stats.frame}.get(tab, self.pg_frame).pack(fill="both", expand=True, padx=4, pady=4)
-        for t, b in (("up", self.up_btn), ("web", self.web_btn), ("tr", self.tr_btn), ("skins", self.skin_btn), ("garden", self.garden_btn), ("fish", self.fish_btn), ("craft", self.craft_btn), ("shrine", self.shrine_btn), ("stats", self.stats_btn)):
+        {"up": self.up_frame, "web": self.web_frame, "garden": self.garden.frame, "fish": self.fishing.frame, "craft": self.crafting.frame, "shrine": self.shrine.frame, "arcade": self.arcade.frame, "house": self.house.frame, "stats": self.stats.frame}.get(tab, self.pg_frame).pack(fill="both", expand=True, padx=4, pady=4)
+        for t, b in (("up", self.up_btn), ("web", self.web_btn), ("tr", self.tr_btn), ("skins", self.skin_btn), ("garden", self.garden_btn), ("fish", self.fish_btn), ("craft", self.craft_btn), ("shrine", self.shrine_btn), ("arcade", self.arcade_btn), ("house", self.house_btn), ("stats", self.stats_btn)):
             b.config(relief="sunken" if tab == t else "raised")
         self._hide_tip()
         if tab == "up":
@@ -214,6 +221,10 @@ class SlotsShop(tk.Frame):
             self.crafting.scroll = 0.0
         elif tab == "shrine":
             self.shrine.scroll = 0.0
+        elif tab == "arcade":
+            self.arcade.scroll = 0.0
+        elif tab == "house":
+            self.house.scroll = 0.0
         elif tab == "stats":
             self.stats.scroll = 0.0
             self.stats._last = 0.0
@@ -285,6 +296,8 @@ class SlotsShop(tk.Frame):
         self.fish_btn.config(state="normal" if m.fish_open() else "disabled", text="Fishing" if m.fish_open() else "Fishing (locked)")
         self.craft_btn.config(state="normal" if m.craft_open() else "disabled", text="Crafting" if m.craft_open() else "Crafting (locked)")
         self.shrine_btn.config(state="normal" if m.gacha_open() else "disabled", text="Shrine" if m.gacha_open() else "Shrine (locked)")
+        self.arcade_btn.config(state="normal" if m.arcade_open() else "disabled", text="Arcade")
+        self.house_btn.config(state="normal" if m.house_open() else "disabled", text="House")
         if time.perf_counter() < self.note_until and self.note_text:
             self.sub.config(text=self.note_text, fg=GOLD_L)
             self._refresh_autos(m)
@@ -1336,6 +1349,10 @@ class SlotsShop(tk.Frame):
             self.crafting.frame_update(now, dt)
         elif self.tab == "shrine":
             self.shrine.frame_update(now, dt)
+        elif self.tab == "arcade":
+            self.arcade.frame_update(now, dt)
+        elif self.tab == "house":
+            self.house.frame_update(now, dt)
         elif self.tab == "stats":
             self.stats.frame_update(now, dt)
         else:

@@ -195,15 +195,16 @@ def _canvas(img, ext):
 #   sharpen      make the new part as sharp as the picture is
 #   flat         clean the new part into flat areas and snap it to the colours the picture really uses (cartoons)
 #   feather      pixels of blending along the seam (1 = a crisp seam)
+#   detail       how much real fine detail from the picture itself the new part gets (0 = none; real_detail below)
 PROFILES = {
     "auto": {"label": "General  (a bit of everything)", "max_step": MAX_STEP, "window": False, "start": ("mirror", "edge", "mean"), "grain": 1.0,
-             "match": False, "sharpen": False, "flat": False, "feather": None,
-             "note": "Works for most pictures."},
+             "match": False, "sharpen": False, "flat": False, "feather": None, "detail": 0.85,
+             "note": "Works for most pictures. The new edges get real detail from your own picture."},
     "photo": {"label": "Real photo", "max_step": 0.3, "window": True, "start": ("mirror", "mean", "edge"), "grain": 1.25,
-              "match": True, "sharpen": True, "flat": False, "feather": None,
-              "note": "For camera photos: new edges as sharp, grainy and bright as your photo."},
+              "match": True, "sharpen": False, "flat": False, "feather": None, "detail": 1.0,
+              "note": "For camera photos: the new edges copy the grain, texture and colour of your photo."},
     "anime": {"label": "Anime / cartoon / drawing", "max_step": 0.4, "window": True, "start": ("edge", "mean", "mirror"), "grain": 0.0,
-              "match": False, "sharpen": False, "flat": True, "feather": 1,
+              "match": False, "sharpen": False, "flat": True, "feather": 1, "detail": 0.0,
               "note": "For drawings: flat colours, no grain, a crisp seam, only your picture's colours."},
 }
 PROFILE_ORDER = ("auto", "photo", "anime")
@@ -242,7 +243,7 @@ def _gauss(img, radius):
     return img.filter(ImageFilter.GaussianBlur(radius))
 
 
-def quick_fill(canvas, mask, box, rng, variant=0, profile="auto"):
+def quick_fill(canvas, mask, box, rng, variant=0, profile="auto", grain=True):
     """The offline version: mirrored edge, softer and softer the farther it gets from the picture, with grain like the picture's own."""
     left, top, w, h = box
     nh, nw = canvas.shape[:2]
@@ -265,7 +266,7 @@ def quick_fill(canvas, mask, box, rng, variant=0, profile="auto"):
     out = a * (1 - t1) + b * t1
     t2 = np.clip((dist - reach) / (reach * 2), 0, 1)[..., None]
     out = out * (1 - t2) + c * t2
-    if prof["grain"]:
+    if prof["grain"] and grain:
         out = out + prof["grain"] * _grain(canvas[top:top + h, left:left + w, :3], out.shape, rng)
     return np.clip(out, 0, 255).astype(np.uint8)
 
@@ -321,6 +322,186 @@ def ai_fill(session, canvas, mask, box, variant=0, profile="auto"):
     out = np.clip(np.nan_to_num(out), 0, 255).astype(np.uint8)[:sh, :sw]
     big = Image.fromarray(out, "RGB").resize((nw, nh), Image.BICUBIC)
     return np.asarray(big)
+
+
+# ------------------------------------------------------------------ colour match and real detail (V36.3)
+# What the network makes is smooth, a little washed out and "smeared" far from the picture. Two things fix most of it, and neither needs a bigger AI:
+#  1. harmonize: along every side the colour of what the AI made is pulled to the colour of the picture's own edge, softly fading out with distance.
+#     No haze, no frame around the picture.
+#  2. real_detail: the fine detail (grain, twigs, ripples, bricks, clouds) of the NEW part is taken from the picture itself: every little square of the
+#     new part gets the fine detail of the square of the real picture that looks most like it (colour and shape), the AI only decides colours and shapes.
+def _side_views(cur, known, side):
+    """The canvas turned so that `side` is the LEFT one (views: writing into them writes into the canvas)."""
+    if side == "left":
+        return cur, known
+    if side == "right":
+        return cur[:, ::-1], known[:, ::-1]
+    if side == "top":
+        return cur.transpose(1, 0, 2), known.T
+    return cur.transpose(1, 0, 2)[:, ::-1], known.T[:, ::-1]
+
+
+def _gauss_f(arr, sigma):
+    """A Gaussian blur of a float array (h, w) or (h, w, c), separable, edges repeated."""
+    if sigma <= 0.05:
+        return arr.astype(np.float32)
+    r = max(1, int(math.ceil(sigma * 3)))
+    x = np.arange(-r, r + 1, dtype=np.float32)
+    k = np.exp(-(x * x) / (2.0 * sigma * sigma))
+    k /= k.sum()
+    out = arr.astype(np.float32)
+    for axis in (0, 1):
+        pad = [(0, 0)] * out.ndim
+        pad[axis] = (r, r)
+        padded = np.pad(out, pad, mode="edge")
+        n = out.shape[axis]
+        acc = np.zeros_like(out)
+        for i, wgt in enumerate(k):
+            sl = [slice(None)] * out.ndim
+            sl[axis] = slice(i, i + n)
+            acc += wgt * padded[tuple(sl)]
+        out = acc
+    return out
+
+
+def harmonize(gen, canvas, mask, box, strength=1.0):
+    """gen (float32 RGB canvas: real pixels + what the AI made): pull the new part's colour towards the picture's edge, fading out over the new part."""
+    left, top, w, h = box
+    nh, nw = mask.shape
+    real = canvas[..., :3].astype(np.float32)
+    band = 6
+    corr = np.zeros((nh, nw, 3), np.float32)
+    wsum = np.zeros((nh, nw, 1), np.float32)
+    sig = max(6.0, min(nw, nh) / 60.0)                               # smooth along the edge so one odd pixel row does not matter
+    sides = (("left", left), ("right", nw - left - w), ("top", top), ("bottom", nh - top - h))
+    for side, ext in sides:
+        if ext <= 0:
+            continue
+        rv, mv = _side_views(real, ~mask, side)
+        gv, _ = _side_views(gen, ~mask, side)
+        hv, wv = mv.shape
+        x_in = ext                                                    # in this side's view the picture starts at column x_in
+        a, b = (top, top + h) if side in ("left", "right") else (left, left + w)
+        if b <= a or x_in + band > wv:
+            continue
+        # the colour difference along the edge (only where the picture has solid pixels next to it)
+        r_edge = rv[a:b, x_in:x_in + band].mean(axis=1)
+        g_edge = gv[a:b, max(0, x_in - band):x_in].mean(axis=1)
+        d1 = _gauss_f((r_edge - g_edge)[None, :, :], sig)[0] if b - a > 4 else (r_edge - g_edge)
+        # push it sideways too (the corners) and outwards, fading
+        lam = max(48.0, 0.7 * ext)
+        full = np.pad(d1, ((a, hv - b), (0, 0)), mode="edge")
+        # fade along the edge past the ends of the picture (the corners get less)
+        idx = np.arange(hv, dtype=np.float32)
+        far = np.maximum(np.maximum(a - idx, idx - (b - 1)), 0)
+        full = full * np.exp(-far / float(lam))[:, None]
+        dist = np.arange(wv, dtype=np.float32)
+        decay = np.where(dist < x_in, np.exp(-(x_in - dist - 0.5) / float(lam)), 0.0).astype(np.float32)
+        ext_map = full[:, None, :] * decay[None, :, None]
+        wmap = (np.exp(-far / float(lam))[:, None] * decay[None, :])[..., None]
+        cv_, _ = _side_views(corr, ~mask, side)
+        wv_, _ = _side_views(wsum, ~mask, side)
+        cv_ += ext_map
+        wv_ += wmap
+    fix = corr / np.maximum(wsum, 1.0)
+    out = gen.astype(np.float32).copy()
+    out[mask] = out[mask] + strength * fix[mask]
+    return np.clip(out, 0, 255)
+
+
+DETAIL_PATCH = 16
+FEATURE_GRID = 4
+DETAIL_MAX_PIXELS = 10_000_000      # bigger canvases keep the grain of before (the detail needs a lot of memory)
+HARMONIZE_MAX_PIXELS = 20_000_000
+
+
+def _patch_features(low, ys, xs, p, grid):
+    """Average colour of a grid x grid raster of every p x p patch at the corners (ys[i], xs[i]): (n, grid*grid*3)."""
+    g = p // grid
+    # integral image so every cell mean is O(1)
+    integ = np.zeros((low.shape[0] + 1, low.shape[1] + 1, 3), np.float64)
+    integ[1:, 1:] = low.cumsum(0).cumsum(1)
+    feats = []
+    for gy in range(grid):
+        for gx in range(grid):
+            y0, x0 = ys + gy * g, xs + gx * g
+            y1, x1 = y0 + g, x0 + g
+            cell = (integ[y1, x1] - integ[y0, x1] - integ[y1, x0] + integ[y0, x0]) / float(g * g)
+            feats.append(cell)
+    return np.concatenate(feats, axis=1).astype(np.float32)
+
+
+def real_detail(gen, canvas, mask, box, rng, amount=1.0, progress=None):
+    """gen (float32 RGB canvas): the fine detail of the new part replaced by detail taken from the picture itself. Returns a new float32 canvas."""
+    nh, nw = mask.shape
+    left, top, w, h = box
+    P, G = DETAIL_PATCH, FEATURE_GRID
+    sigma = float(min(5.0, max(1.6, max(nw, nh) / 700.0)))
+    real = canvas[..., :3].astype(np.float32)
+    mix = np.where(mask[..., None], gen, real).astype(np.float32)
+    low = _gauss_f(mix, sigma)
+    high_real = real - _gauss_f(real, sigma)                         # the picture's own fine detail
+    # far from the picture the network's own streaks and smears are smoothed away too (the real detail then takes their place)
+    ys_, xs_ = np.mgrid[0:nh, 0:nw]
+    dist = np.hypot(np.maximum(np.maximum(left - xs_, xs_ - (left + w - 1)), 0), np.maximum(np.maximum(top - ys_, ys_ - (top + h - 1)), 0)).astype(np.float32)
+    far = np.clip(dist / max(64.0, 0.35 * min(nw, nh)), 0.0, 1.0)[..., None]
+    low = low * (1 - far) + _gauss_f(mix, sigma * 3.0) * far
+    # candidates: patches fully inside the picture (stride half a patch; a lot of pictures: thinned out)
+    if w < P * 2 or h < P * 2:
+        return gen
+    step = max(P // 2, int(math.ceil(math.sqrt((w // (P // 2)) * (h // (P // 2)) / 24000.0)) * (P // 2)))
+    cy = np.arange(top, top + h - P + 1, step)
+    cx = np.arange(left, left + w - P + 1, step)
+    cyy, cxx = np.meshgrid(cy, cx, indexing="ij")
+    cyy, cxx = cyy.ravel(), cxx.ravel()
+    cfeat = _patch_features(_gauss_f(real, sigma), cyy, cxx, P, G)
+    # queries: patches (stride P/2) that touch the new part
+    qy = np.arange(0, nh - P + 1 + (P // 2), P // 2)
+    qx = np.arange(0, nw - P + 1 + (P // 2), P // 2)
+    qy = np.minimum(qy, nh - P)
+    qx = np.minimum(qx, nw - P)
+    qyy, qxx = np.meshgrid(np.unique(qy), np.unique(qx), indexing="ij")
+    qyy, qxx = qyy.ravel(), qxx.ravel()
+    im = np.zeros((nh + 1, nw + 1), np.int32)
+    im[1:, 1:] = mask.astype(np.int32).cumsum(0).cumsum(1)
+    cnt = im[qyy + P, qxx + P] - im[qyy, qxx + P] - im[qyy + P, qxx] + im[qyy, qxx]
+    keep = cnt > 0
+    qyy, qxx = qyy[keep], qxx[keep]
+    if len(qyy) == 0 or len(cyy) == 0:
+        return gen
+    qfeat = _patch_features(low, qyy, qxx, P, G)
+    # nearest candidates (squared distance of the cell colours), in chunks; a random one of the best few so a texture does not repeat in lines
+    best = np.zeros(len(qyy), np.int64)
+    c2 = (cfeat * cfeat).sum(1)
+    gen_rng = np.random.default_rng(rng.randrange(1 << 30))
+    chunk = 1500
+    for i in range(0, len(qyy), chunk):
+        q = qfeat[i:i + chunk]
+        d = (q * q).sum(1)[:, None] - 2.0 * (q @ cfeat.T) + c2[None, :]
+        k = min(4, d.shape[1])
+        part = np.argpartition(d, k - 1, axis=1)[:, :k]
+        pick = gen_rng.integers(0, k, size=len(q))
+        best[i:i + chunk] = part[np.arange(len(q)), pick]
+        if progress:
+            progress(min(len(qyy), i + chunk), len(qyy))
+    # put the details down, Hann-weighted; sqrt(sum of squared weights) keeps the strength of the detail the same where patches overlap
+    win1 = np.hanning(P + 2)[1:-1].astype(np.float32)
+    win = (win1[:, None] * win1[None, :])[..., None]
+    acc = np.zeros((nh, nw, 3), np.float32)
+    w1 = np.zeros((nh, nw, 1), np.float32)
+    w2 = np.zeros((nh, nw, 1), np.float32)
+    for j in range(len(qyy)):
+        y, x = qyy[j], qxx[j]
+        sy, sx = cyy[best[j]], cxx[best[j]]
+        acc[y:y + P, x:x + P] += high_real[sy:sy + P, sx:sx + P] * win
+        w1[y:y + P, x:x + P] += win
+        w2[y:y + P, x:x + P] += win * win
+    detail = acc / np.maximum(np.sqrt(w2), 1e-3)
+    detail[w1[..., 0] < 0.05] = 0
+    out = gen.astype(np.float32).copy()
+    new = low + amount * detail
+    out[mask] = new[mask]
+    return np.clip(out, 0, 255)
 
 
 def window_of(canvas_shape, ext, box):
@@ -454,7 +635,7 @@ def _seam_blend(original_rgb, generated_rgb, mask, feather):
     return (original_rgb.astype(np.float32) * (1 - alpha) + generated_rgb.astype(np.float32) * alpha)
 
 
-def extend_once(img, ext, session=None, variant=0, rng=None, profile="auto"):
+def extend_once(img, ext, session=None, variant=0, rng=None, profile="auto", grain=True):
     """One pass: the picture grown by `ext`, the new part filled in by the AI (session given) or the quick method. Returns an RGBA picture."""
     rng = rng or random.Random()
     canvas, mask, box = _canvas(img, ext)
@@ -462,13 +643,15 @@ def extend_once(img, ext, session=None, variant=0, rng=None, profile="auto"):
     if session is not None:
         gen = _fill_window(session, canvas, mask, box, variant, profile)
         # the network's picture is soft: give the new part the same fine grain as the real one (a drawing has none)
-        grain = profile_of(profile)["grain"]
+        amount = profile_of(profile)["grain"] if grain else 0.0
         gen = gen.astype(np.float32)
-        if grain:
-            gen = gen + grain * _grain(canvas[top:top + h, left:left + w, :3], gen.shape, rng)
+        if amount:
+            gen = gen + amount * _grain(canvas[top:top + h, left:left + w, :3], gen.shape, rng)
         gen = np.clip(gen, 0, 255)
     else:
-        gen = quick_fill(canvas, mask, box, rng, variant, profile).astype(np.float32)
+        gen = quick_fill(canvas, mask, box, rng, variant, profile, grain).astype(np.float32)
+    if profile_of(profile)["detail"] > 0 and mask.size <= HARMONIZE_MAX_PIXELS:
+        gen = harmonize(gen, canvas, mask, box)                    # the colour of the new part follows the colour of the picture's edge
     gen = finish_new_part(gen, canvas, mask, box, profile, rng)
     feather = profile_of(profile)["feather"] or max(2, round(min(canvas.shape[:2]) / 220))
     rgb = _seam_blend(canvas[..., :3], gen, mask, feather)
@@ -486,6 +669,29 @@ def extend_once(img, ext, session=None, variant=0, rng=None, profile="auto"):
     return Image.fromarray(out, "RGBA")
 
 
+def detail_ok(size, ext, profile):
+    """Will the new part get real detail from the picture (the profile wants it, the picture is big enough and the canvas not too big)?"""
+    if profile_of(profile)["detail"] <= 0:
+        return False
+    w, h = size
+    nw, nh = w + int(round(ext[0])) + int(round(ext[2])), h + int(round(ext[1])) + int(round(ext[3]))
+    return w >= 2 * DETAIL_PATCH and h >= 2 * DETAIL_PATCH and nw * nh <= DETAIL_MAX_PIXELS
+
+
+def polish(result, original, ext, profile, rng):
+    """The last step of a growth: the new part of `result` (the original grown by `ext`) gets the picture's own fine detail. Returns an RGBA picture."""
+    canvas, mask, box = _canvas(original.convert("RGBA"), ext)
+    arr = np.asarray(result.convert("RGBA"))
+    gen = real_detail(arr[..., :3].astype(np.float32), canvas, mask, box, rng, profile_of(profile)["detail"])
+    feather = profile_of(profile)["feather"] or max(2, round(min(canvas.shape[:2]) / 220))
+    rgb = _seam_blend(arr[..., :3], gen, mask, feather)
+    out = arr.copy()
+    keep = ~_near(mask, feather)
+    out[..., :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+    out[..., :3][keep] = arr[..., :3][keep]
+    return Image.fromarray(out, "RGBA")
+
+
 def _near(mask, feather):
     """True in the new part and within `feather` pixels of it."""
     m = Image.fromarray((mask * 255).astype(np.uint8), "L").filter(ImageFilter.MaxFilter(int(feather) * 2 + 1))
@@ -499,15 +705,22 @@ def extend(img, ext, mode="ai", session=None, variant=0, seed=None, progress=Non
     check_extension(img.size, ext)
     rng = random.Random(seed if seed is not None else time.time_ns())
     steps = plan_steps(img.size, ext, profile_of(profile)["max_step"])
+    detail = detail_ok(img.size, ext, profile)
     cur = img.convert("RGBA")
     for i, step in enumerate(steps):
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         if progress:
-            progress(i, len(steps))
-        cur = extend_once(cur, step, session if mode == "ai" else None, variant, rng, profile)
+            progress(i, len(steps) + (1 if detail else 0))
+        cur = extend_once(cur, step, session if mode == "ai" else None, variant, rng, profile, grain=not detail)
+    if detail:
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        if progress:
+            progress(len(steps), len(steps) + 1)
+        cur = polish(cur, img, ext, profile, rng)                         # the real detail goes in once, at the end, from the picture itself
     if progress:
-        progress(len(steps), len(steps))
+        progress(len(steps) + (1 if detail else 0), len(steps) + (1 if detail else 0))
     return cur
 
 

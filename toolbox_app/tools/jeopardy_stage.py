@@ -579,8 +579,12 @@ class Stage:
         self.sound("reveal")
         self.go("final_clue", 0.0)
 
+    def too_soon(self, secs):
+        """A double click or a held key must not push the final round through two screens at once (the answer used to flash by)."""
+        return self.dur <= 0 and self.now() - self.t0 < secs
+
     def a_final_reveal(self, _):
-        if self.phase == "final_clue":
+        if self.phase == "final_clue" and not self.too_soon(0.25):
             self.timer_start = None
             self.sound("reveal")
             self.go("final_flip", 0.7, lambda: self.go("final_reveal"))
@@ -596,6 +600,8 @@ class Stage:
             self.sound("correct" if ok else "wrong")
 
     def a_results(self, _):
+        if self.phase == "final_reveal" and self.too_soon(0.25):
+            return
         self.sound("end")
         self.go("end", 2.2, None)
 
@@ -1281,9 +1287,9 @@ class Stage:
         if ph == "final_flip":
             flip_w = abs(math.cos(math.pi * p))
             if p < 0.5:
-                self.text(VW / 2, 330, f["clue"], int(48 * flip_w), col["panel_text"], width=1300)
+                self.text(VW / 2, 330 - 180 * p * 2, f["clue"], int(48 * flip_w), col["panel_text"], width=1300)
             else:
-                self.text(VW / 2, 330, f["answer"], int(70 * flip_w), col["accent"], width=1300)
+                self.text(VW / 2, 150 + 0 * flip_w, f["answer"] or "(no answer written)", int(60 * flip_w), col["accent"], width=1400, shadow=True)
             return
         if ph == "final_reveal":
             self.text(VW / 2, 150, f["answer"] or "(no answer written)", 60, col["accent"], width=1400, shadow=True)

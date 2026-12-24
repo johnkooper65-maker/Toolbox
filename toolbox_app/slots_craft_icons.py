@@ -363,18 +363,69 @@ def _n_gacha(p):                                            # a big sparkle over
     p.px(2, 2, ic.W); p.px(13, 9, ic.W)
 
 
+def _n_arcade(p):                                           # a little arcade cabinet with a coin slot
+    p.rect(3, 1, 12, 14, ic.P); p.rect(4, 2, 11, 3, ic.PD); p.rect(4, 4, 11, 8, ic.K); p.rect(5, 5, 6, 6, ic.Y); p.rect(8, 6, 9, 7, ic.G)
+    p.rect(4, 9, 11, 10, ic.PD); p.px(5, 9, ic.R); p.px(9, 9, ic.Y); p.rect(7, 11, 8, 12, ic.K); p.rect(3, 14, 12, 14, ic.PD)
+
+
+def _n_house(p):                                            # a brick house with a gold roof
+    p.rect(2, 8, 13, 14, ic.R); p.rect(2, 8, 13, 8, ic.RD); p.rect(2, 11, 13, 11, ic.RD)
+    p.rect(1, 7, 14, 7, ic.YD); p.rect(2, 6, 13, 6, ic.Y); p.rect(4, 5, 11, 5, ic.Y); p.rect(6, 4, 9, 4, ic.YL); p.rect(7, 3, 8, 3, ic.YL)
+    p.rect(6, 11, 8, 14, ic.BRD); p.rect(10, 9, 12, 10, ic.YL)
+
+
+# ---- the icons of the six Mastery arms (36.3)
+def _n_harvest(p):                                          # a bundle of wheat with a bow
+    p.rect(7, 6, 8, 14, ic.GD)
+    for dx, dy in ((-3, 3), (-1, 1), (2, 1), (4, 3)):
+        p.disc(7 + dx, 4 + dy, 1, ic.Y); p.px(7 + dx, 3 + dy, ic.YL)
+    p.disc(7, 3, 1, ic.Y); p.px(7, 2, ic.YL)
+    p.rect(5, 10, 10, 11, ic.R); p.px(5, 12, ic.R); p.px(10, 12, ic.R)
+
+
+def _n_deep(p):                                             # an anchor over waves
+    p.rect(7, 2, 8, 11, ic.S); p.rect(5, 4, 10, 5, ic.S); p.disc(7, 2, 1, ic.W)
+    p.line(2, 9, 5, 12, ic.S); p.line(13, 9, 10, 12, ic.S); p.rect(5, 12, 10, 12, ic.S)
+    for x in (1, 5, 9, 13):
+        p.px(x, 14, ic.B); p.px(x + 1, 13, ic.C); p.px(x + 2, 14, ic.B)
+
+
+def _n_artisan(p):                                          # a cut gem in a setting
+    p.poly([(3, 6), (6, 3), (10, 3), (13, 6), (8, 13)], ic.C); p.poly([(5, 6), (7, 4), (9, 4), (11, 6), (8, 11)], ic.W)
+    p.line(3, 6, 13, 6, ic.B); p.line(6, 3, 8, 13, ic.B); p.line(10, 3, 8, 13, ic.B)
+    p.px(5, 4, ic.W); p.px(12, 2, ic.Y); p.px(13, 3, ic.Y); p.px(12, 4, ic.Y)
+
+
+def _n_wish(p):                                             # a shooting star
+    p.poly([(11, 2), (12, 5), (15, 6), (12, 8), (13, 11), (10, 9), (7, 11), (8, 8), (5, 6), (8, 5)], ic.Y)
+    p.poly([(11, 4), (11, 6), (13, 6), (11, 7), (11, 9), (10, 7), (9, 7)], ic.YL)
+    p.line(1, 13, 7, 9, ic.O); p.line(2, 11, 6, 8, ic.YD); p.px(1, 10, ic.W); p.px(3, 14, ic.W)
+
+
+def _n_empire(p):                                           # a crown on a coin
+    p.disc(8, 9, 6, ic.YD); p.disc(8, 9, 5, ic.Y)
+    p.poly([(3, 12), (3, 5), (6, 8), (8, 4), (10, 8), (13, 5), (13, 12)], ic.R); p.rect(3, 12, 13, 13, ic.O)
+    p.px(3, 4, ic.W); p.px(8, 3, ic.W); p.px(13, 4, ic.W); p.px(8, 10, ic.W)
+
+
+def _n_orbs(p):                                             # an orb with two rings
+    p.disc(8, 8, 4, ic.OD); p.disc(8, 8, 3, ic.O); p.disc(8, 8, 1, ic.Y); p.px(6, 6, ic.W)
+    p.line(1, 11, 15, 5, ic.Y); p.line(1, 12, 15, 6, ic.YD); p.px(14, 3, ic.Y); p.px(2, 13, ic.Y)
+
+
 BLESS_KIND = {"sprout": "seed", "fish": "hook", "bag": "jar", "anvil": "magnet", "compass": "compass", "hourglass": "hourglass", "wheat": "feather", "dice": "die",
               "wave": "net", "orb": "eye", "pearl": "locket", "book": "book", "moon": "lens", "halo": "ring", "star": "chip", "crown": "crown", "clover": "clover",
               "coin": "coin"}
 
 
 def register():
-    ic.DRAW.update({"rows": _rows, "diag": _diag, "columns": _columns, "n_power": _n_power, "n_craft": _n_craft, "n_gacha": _n_gacha})
+    ic.DRAW.update({"rows": _rows, "diag": _diag, "columns": _columns, "n_power": _n_power, "n_craft": _n_craft, "n_gacha": _n_gacha, "n_arcade": _n_arcade, "n_house": _n_house})
     for b in sg.BLESSINGS:
         ic.DRAW["bless_" + b[0]] = KINDS[BLESS_KIND[b[3]]](b[4])
     for t in sc.TRINKETS:
         ic.DRAW["trinket_" + t[0]] = KINDS[t[3]](t[4])
-    for b in ("n_power", "n_craft", "n_gacha"):
+    ic.DRAW.update({"n_harvest": _n_harvest, "n_deep": _n_deep, "n_artisan": _n_artisan, "n_wish": _n_wish, "n_empire": _n_empire, "n_orbs": _n_orbs})
+    for b in ("n_power", "n_craft", "n_gacha", "n_harvest", "n_deep", "n_artisan", "n_wish", "n_empire", "n_orbs"):    # (the order of the arms of the web)
         if b not in ic.BRANCH_ICONS:
             ic.BRANCH_ICONS = ic.BRANCH_ICONS + (b,)
     ic.KEYS = tuple(ic.DRAW)

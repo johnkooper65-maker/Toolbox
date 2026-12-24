@@ -141,7 +141,7 @@ def items(cat, launcher=None):
         return out
     if cat == "trail":
         have = de.unlocked_ids(st)
-        cur = de.pick(de.TRAILS, daily_store.style()["trail_style"], st, "sparkle")
+        cur = daily_store.trail_style()[0]
         on = daily_store.trail_on()
         out = []
         for n, (key, spec) in enumerate(de.TRAILS.items()):
@@ -225,7 +225,7 @@ def toggles(cat, launcher=None):
         cfg = clock.load_cfg()
         return [(tid, label, bool(cfg[key]), True, "") for tid, key, label in CLOCK_TOGGLES]
     if cat == "trail":
-        ok = de.has(daily_store.state(), "trail")
+        ok = daily_store.trail_usable()
         return [("trail", "Show the cursor trail", bool(daily_store.style()["trail"]), ok, "" if ok else need_text("trail"))]
     return []
 
@@ -239,7 +239,7 @@ def set_toggle(tid, on, launcher=None):
             if launcher is not None:
                 launcher.refresh_clock()
             return True
-    if tid == "trail" and de.has(daily_store.state(), "trail"):
+    if tid == "trail" and daily_store.trail_usable():
         daily_store.set_style(trail=on)
         _apply(launcher)
         return True

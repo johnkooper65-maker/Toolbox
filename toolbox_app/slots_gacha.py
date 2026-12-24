@@ -7,7 +7,7 @@ and a 4-star or better at least every 10 wishes). Every blessing has a good effe
 There is no inventory: a blessing only exists in one of your places (one at first; the Shrine nodes of the prestige web give a second and a third). What a wish gives
 has to be put in a place (it replaces what is there) or it is left behind, so the other places can keep your good blessings while you wish for better ones. A
 blessing in a place can be switched on and off (its price goes away when it is off). A wish for the blessing that is in a place already makes that one stronger
-(up to level 6), and gives tickets back once it is at the top. The codex lists all 30 blessings. Everything in here is kept through ascensions and transcends."""
+(up to level 6), and gives tickets back once it is at the top. The codex lists all 50 blessings. Everything in here is kept through ascensions and transcends."""
 import random
 
 MAX_SLOTS = 3
@@ -62,13 +62,36 @@ BLESSINGS = (
     ("tycoons_halo", "Tycoon's halo", 5, "halo", "#ffd23f", {"income_pct": 1.20, "win_pct": -0.30}, "More than double the income; the wins are a lot smaller."),
     ("leviathans_favor", "Leviathan's favour", 5, "fish", "#1f6fd8", {"fish_luck": 1.00, "fish_coin": 0.50, "fish_speed": -0.40}, "The deep gives its best; it is slow to bite."),
     ("starweaver", "Starweaver", 5, "star", "#ffb23a", {"token_pct": 1.00, "win_pct": -0.30}, "Twice the Clover tokens; wins pay a lot less."),
+    # 36.3: ten more blessings
+    ("pocket_lint", "Pocket lint", 1, "bag", "#a0a0a8", {"cashback": 0.05, "win_pct": -0.02}, "More of a lost bet comes back; wins shrink a touch."),
+    ("calm_waters", "Calm waters", 1, "wave", "#8ad0ff", {"fish_market": 0.10, "fish_luck": -0.05}, "Stocks sell for more; the rare fish are shy."),
+    ("tickle_of_rain", "Tickle of rain", 2, "sprout", "#7bd0ff", {"garden_mut": 0.06, "garden_speed": -0.08}, "Rarer seeds turn up; the plants take a little longer."),
+    ("moth_to_flame", "Moth to a flame", 2, "book", "#ff9ad0", {"gacha_ticket": 0.30, "income_pct": -0.05}, "Wish tickets turn up often; the income dips."),
+    ("smiths_song", "Smith's song", 2, "anvil", "#ffb070", {"craft_speed": 0.25, "pu_time": -0.10}, "Crafting is quicker; power-ups are shorter."),
+    ("wheel_of_fortune", "Wheel of fortune", 3, "dice", "#ffffff", {"lucky_mult": 0.60, "lucky": -0.03}, "A lucky double pays much more, but it happens less often."),
+    ("gilded_cage", "Gilded cage", 3, "coin", "#ffd23f", {"big_win": 0.30, "win_pct": -0.08}, "Really big wins pay more; the small ones shrink."),
+    ("silver_tide", "Silver tide", 4, "fish", "#c0e0ff", {"fish_auto": 0.60, "fish_coin": -0.20}, "The auto-fisher is much faster; fish sell for less."),
+    ("emerald_dream", "Emerald dream", 4, "wheat", "#3adf8a", {"garden_mut": 0.20, "garden_yield": -0.20}, "Rarer seeds are everywhere; harvests are smaller."),
+    ("crown_of_ages", "Crown of ages", 5, "crown", "#ffe14a", {"free_win": 1.00, "jackpot": 0.02, "income_pct": -0.25}, "Free spins pay double and jackpots are likelier; the income drops."),
+    ("penny_jar", "Penny jar", 1, "coin", "#e8b93a", {"lose_secs": 0.30, "win_pct": -0.03}, "A dead spin pays a little of your income; wins are a touch smaller."),
+    ("green_thumb", "Green thumb", 1, "sprout", "#7bd66b", {"garden_yield": 0.10, "fish_speed": -0.05}, "Harvests are 10% bigger; fish bite a little slower."),
+    ("lucky_cast", "Lucky cast", 1, "fish", "#6fc0ff", {"fish_luck": 0.10, "garden_speed": -0.05}, "Rare fish are 10% likelier; the garden grows a little slower."),
+    ("bronze_star", "Bronze star", 2, "star", "#c08040", {"income_pct": 0.20, "pu_rate": -0.08}, "Income +20%; orbs are rarer."),
+    ("sea_legs", "Sea legs", 2, "wave", "#4aa3ff", {"fish_speed": 0.12, "fish_coin": 0.10, "win_pct": -0.04}, "Fish bite 12% sooner and sell for 10% more; wins are a bit smaller."),
+    ("fertile_dawn", "Fertile dawn", 2, "wheat", "#e8d070", {"garden_speed": 0.20, "garden_mut": 0.04, "craft_save": -0.05}, "The garden grows 20% faster; rarer seeds are a bit likelier; crafting needs more materials."),
+    ("gamblers_halo", "Gambler's halo", 3, "halo", "#fff0a0", {"big_win": 0.25, "lucky_mult": 0.2, "income_pct": -0.08}, "Big wins pay 25% more and lucky doubles pay 20% more; the income is lower."),
+    ("smiths_blessing", "Smith's blessing", 3, "anvil", "#ff9a60", {"trinket_power": 0.20, "craft_speed": 0.20, "fish_coin": -0.08}, "Worn trinkets are 20% stronger and crafting is 20% faster; fish sell for less."),
+    ("moonlit_nets", "Moonlit nets", 4, "moon", "#8aa0ff", {"fish_offline": 0.40, "fish_auto": 0.30, "garden_yield": -0.10}, "The night net catches much more and the auto-fisher is faster; harvests shrink."),
+    ("everbloom", "Everbloom", 4, "orb", "#ff9ad0", {"garden_yield": 0.40, "garden_speed": 0.30, "fish_luck": -0.15}, "Harvests are 40% bigger and the garden grows 30% faster; rare fish are rarer."),
 )
 BLESSING = {b[0]: b for b in BLESSINGS}
 BY_STAR = {s: [b[0] for b in BLESSINGS if b[2] == s] for s in range(1, 6)}
 EFFECT_NAMES = {"income_pct": "Income", "win_pct": "Win payouts", "token_pct": "Clover tokens", "garden_speed": "Plant growth", "garden_yield": "Harvest size",
                 "breed_speed": "Crossbreeding speed", "craft_speed": "Crafting speed", "craft_save": "Crafting savings", "fish_luck": "Rare fish luck",
                 "fish_coin": "Fish prices", "fish_speed": "Fish bite speed", "discount": "Upgrade discount", "pu_rate": "Orb rate", "pu_time": "Power-up time",
-                "pu_power": "Power-up strength"}
+                "pu_power": "Power-up strength", "cashback": "Cashback", "fish_market": "Stock prices", "garden_mut": "Rare seed chance", "gacha_ticket": "Wish tickets",
+                "lucky_mult": "Lucky double payout", "lucky": "Lucky double chance", "big_win": "Big win payouts", "fish_auto": "Auto-fisher speed", "free_win": "Free spin payouts",
+                "jackpot": "Jackpot chance", "lose_secs": "Dead spin payout", "trinket_power": "Trinket strength", "fish_offline": "Night net"}
 
 
 def name(bid):

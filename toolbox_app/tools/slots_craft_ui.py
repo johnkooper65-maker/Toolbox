@@ -112,13 +112,13 @@ class CraftPage:
                 app.sfx("error")
                 self.say(self.why_not(arg))
         elif kind == "wear":
-            if len(self.c.worn) < sc.MAX_WORN:
+            if len(self.c.worn) < self.c.max_worn:
                 ok = m.wear(arg)
             elif self.sel_slot in self.c.worn:
                 ok = m.swap_trinket(self.sel_slot, arg)
             else:
                 app.sfx("error")
-                self.say("All %d places are taken: click the trinket you want to replace, then click Wear." % sc.MAX_WORN)
+                self.say("All %d places are taken: click the trinket you want to replace, then click Wear." % self.c.max_worn)
                 return
             if ok:
                 app.sfx("tick")
@@ -179,12 +179,12 @@ class CraftPage:
         y = 10 - self.scroll
         pw = m.pbonus()["trinket_power"]
         # ---- the worn trinkets
-        cv.create_text(14, y + 8, anchor="w", text="Worn (%d of %d)" % (len(c.worn), sc.MAX_WORN), fill=GOLD, font=(FONT, 12, "bold"))
+        cv.create_text(14, y + 8, anchor="w", text="Worn (%d of %d)" % (len(c.worn), c.max_worn), fill=GOLD, font=(FONT, 12, "bold"))
         cv.create_text(w - 14, y + 8, anchor="e", text="Trinket power: +%d%% (the Enchanting table and Rune carving nodes make worn trinkets stronger)" % round(pw * 100),
                        fill=DIM, font=(FONT, 8))
         y += 24
-        sw = min(380, (w - 28 - 2 * 10) // sc.MAX_WORN)
-        for i in range(sc.MAX_WORN):
+        sw = min(380, (w - 28 - (c.max_worn - 1) * 10) // c.max_worn)
+        for i in range(c.max_worn):
             x0 = 14 + i * (sw + 10)
             tid = c.worn[i] if i < len(c.worn) else None
             sel = tid is not None and self.sel_slot == tid
@@ -271,7 +271,7 @@ class CraftPage:
             if worn:
                 self.button(cv, x0 + cw - 92, by, x0 + cw - 8, by + 22, "Take off", "unwear", tid, True, "#6a3a3a", 8)
             else:
-                full = len(c.worn) >= sc.MAX_WORN
+                full = len(c.worn) >= c.max_worn
                 self.button(cv, x0 + cw - 92, by, x0 + cw - 8, by + 22, "Swap in" if full else "Wear", "wear", tid, True, "#2d6a3a", 8)
             cv.create_text(x0 + 12, by + 11, anchor="w", text="Yours for ever", fill="#7dff8a", font=(FONT, 8))
         elif not open_:

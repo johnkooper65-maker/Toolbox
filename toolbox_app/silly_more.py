@@ -13,6 +13,8 @@ from toolbox_app import slots_garden as sg
 from toolbox_app import slots_fish as sfi
 from toolbox_app import slots_craft as scr
 from toolbox_app import slots_gacha as sga
+from toolbox_app import slots_arcade as sar
+from toolbox_app import slots_house as sho
 from toolbox_app.silly_engine import SillyError
 
 # ================================================================ more GIF sources
@@ -443,6 +445,7 @@ PITY_BASE = 0.10                                       # ... the next one is tur
 PITY_TRIES = 80
 PITY_PICK = 6                                          # the luck rolls until it has this many wins and keeps the smallest
 SEVEN_SPINS_CAP = 6                                    # the Seven heaven upgrades never pile up more free spins than this
+BIG_WIN_TIMES = 25                                          # Big winner (36.3): a win of this many times the total bet or more
 LOAN_BELOW = 100                                       # the phone is on the machine when you have less than this many credits
 MAX_CREDITS = 10 ** 80
 
@@ -476,6 +479,8 @@ class SlotMachine:
         self.garden = sg.Garden(rng)                       # the garden (opened by the Greenhouse node): kept through ascensions and transcends
         self.crafting = scr.Crafting()                     # crafting (opened by the Workbench node): trinkets, kept through ascensions and transcends
         self.gacha = sga.Gacha(rng)                        # the Shrine (opened by the Wishing well node): Wish tickets and divine blessings, kept through ascensions and transcends
+        self.arcade = sar.Arcade(rng)                      # the Arcade (36.3, opens with the first Clover token): four games that play by themselves, Chips
+        self.house = sho.House()                           # the House (36.3, opens with 25 Clover tokens in all): bricks, Renovations, Alpha coins
         self.garden.harvest_hook = self._harvest_hook      # (a harvest may give a Wish ticket)
         self.new_tickets = 0                               # tickets found since the window last looked (it shows a toast)
         self.buy_pending = False                           # an upgrade was bought and the next win has not come yet (the Shopper's luck upgrades)
@@ -495,6 +500,7 @@ class SlotMachine:
         self.tokens = 0                                    # the Clover tokens that can be spent now
         self.ascensions = 0
         self.spent_on_upgrades = 0                         # what the upgrades of this run cost
+        self.arcade_offline = 0                            # Chips the Arcade made while the Toolbox was closed (set by load())
         self.fish_offline = 0                              # fish the night net caught while the Toolbox was closed (set by load())
         self.offline_gain = 0                              # credits made while the Toolbox was closed (set by load(), shown once)
         # ---- part 3: power-ups, Transcend, skins, unlocks
@@ -533,7 +539,8 @@ class SlotMachine:
             self._praw = su.prestige_bonus(self.nodes)
         return self._praw
 
-    GATED_KEYS = ("craft_speed", "craft_save", "trinket_power", "garden_yield", "garden_speed", "fish_luck", "fish_coin")
+    GATED_KEYS = ("craft_speed", "craft_save", "trinket_power", "garden_yield", "garden_speed", "fish_luck", "fish_coin",
+                  "garden_mut", "fish_speed", "fish_market", "fish_auto", "fish_offline", "fish_xchg", "gacha_ticket")
 
     def gate_open(self, uid):
         """Upgrades of something the prestige web opens (orbs, crafting, the garden, fishing) are only shown (and bought) once that is open; owned ones always."""
@@ -548,6 +555,8 @@ class SlotMachine:
             return bool(self.garden.unlocked)
         if g == "fish":
             return bool(self.fish.unlocked)
+        if g == "gacha":
+            return bool(self.gacha.unlocked)
         return True
 
     def trinket_bonus(self):
@@ -603,6 +612,9 @@ class SlotMachine:
             self.crafting.unlocked = True                   # (and crafting)
         if raw["gacha"]:
             self.gacha.unlocked = True                      # (and the Shrine)
+        self.crafting.max_worn = min(scr.WORN_CAP, scr.MAX_WORN + int(raw["trinket_slots"]))        # (36.3: the places for worn trinkets)
+        if len(self.crafting.worn) > self.crafting.max_worn:                                          # (a Transcend takes the extra places away again)
+            self.crafting.worn = self.crafting.worn[:self.crafting.max_worn]
         self._bc = self._pc = self._gc = self._sm = self._tb = self._bb = None
         self._regrid()
 
@@ -700,6 +712,120 @@ class SlotMachine:
     def fish_sell_stock(self, sid, n=None):
         return self.fish.sell_stock(sid, n, self.fish_pb()["fish_market"])
 
+    # ---- the Arcade and the House (36.3)
+    def arcade_open(self):
+        return self.arcade.unlocked
+
+    def house_open(self):
+        return self.house.unlocked
+
+    def _arcade_bonus(self):
+        return self.house.arcade_bonus()
+
+    def _arcade_reward(self, kind, size):
+        """Pay a big reward from the Arcade. Returns the text for the toast."""
+        if kind == "credits":
+            gain = int(max(50, self.flat_income()) * size)
+            self.credits = min(MAX_CREDITS, self.credits + gain)
+            self.passive += gain
+            self.note_worth()
+            return "%s credits" % su.short_number(gain)
+        if kind == "ticket":
+            self.new_tickets += self.gacha.add_tickets(size, "arcade") if self.gacha.unlocked else 0
+            if not self.gacha.unlocked:
+                gain = int(max(50, self.flat_income()) * 120)
+                self.credits = min(MAX_CREDITS, self.credits + gain)
+                return "%s credits" % su.short_number(gain)
+            return "a Wish ticket"
+        if kind == "fish":
+            if not self.fish.unlocked:
+                gain = int(max(50, self.flat_income()) * size)
+                self.credits = min(MAX_CREDITS, self.credits + gain)
+                return "%s credits" % su.short_number(gain)
+            self.fish.coins += size
+            self.fish.coins_total += size
+            return "%d Fish coins" % size
+        if not self.garden.unlocked:
+            gain = int(max(50, self.flat_income()) * size / 4)
+            self.credits = min(MAX_CREDITS, self.credits + gain)
+            return "%s credits" % su.short_number(gain)
+        self.garden.sprouts += size
+        return "%d sprouts" % size
+
+    def _arcade_pay(self, rounds):
+        """Pay out the big rewards of some rounds. Returns the texts."""
+        out = []
+        for r in rounds:
+            for kind, size in r["rewards"]:
+                out.append(self._arcade_reward(kind, size))
+        return out
+
+    def arcade_tick(self, dt):
+        """Let the Arcade play (call every frame or so). Returns [(round, [reward texts])]."""
+        if not self.arcade.unlocked:
+            return []
+        rounds = self.arcade.tick(dt, self.flat_income(), self._arcade_bonus())
+        out = [(r, self._arcade_pay([r])) for r in rounds]
+        got = self.arcade.auto_cash(dt, self.flat_income(), self._arcade_bonus()["cash"])
+        if got:
+            self.credits = min(MAX_CREDITS, self.credits + got)
+            self.passive += got
+            self.note_worth()
+        return out
+
+    def arcade_play(self, game, now):
+        """A round by hand. Returns (round, [reward texts]) or None."""
+        if not self.arcade.unlocked:
+            return None
+        b = self._arcade_bonus()
+        r = self.arcade.play_manual(game, now, self.flat_income(), b["power"], b["games"].get(game, 0.0), b["jackpot"])
+        return (r, self._arcade_pay([r])) if r else None
+
+    def arcade_cash_in(self):
+        """Chips -> credits. Returns the credits."""
+        got = self.arcade.cash_in(self.flat_income(), self._arcade_bonus()["cash"])
+        if got:
+            self.credits = min(MAX_CREDITS, self.credits + got)
+            self.passive += got
+            self.note_worth()
+        return got
+
+    def arcade_chip_value(self):
+        return self.arcade.cash_value(self.flat_income(), self._arcade_bonus()["cash"])
+
+    def _arcade_catch_up(self, secs):
+        b = self._arcade_bonus()
+        chips = self.arcade.catch_up(secs, self.flat_income(), {"power": b["power"], "speed": b["speed"], "jackpot": b["jackpot"], "games": b["games"]})
+        return chips
+
+    def house_build(self, n=1):
+        """Buy bricks (n = 0: as many as you can). Returns the bricks bought."""
+        if not self.house.unlocked:
+            return 0
+        k, cost = self.house.build(self.credits, n)
+        if k:
+            self.credits -= int(cost)
+            self.note_worth()
+        return k
+
+    def house_work(self, dt):
+        """The bricklayer (Alpha tree). Returns the bricks bought."""
+        n = self.house.autobuild_count()
+        if not n or not self.house.unlocked:
+            return 0
+        self.house.build_acc += dt
+        if self.house.build_acc < 1.0:
+            return 0
+        self.house.build_acc = 0.0
+        return self.house_build(n)
+
+    def house_renovate(self):
+        """Start the house again for Alpha coins. Returns the coins."""
+        g = self.house.renovate() if self.house.unlocked else 0
+        if g:
+            self.update_unlocks()
+        return g
+
     # ---- the Shrine (gacha)
     def gacha_open(self):
         return self.gacha.unlocked
@@ -708,7 +834,7 @@ class SlotMachine:
         return self.gacha.places(self._raw_pbonus()["gacha_slots"])
 
     def ticket_mult(self):
-        return 1.0 + self._raw_pbonus()["gacha_ticket"]
+        return 1.0 + self.pbonus()["gacha_ticket"]
 
     def _harvest_hook(self, res):
         if self.gacha.unlocked:
@@ -972,7 +1098,7 @@ class SlotMachine:
         the giga upgrades and a running Frenzy."""
         b, pb, gb = self.bonus(), self.pbonus(), self.gbonus()
         extra = b["collector"] * len(self.owned) + b["industry"] * self.generators() + b["per_ascension"] * self.ascensions
-        base = (1 + b["income_pct"] + pb["income_pct"] + extra) * (1 + su.TOKEN_PER_LIFETIME * self.claimed) * self.omega() * gb["income_mult"]
+        base = (1 + b["income_pct"] + pb["income_pct"] + extra) * (1 + su.TOKEN_PER_LIFETIME * self.claimed) * self.omega() * gb["income_mult"] * self.house.income_mult()
         return base * self.frenzy_mult(now)
 
     def flat_income(self, now=None):
@@ -1274,7 +1400,7 @@ class SlotMachine:
             total = int(round(total * mult))
         combo = streak = 0.0
         jackpot = lucky = False
-        sevens = bells = 0
+        sevens = bells = bars = diamonds = 0
         if total:
             if self.buy_pending and b["after_buy"]:                  # Shopper's luck: the first win after buying an upgrade pays more
                 total = int(round(total * (1 + b["after_buy"])))
@@ -1284,6 +1410,10 @@ class SlotMachine:
                     sevens += int(b["seven_spins"])
                 elif syms_ and syms_[0] == "bell" and b["bell_secs"]:
                     bells += 1
+                elif syms_ and syms_[0] == "bar" and b["bar_secs"]:
+                    bars += 1
+                elif syms_ and syms_[0] == "diamond" and b["diamond_secs"]:
+                    diamonds += 1
             if sevens:
                 self.free_left = min(SEVEN_SPINS_CAP, self.free_left + sevens)
             if len(wins) >= 2 and b["combo"]:
@@ -1292,12 +1422,16 @@ class SlotMachine:
             if (b["streak"] and self.win_run) or (b["comeback"] and self.loss_run):
                 streak = b["streak"] * min(10, self.win_run) + b["comeback"] * min(10, self.loss_run)
                 total = int(round(total * (1 + streak)))
+            if b["big_win"] and total >= BIG_WIN_TIMES * cost:     # Big winner (36.3): a really big win pays more
+                total = int(round(total * (1 + b["big_win"])))
+            if free and b["free_win"]:                              # Free lunch (36.3): wins of spins that cost nothing
+                total = int(round(total * (1 + b["free_win"])))
             jackpot = self.rng.random() < min(0.5, b["jackpot"] + self.pbonus()["jackpot"])
             if jackpot:
-                total *= 5
+                total = int(round(total * (5.0 + b["jackpot_mult"])))
             lucky = self.rng.random() < self.lucky_chance()
             if lucky:
-                total *= 2
+                total = int(round(total * (2.0 + b["lucky_mult"])))
             run = self.fx.get("lucky")
             if run and run[0] > now:
                 total = int(round(total * run[1]))
@@ -1313,8 +1447,10 @@ class SlotMachine:
         cash = 0 if total else int(paid * self.cashback_share())
         refund = int(paid * min(0.5, b["refund"]))
         extra = self.spin_bonus()
-        if bells:                                          # Bell tip: every winning pattern of bells pays some seconds of the income
-            extra += int(bells * b["bell_secs"] * self.flat_income(now))
+        if bells or bars or diamonds or (not total and b["lose_secs"]):
+            inc = self.flat_income(now)
+            extra += int((bells * b["bell_secs"] + bars * b["bar_secs"] + diamonds * b["diamond_secs"] + (0 if total else b["lose_secs"])) * inc)
+            # (Bell tip, BAR tip, Diamond tip: every winning pattern of that symbol pays seconds of the income; Tip jar: so does a spin that won nothing)
         self.credits = min(MAX_CREDITS, self.credits + total + cash + extra + refund)
         self.won += total
         self.biggest = max(self.biggest, total)
@@ -1455,7 +1591,8 @@ class SlotMachine:
     # ---- skins, effects and the Toolbox unlocks
     def facts(self):
         return {"ascensions": self.asc_total, "transcends": self.transcends, "tokens_all": self.tokens_total, "nodes": self.best_nodes,
-                "best_owned": self.best_owned, "golden": self.golden_seen, "giga": len(self.giga), "spins": self.spins, "xmas_spins": self.xmas_spins}
+                "best_owned": self.best_owned, "golden": self.golden_seen, "giga": len(self.giga), "spins": self.spins, "xmas_spins": self.xmas_spins,
+                "house_cos": self.house.cosmetic_ids()}
 
     def update_unlocks(self):
         """Note what was reached and unlock what that earns. New things are put in self.news (the screen tells the player)."""
@@ -1465,6 +1602,12 @@ class SlotMachine:
         self.tokens_total = max(self.tokens_total, self.claimed)
         if "omega" in self.owned:
             self.golden_seen = True
+        if self.tokens_total >= 1 and not self.arcade.unlocked:
+            self.arcade.unlocked = True
+            self.news.append(("arcade", "arcade"))
+        if self.tokens_total >= sho.UNLOCK_TOKENS and not self.house.unlocked:
+            self.house.unlocked = True
+            self.news.append(("arcade", "house"))
         f = self.facts()
         for e in meta.EFFECTS:
             if e[0] not in self.effects and e[2] in self.owned:
@@ -1507,7 +1650,7 @@ class SlotMachine:
     def state(self):
         return {"credits": self.credits, "bet": self.bet, "lines": self.lines, "spent": self.spent, "won": self.won,
                 "spins": self.spins, "biggest": self.biggest, "owned": sorted(self.owned), "nodes": sorted(self.nodes), "loan": dict(self.loan) if self.loan else None,
-                "garden": self.garden.to_dict(), "fish": self.fish.to_dict(), "crafting": self.crafting.to_dict(), "gacha": self.gacha.to_dict(), "tokver": 2, "skips": self.skips, "skipped_secs": self.skipped_secs, "play_secs": int(self.play_secs), "loans_taken": self.loans_taken, "loans_repaid": self.loans_repaid, "games_lost": self.games_lost, "auto_repay": self.auto_repay,
+                "garden": self.garden.to_dict(), "fish": self.fish.to_dict(), "crafting": self.crafting.to_dict(), "gacha": self.gacha.to_dict(), "arcade": self.arcade.to_dict(), "house": self.house.to_dict(), "tokver": 2, "skips": self.skips, "skipped_secs": self.skipped_secs, "play_secs": int(self.play_secs), "loans_taken": self.loans_taken, "loans_repaid": self.loans_repaid, "games_lost": self.games_lost, "auto_repay": self.auto_repay,
                 "passive": self.passive, "run_best": self.run_best, "banked": self.banked, "claimed": self.claimed, "tokens": self.tokens,
                 "ascensions": self.ascensions, "spent_up": self.spent_on_upgrades, "at": time.time(),
                 "giga": sorted(self.giga), "aether": self.aether, "aether_all": self.aether_all, "transcends": self.transcends,
@@ -1574,6 +1717,8 @@ class SlotMachine:
                 self.fish.unlocked = True
             self.crafting.load(data.get("crafting"))
             self.gacha.load(data.get("gacha"))
+            self.arcade.load(data.get("arcade"))
+            self.house.load(data.get("house"))
             self.skips, self.skipped_secs, self.play_secs = whole("skips"), whole("skipped_secs"), whole("play_secs")
             self._changed()
             if self.credits <= 0:
@@ -1596,6 +1741,9 @@ class SlotMachine:
                 self.garden.catch_up(now - at, pb["garden_speed"], self.garden_plots(), pb["breed_speed"])            # (the plants kept growing while the Toolbox was closed)
             if self.crafting.unlocked and isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < now:
                 self.crafting.catch_up(now - at)                                                         # (a trinket that was being made went on)
+            self.arcade_offline = 0
+            if self.arcade.unlocked and isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < now:
+                self.arcade_offline = self._arcade_catch_up(now - at)                                   # (the games went on while the Toolbox was closed)
             self.fish_offline = 0
             if self.fish.unlocked and isinstance(at, (int, float)) and not isinstance(at, bool) and 0 < at < now:
                 self.fish_offline = self.fish.catch_up(now - at, self.fish_pb())                      # (the night net kept fishing)

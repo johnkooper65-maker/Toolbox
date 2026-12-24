@@ -9,7 +9,7 @@ from toolbox_app import slots_garden as sg
 
 FONT = "Segoe UI"
 BG, PANEL, TXT, DIM, GOLD = "#0b0e14", "#141824", "#e6e8f0", "#8a90a4", "#ffd86b"
-SUBTABS = (("bag", "Bag"), ("breed", "Crossbreed"), ("shop", "Shop"), ("codex", "Codex"))
+SUBTABS = (("bag", "Bag"), ("breed", "Crossbreed"), ("shop", "Shop"), ("heir", "Heirlooms"), ("codex", "Codex"))
 
 
 def mix(c1, c2, t):
@@ -186,6 +186,19 @@ class GardenPage:
                 app.garden_changed()
         elif kind == "setskin":
             g.set_skin(arg)
+            app.garden_changed()
+        elif kind == "heir":
+            if g.buy_heir(arg) is None:
+                app.sfx("error")
+                self.say("Not enough sprouts.")
+            else:
+                app.sfx("good")
+                self.say("%s is yours for good." % sg.HEIR[arg][1])
+                app.garden_changed()
+        elif kind == "keep":
+            ch = sg.KEEP_CHOICES
+            g.keep = ch[(ch.index(g.keep) + 1) % len(ch)] if g.keep in ch else 25
+            app.sfx("tick")
             app.garden_changed()
 
     def click_plot(self, i):
@@ -588,7 +601,7 @@ class GardenPage:
         top, bottom = (72 if filt else 44), h - 6
         self.view = (px, top, px + pw, bottom)
         y = top - self.scroll
-        draw = {"bag": self.panel_bag, "breed": self.panel_breed, "shop": self.panel_shop, "codex": self.panel_codex}[self.sub]
+        draw = {"bag": self.panel_bag, "breed": self.panel_breed, "shop": self.panel_shop, "heir": self.panel_heir, "codex": self.panel_codex}[self.sub]
         end = draw(cv, px, y, pw)
         self.max_scroll = max(0.0, end - bottom + self.scroll + 10)
         cv.create_rectangle(px, 0, px + pw, top - 2, fill=PANEL, outline="")            # (cover what scrolled above the tabs and below the panel)
@@ -626,6 +639,12 @@ class GardenPage:
             y = self.item_row(cv, px, y, pw, "fert_" + fid, sg.FERT[fid][1], "x%d" % n, sg.FERT_COLORS[fid], ("tool", ("fert", fid)), self.tool == ("fert", fid),
                               sg.FERT[fid][3])
         y = self.head(cv, px, y + 6, pw, "Materials", "sell them for sprouts, or keep them for upgrades")
+        if g.levels["seller"]:
+            x1 = px + pw - 10
+            cv.create_rectangle(px + 8, y, x1, y + 34, fill="#1d2a22", outline="#3a6a4a")
+            cv.create_text(px + 16, y + 17, anchor="w", text="Auto-seller: sells everything above %d of each material" % g.keep, fill="#9aff9a", font=(FONT, 9, "bold"), width=pw - 150)
+            self.button(cv, x1 - 118, y + 5, x1 - 6, y + 29, "Keep %d" % g.keep, "keep", None, True, "#2d5a3a", 9)
+            y += 40
         mats = sorted(g.mats.items(), key=lambda kv: (-sg.tier(kv[0]), kv[0]))
         if not mats:
             cv.create_text(px + 12, y + 8, anchor="w", text="Nothing harvested yet.", fill=DIM, font=(FONT, 9))
@@ -635,7 +654,7 @@ class GardenPage:
             cv.create_rectangle(px + 8, y, x1, y + 44, fill="#1a1f2e", outline="#2a3048")
             cv.create_image(px + 30, y + 22, image=self.photo("crop_" + cid, 2))
             cv.create_text(px + 54, y + 13, anchor="w", text=sg.mat_name(cid), fill=sg.TIER_COLORS[sg.tier(cid)], font=(FONT, 10, "bold"))
-            cv.create_text(px + 54, y + 31, anchor="w", text="x%d  (%d sprouts each)" % (n, sg.sell_price(cid)), fill=DIM, font=(FONT, 8))
+            cv.create_text(px + 54, y + 31, anchor="w", text="x%d  (%d sprouts each)" % (n, int(round(sg.sell_price(cid) * g.sell_mult()))), fill=DIM, font=(FONT, 8))
             self.button(cv, x1 - 118, y + 10, x1 - 62, y + 34, "Sell 1", "sell", (cid, 1), True, "#2a3350", 8)
             self.button(cv, x1 - 58, y + 10, x1 - 4, y + 34, "Sell all", "sell", (cid, n), True, "#3a2a50", 8)
             y += 50
@@ -788,6 +807,26 @@ class GardenPage:
                 cv.create_text(px + 16, y + 33, anchor="w", text=text, fill=DIM, font=(FONT, 8), width=pw - 140)
                 self.button(cv, x1 - 92, y + 12, x1 - 6, y + 36, "%d" % price, "buy", ("skin", sid), g.sprouts >= price, "#2d6a3a", 10)
                 y += 54
+        return y + 6
+
+    def panel_heir(self, cv, px, y, pw):
+        g = self.g
+        y = self.head(cv, px, y, pw, "Heirlooms", "permanent: nothing takes these away")
+        x1 = px + pw - 10
+        for h in sg.HEIRLOOMS:
+            lv = g.heir.get(h[0], 0)
+            maxed = lv >= h[2]
+            price = None if maxed else sg.heir_price(h[0], lv)
+            can = price is not None and g.sprouts >= price
+            cv.create_rectangle(px + 8, y, x1, y + 56, fill="#2a2440" if can else "#1a1f2e", outline="#b48cff" if (lv or can) else "#2a3048")
+            cv.create_text(px + 16, y + 14, anchor="w", text=h[1], fill="#ffffff", font=(FONT, 10, "bold"))
+            cv.create_text(x1 - 98, y + 14, anchor="e", text="%d/%d" % (lv, h[2]), fill="#b48cff" if lv else DIM, font=(FONT, 9, "bold"))
+            cv.create_text(px + 16, y + 38, anchor="w", text=sg.heir_text(h[0]), fill=DIM, font=(FONT, 8), width=pw - 140)
+            if maxed:
+                cv.create_text(x1 - 8, y + 28, anchor="e", text="MAXED", fill="#b48cff", font=(FONT, 9, "bold"))
+            else:
+                self.button(cv, x1 - 92, y + 18, x1 - 6, y + 42, "%s" % format(price, ","), "heir", h[0], can, "#5a3a8a", 10)
+            y += 62
         return y + 6
 
     def panel_codex(self, cv, px, y, pw):

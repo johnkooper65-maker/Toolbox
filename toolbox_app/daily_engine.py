@@ -114,6 +114,7 @@ BACKS = {                                              # id -> (name, reward tha
     "solar": ("Solar", "year", "#7a4a00", "#ffcc33"),          # drawn as a sunburst of golds (CardArt.back)
     "royale": ("Casino royale", "su_back_royale", "#7a0f1f", "#ffd86b"),   # (won in the slot machine)
     "cosmic": ("Cosmic", "su_back_cosmic", "#07032a", "#9fe9ff"),
+    "alpha": ("Alpha", "su_back_alpha", "#2a1c00", "#ffd23a"),       # (bought with Alpha coins in the House)
 }
 FELTS = {                                              # id -> (name, reward, table colour, empty-slot line)
     "green": ("Green", None, "#0d4a2b", "#1d7a47"),
@@ -134,6 +135,7 @@ FELTS = {                                              # id -> (name, reward, ta
     "sand": ("Sand", "felts4", "#6a5a3a", "#c2ac7a"),
     "casino": ("Casino red", "su_felt_casino", "#6a0f1a", "#c23a4a"),     # (won in the slot machine)
     "cosmos": ("Cosmic", "su_felt_cosmic", "#0a0630", "#4a3fb0"),
+    "brickwork": ("Brickwork", "su_felt_brick", "#5a2a1c", "#a8654a"),   # (bought with Alpha coins in the House)
 }
 FACES = {                                              # id -> (name, reward, face colour)
     "classic": ("Classic cream", None, "#f6f4ea"),
@@ -173,6 +175,8 @@ TRAILS = {                                             # id -> (name, reward, gl
     "clovers": ("Lucky clovers", "su_trail_clover", ("\u2618",), ("#5adf6a", "#9aff9a", "#2fbf4a")),
     "galaxy": ("Galaxy", "su_trail_galaxy", ("\u2726", "\u2727", "\u00b7"), ("#b06bff", "#6ab8ff", "#ffffff", "#ff8fe0")),
     "flakes": ("Snowfall", "su_trail_snow", ("\u2745", "\u2746"), ("#ffffff", "#d6f0ff", "#a8dcff")),
+    "alphas": ("Alpha sparks", "su_trail_alpha", ("\u03b1", "\u00b7"), ("#ffd23a", "#fff3b0", "#ffb000")),         # (bought with Alpha coins in the House)
+    "brickdust": ("Brick dust", "su_trail_brick", ("\u25aa", "\u00b7"), ("#c8553a", "#e88a6a", "#8a3a22")),
 }
 WIN_FX = {"gold": ("Golden", "gold_win"), "rainbow": ("Rainbow", "rainbow_win"), "fireworks": ("Fireworks", "fireworks_win"),
           "candy": ("Candy", "candy_win"), "jackpot": ("Jackpot", "su_fx_jackpot"), "supernova": ("Supernova", "su_fx_supernova"),

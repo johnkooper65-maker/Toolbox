@@ -1076,6 +1076,7 @@ class SlotsApp(App):
         if not m.seized:
             self.garden_background(now)
             self.fish_background(now)
+            self.arcade_background(now)
         if self.spinning or m.seized:
             self._idle_t = now
             return
@@ -1297,6 +1298,10 @@ class SlotsApp(App):
             items.append(("craft", "Crafting", "#d9a066", "n_craft", "", "craft"))
         if m.gacha_open():
             items.append(("shrine", "Shrine", "#ffe08a", "n_gacha", ("%d ticket%s" % (m.gacha.tickets, "" if m.gacha.tickets == 1 else "s")) if m.gacha.tickets else "", "shrine"))
+        if m.arcade_open():
+            items.append(("arcade", "Arcade", "#ffc83a", "n_arcade", ("%d chips" % int(m.arcade.chips)) if m.arcade.chips >= 1 else "", "arcade"))
+        if m.house_open():
+            items.append(("house", "House", "#c8553a", "n_house", ("%d \u03b1" % m.house.alpha) if m.house.alpha else "", "house"))
         return items
 
     def refresh_shop_buttons(self):
@@ -1366,6 +1371,7 @@ class SlotsApp(App):
         n = su.NODES[nid]
         self.msg.config(text="Prestige: %s. %s" % (n["name"], n["desc"]))
         self.achieve("nodes", len(m.nodes))
+        self.achieve("mastery", sum(1 for k in m.nodes if su.NODES[k].get("optional")))
         if len(m.nodes) >= len(su.NODES) - 1:
             self.achieve("webmaster")
         self._geom = None                                   # (a Machine node can change how the machine looks)
@@ -1445,6 +1451,7 @@ class SlotsApp(App):
         a("g_bred", g.bred)
         a("g_codex", len(g.codex))
         a("g_tier", g.best_tier)
+        a("g_heir", sum(g.heir.values()) if isinstance(g.heir, dict) else 0)
 
     # ---- fishing (the page is in slots_fish_ui.py; the auto-fisher and the market run in the background)
     def fish_changed(self):
@@ -1464,6 +1471,7 @@ class SlotsApp(App):
         a("f_profit", max(0, int(f.market.profit)))
         a("f_chests", f.chests)
         a("f_streak", f.best_streak)
+        a("f_asc", f.asc)
 
     def fish_background(self, now):
         m = self.machine
@@ -1484,6 +1492,58 @@ class SlotsApp(App):
         if now - getattr(self, "_f_save", 0.0) > 20.0:
             self._f_save = now
             self.report_fish()
+
+    # ---- the Arcade and the House (36.3; the pages are in slots_arcade_ui.py; the games play in the background)
+    def arcade_changed(self):
+        self.refresh()
+        self.report_arcade()
+        self.save()
+        self.refresh_shop_buttons()
+
+    def house_changed(self):
+        self.refresh()
+        self.report_arcade()
+        self.save()
+        self.refresh_shop_buttons()
+        if self.shop_open():
+            self.shop.refresh_cells(force=True)
+
+    def report_arcade(self):
+        a, hs = self.machine.arcade, self.machine.house
+        ach = self.achieve
+        ach("a_rounds", sum(a.rounds.values()))
+        ach("a_chips", min(10 ** 15, int(a.chips_total)))
+        ach("a_rewards", a.rewards)
+        ach("h_bricks", hs.best_bricks)
+        ach("h_alpha", hs.alpha_total)
+        ach("h_reno", hs.renovations)
+
+    def arcade_result(self, res):
+        """A round by hand (or one that was watched): show the big rewards."""
+        r, texts = res
+        for t in texts:
+            self.toast("Arcade reward: %s!" % t, "#ffe08a")
+            self.sfx("sparkle")
+        self.report_arcade()
+
+    def arcade_background(self, now):
+        m = self.machine
+        if not m.arcade_open():
+            self._a_last = now
+            return
+        dt = min(5.0, max(0.0, now - getattr(self, "_a_last", now)))
+        self._a_last = now
+        if dt > 0:
+            for r, texts in m.arcade_tick(dt):
+                for t in texts:
+                    self.toast("Arcade reward: %s!" % t, "#ffe08a")
+                    self.sfx("sparkle")
+        if m.house_open():
+            if m.house_work(dt):
+                self.refresh_shop_buttons()
+        if now - getattr(self, "_a_save", 0.0) > 15.0:
+            self._a_save = now
+            self.report_arcade()
 
     def craft_changed(self):
         self.refresh()
@@ -1723,6 +1783,7 @@ class SlotsApp(App):
         a("unlocks", len(m.unlocked))
         a("winrun", m.win_run)
         a("nodes", len(m.nodes))
+        a("mastery", sum(1 for k in m.nodes if su.NODES[k].get("optional")))
         a("grid_cols", m.cols)
         a("grid_cells", m.cols * m.rows)
         a("symbols", len(m.symbols))

@@ -100,6 +100,8 @@ SKINS = (
     ("royal", "Royal", "Own 150 upgrades at the same time.", "#1b0d2a", "#08030f", "#5a2c7a", "#5b1a8c", "#2a0a4a", "#a37a1a", "#ffd86b", "ROYAL CLOVER", "#ffd86b", "crown"),
     ("midas", "Midas", "Buy the Omega machine.", "#2a1d05", "#0d0801", "#7a5a12", "#d9a300", "#7a5400", "#fff3b0", "#ffe14a", "GOLDEN CLOVER", "#fff3b0", "gold"),
     ("cosmic", "Cosmic", "Transcend once.", "#05001a", "#000008", "#2a1d6b", "#1a1060", "#07032a", "#6a5acd", "#c8b8ff", "COSMIC CLOVER", "#9fe9ff", "stars"),
+    ("brick", "Brickwork", "Buy it with Alpha coins in the House.", "#5a2418", "#2a0e08", "#8a3a22", "#a8452a", "#5a2012", "#d9c4a8", "#f4e6d0", "BRICKWORK CLOVER", "#f4e6d0", "gold"),
+    ("alpha", "Alpha", "Buy it with Alpha coins in the House.", "#1a1200", "#070400", "#7a5a00", "#e0a800", "#6a4a00", "#fff3b0", "#ffffff", "\u03b1 ALPHA CLOVER \u03b1", "#fff3b0", "stars"),
     ("singularity", "Singularity", "Buy all 10 Aether upgrades.", "#000000", "#000000", "#220033", "#111111", "#000000", "#ffffff", "#ffffff", "S I N G U L A R I T Y", "#ffffff", "hole"),
 )
 SKIN_IDS = tuple(s[0] for s in SKINS)
@@ -146,6 +148,13 @@ UNLOCKS = (
     ("logo_rgb", "Rainbow Toolbox logo", "Transcend 10 times (and see what happens).", lambda f: f["transcends"] >= FINALE_AT),
     ("su_trail_snow", "Snowflake cursor trail", "Spin 100 times with the Christmas skin on.", lambda f: f["xmas_spins"] >= 100),
     ("su_scheme_winter", "Winter colours for the Toolbox", "Spin 100 times with the Christmas skin on.", lambda f: f["xmas_spins"] >= 100),
+    # bought with Alpha coins in the House (36.3)
+    ("su_trail_alpha", "Alpha sparks cursor trail", "Buy it with Alpha coins in the House.", lambda f: "su_trail_alpha" in f.get("house_cos", ())),
+    ("su_trail_brick", "Brick dust cursor trail", "Buy it with Alpha coins in the House.", lambda f: "su_trail_brick" in f.get("house_cos", ())),
+    ("su_scheme_brick", "Brick colours for the Toolbox", "Buy it with Alpha coins in the House.", lambda f: "su_scheme_brick" in f.get("house_cos", ())),
+    ("su_scheme_alpha", "Alpha colours for the Toolbox", "Buy it with Alpha coins in the House.", lambda f: "su_scheme_alpha" in f.get("house_cos", ())),
+    ("su_felt_brick", "Brickwork felt for the card games", "Buy it with Alpha coins in the House.", lambda f: "su_felt_brick" in f.get("house_cos", ())),
+    ("su_back_alpha", "Alpha card back", "Buy it with Alpha coins in the House.", lambda f: "su_back_alpha" in f.get("house_cos", ())),
 )
 UNLOCK_IDS = tuple(u[0] for u in UNLOCKS)
 UNLOCK_BY_ID = {u[0]: u for u in UNLOCKS}
@@ -162,4 +171,6 @@ def skin_unlocked(sid, f):
         "midas": f["golden"],
         "cosmic": f["transcends"] >= 1,
         "singularity": f["giga"] >= 10,
+        "brick": "skin:brick" in f.get("house_cos", ()),
+        "alpha": "skin:alpha" in f.get("house_cos", ()),
     }.get(sid, False)

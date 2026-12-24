@@ -14,7 +14,7 @@ from toolbox_app.slots_upgrades import short_number
 
 FONT = "Segoe UI"
 BG, PANEL, TXT, DIM, GOLD = "#0b0e14", "#141824", "#e6e8f0", "#8a90a4", "#ffd86b"
-TABS = (("pond", "Pond"), ("tree", "Fish tree"), ("shop", "Shop"), ("market", "Market"), ("codex", "Codex"))
+TABS = (("pond", "Pond"), ("tree", "Fish tree"), ("asc", "Ascend"), ("shop", "Shop"), ("market", "Market"), ("codex", "Codex"))
 TOP = 40
 CAST_ANGLE = 0.0
 
@@ -303,7 +303,30 @@ class FishPage:
                 app.fish_changed()
             else:
                 app.sfx("error")
-                self.say("Not enough Fish coins." if f.coins < sf.up_cost(arg, f.lv(arg)) else "Buy the upgrade before it first.")
+                self.say("Not enough Fish coins." if f.coins < f.cost(arg) else "Buy the upgrade before it first.")
+        elif kind == "ascend":
+            g = f.ascend()
+            if g:
+                app.sfx("good2")
+                self.say("Ascended! +%d Pearls. The tree starts again, and fish sell for 25%% more for good." % g)
+                self.burst(cx, cy, "#ffffff", 30)
+                app.fish_changed()
+                app.achieve_fish() if hasattr(app, "achieve_fish") else None
+            else:
+                app.sfx("error")
+                self.say("Max every upgrade of the Fish tree first.")
+        elif kind == "pearl":
+            if f.buy_pearl(arg) is None:
+                app.sfx("error")
+                self.say("Not enough Pearls.")
+            else:
+                app.sfx("up")
+                self.burst(cx, cy, "#ffffff", 12)
+                app.fish_changed()
+        elif kind == "autosell":
+            f.autosell = not f.autosell
+            app.sfx("tick")
+            app.fish_changed()
         elif kind == "sel":
             self.sel = arg
         elif kind == "buy_stock":
@@ -406,7 +429,7 @@ class FishPage:
         else:
             cv.create_rectangle(0, 0, w, h, fill=BG, outline="")
             self.view = (0, TOP, w, h - 4)
-            draw = {"tree": self.draw_tree, "shop": self.draw_shop, "market": self.draw_market, "codex": self.draw_codex}[self.tab]
+            draw = {"tree": self.draw_tree, "asc": self.draw_asc, "shop": self.draw_shop, "market": self.draw_market, "codex": self.draw_codex}[self.tab]
             end = draw(cv, w, h, TOP + 8 - self.scroll)
             self.max_scroll = max(0.0, end - h + self.scroll + 10)
             cv.create_rectangle(0, 0, w, TOP - 1, fill=BG, outline="")
@@ -446,39 +469,110 @@ class FishPage:
         return sf.THEME[self.f.theme]
 
     def draw_scene(self, cv, sw, h, t):
+        """The pond (36.3, restyled): a glowing sky with drifting clouds, layered mountains and a pine shore with a lighthouse, a water that shimmers under the
+        sun (or the moon), a little sailboat, gulls, a lamp-lit dock with a bucket and a tackle box, and the angler."""
         th = self.theme()
         g = self.geom
         wy = g["wy"]
+        key = self.f.theme
+        night = key in ("night", "aurora", "cosmos")
+        bright = key not in ("night", "aurora", "cosmos", "lava", "storm")
         # the sky
-        n = 20
+        n = 30
         for i in range(n):
-            cv.create_rectangle(0, TOP + (wy - TOP) * i / n, sw, TOP + (wy - TOP) * (i + 1) / n + 1, fill=mix(th[3], th[4], i / float(n - 1)), outline="")
-        night = self.f.theme in ("night", "aurora", "cosmos")
-        for k in range(40 if night else 0):
-            sx, sy = (k * 97 % 100) / 100.0 * sw, TOP + ((k * 53) % 100) / 100.0 * (wy - TOP) * .9
-            if int(t * 2 + k) % 5:
-                cv.create_rectangle(sx, sy, sx + 2, sy + 2, fill="#ffffff", outline="")
-        if self.f.theme == "aurora":
+            cv.create_rectangle(0, TOP + (wy - TOP) * i / n, sw, TOP + (wy - TOP) * (i + 1) / n + 1, fill=mix(th[3], th[4], (i / float(n - 1)) ** 1.3), outline="")
+        for k in range(46 if night else 0):
+            sx, sy = (k * 97 % 100) / 100.0 * sw, TOP + ((k * 53) % 100) / 100.0 * (wy - TOP) * .8
+            tw = (int(t * 2 + k) % 5)
+            if tw:
+                big = 2 if k % 7 else 3
+                cv.create_rectangle(sx, sy, sx + big, sy + big, fill="#ffffff" if tw > 1 else "#9ab0ff", outline="")
+        if key == "aurora":
             for k in range(5):
                 x0 = sw * (0.1 + 0.18 * k) + math.sin(t * .7 + k) * 30
                 cv.create_polygon(x0, TOP + 10, x0 + 70, TOP + 10, x0 + 40 + math.sin(t + k) * 25, wy - 20, x0 - 20, wy - 20, fill=mix("#3affb0", "#a04aff", k / 4.0), stipple="gray25", outline="")
-        sun = "#fff4a0" if not night else "#f0f0ff"
-        cv.create_rectangle(sw * .78, TOP + 24, sw * .78 + 34, TOP + 58, fill=sun, outline="")
-        if self.f.theme == "candy":
-            for k in range(6):
-                cv.create_rectangle(sw * (.1 + .15 * k), TOP + 40 + (k % 2) * 20, sw * (.1 + .15 * k) + 54, TOP + 60 + (k % 2) * 20, fill="#ffffff", outline="")
-        # far shore (blocks)
-        for k in range(14):
-            bx0 = sw * k / 14.0
-            bh = 8 + (k * 7 % 5) * 5
-            cv.create_rectangle(bx0, wy - bh, bx0 + sw / 14.0 + 1, wy, fill=mix(th[3], th[5], .55), outline="")
+        # the sun or the moon with its glow
+        cx, cy = sw * .78, TOP + 44 + (14 if key in ("sunset", "coral") else 0)
+        body = "#f4f4ff" if night else ("#ffb04a" if key == "sunset" else "#fff4a0")
+        if key not in ("lava", "storm"):
+            for r, k in ((58, .10), (44, .16), (32, .26)):
+                cv.create_oval(cx - r, cy - r, cx + r, cy + r, fill=mix(th[4], body, k), outline="")
+            cv.create_oval(cx - 20, cy - 20, cx + 20, cy + 20, fill=body, outline="")
+            if night:
+                cv.create_oval(cx - 12, cy - 22, cx + 24, cy + 14, fill=mix(th[3], th[4], .3), outline="")           # a crescent
+        if bright or key == "storm":
+            cl = mix(th[4], "#ffffff", .75) if bright else mix(th[3], "#000000", .25)
+            for k in range(5 if key != "storm" else 7):
+                x = ((k * 211 + t * (7 + k * 2)) % (sw + 160)) - 80
+                y = TOP + 18 + (k * 37) % 70
+                for dx, dy, r in ((0, 0, 17), (20, -7, 20), (42, 0, 16), (21, 5, 18)):
+                    cv.create_oval(x + dx - r, y + dy - r * .55, x + dx + r, y + dy + r * .55, fill=cl, outline="")
+        # mountains, a pine shore and a lighthouse
+        far = mix(th[4], th[5], .35)
+        near = mix(th[3], th[6], .45) if not night else mix(th[4], "#000000", .55)
+        for layer, (col, amp, seed) in enumerate(((far, 50, 3), (near, 30, 7))):
+            pts = [0, wy]
+            for k in range(0, int(sw // 40) + 2):
+                px = k * 40
+                py = wy - 12 - amp * (0.35 + 0.65 * abs(math.sin(k * 1.7 + seed))) * (1.0 if layer == 0 else .7)
+                pts += [px, py]
+            pts += [sw + 40, wy]
+            cv.create_polygon(*pts, fill=col, outline="")
+        shore = mix(near, "#000000", .25)
+        for k in range(int(sw // 17)):
+            px = k * 17 + (k * 5 % 7)
+            if px < sw * .30 or (k % 3) == 0:
+                hh = 12 + (k * 7) % 10
+                cv.create_polygon(px, wy - 2, px + 7, wy - 2 - hh, px + 14, wy - 2, fill=shore, outline="")
+        if key not in ("lava", "cosmos", "candy"):
+            lx = sw * .86
+            cv.create_polygon(lx - 7, wy - 2, lx - 4, wy - 44, lx + 4, wy - 44, lx + 7, wy - 2, fill="#e8e8e8", outline="")
+            cv.create_rectangle(lx - 6, wy - 28, lx + 6, wy - 20, fill="#d04a3a", outline="")
+            cv.create_rectangle(lx - 5, wy - 52, lx + 5, wy - 44, fill="#ffe27a" if int(t * 1.5) % 2 or not night else "#8a7a3a", outline="")
+            cv.create_polygon(lx - 6, wy - 52, lx, wy - 60, lx + 6, wy - 52, fill="#d04a3a", outline="")
+            if night:
+                bl = 120 + 40 * math.sin(t * 1.5)
+                cv.create_polygon(lx, wy - 48, lx - bl, wy - 70, lx - bl, wy - 36, fill=mix(th[4], "#ffe27a", .2), outline="", stipple="gray25")
         # the water
-        n = 24
+        n = 30
         for i in range(n):
-            cv.create_rectangle(0, wy + (h - wy) * i / n, sw, wy + (h - wy) * (i + 1) / n + 1, fill=mix(th[5], th[6], i / float(n - 1)), outline="")
-        for k in range(int(sw // 28) + 1):                                              # the waves
-            y = wy + 2 + math.sin(t * 1.6 + k * .9) * 2
-            cv.create_rectangle(k * 28, y, k * 28 + 18, y + 3, fill=mix(th[5], "#ffffff", .35), outline="")
+            cv.create_rectangle(0, wy + (h - wy) * i / n, sw, wy + (h - wy) * (i + 1) / n + 1, fill=mix(th[5], th[6], (i / float(n - 1)) ** .9), outline="")
+        if key not in ("lava", "storm"):                                                  # the glitter of the sun on the water
+            for i in range(14):
+                y = wy + 6 + i * (h - wy) * .035
+                wdt = (6 + i * 3.5) * (0.6 + 0.4 * math.sin(t * 2.0 + i * 1.7))
+                cv.create_rectangle(cx - wdt, y, cx + wdt, y + 2, fill=mix(th[5], body, .55 - i * .03), outline="")
+        for row in range(4):                                                              # the waves
+            col = mix(th[5], "#ffffff", .16 + row * .07)
+            pts = []
+            y0 = wy + 8 + row * (h - wy) * .06
+            for xk in range(0, int(sw) + 14, 14):
+                pts += [xk, y0 + math.sin(t * 1.4 + xk * .035 + row * 1.9) * (2 + row)]
+            cv.create_line(*pts, fill=col, width=2, smooth=True)
+        if key not in ("lava", "cosmos"):                                                  # a sailboat far away
+            bx = ((t * 6 + 180) % (sw + 120)) - 60
+            by = wy + 5 + math.sin(t * 1.3) * 1.5
+            cv.create_polygon(bx - 10, by, bx + 12, by, bx + 8, by + 5, bx - 7, by + 5, fill="#5a3a22", outline="")
+            cv.create_polygon(bx, by - 2, bx, by - 22, bx + 10, by - 2, fill="#f4f4f4", outline="")
+            cv.create_polygon(bx - 1, by - 2, bx - 1, by - 15, bx - 8, by - 2, fill="#d8d8e8", outline="")
+        if bright:                                                                         # gulls
+            for k in range(3):
+                gx = ((t * (22 + k * 5) + k * 260) % (sw + 80)) - 40
+                gy = TOP + 40 + k * 22 + math.sin(t * 1.1 + k) * 6
+                fl = math.sin(t * 7 + k * 2) * 4
+                cv.create_line(gx - 7, gy + fl, gx, gy, gx + 7, gy + fl, fill="#f0f0f0", width=2, smooth=True)
+        if key == "storm":
+            for k in range(60):
+                rx = ((k * 41 + t * 260) % (sw + 60)) - 30
+                ry = TOP + ((k * 29 + t * 520) % (h - TOP))
+                cv.create_line(rx, ry, rx - 5, ry + 12, fill="#9ab0c8")
+            if int(t * 1.3) % 9 == 0 and (t * 1.3) % 1 < .12:
+                cv.create_rectangle(0, TOP, sw, wy, fill="#e8f0ff", outline="", stipple="gray50")
+        if key == "sakura":
+            for k in range(26):
+                px = ((k * 67 + t * 12 + math.sin(t + k) * 12) % (sw + 20)) - 10
+                py = TOP + ((k * 43 + t * (18 + k % 5)) % (h - TOP - 20))
+                cv.create_oval(px, py, px + 6, py + 4, fill="#ffc0d8", outline="")
         for s in self.swimmers:                                                        # fish in the background
             x = s["x"] * sw
             y = wy + 30 + s["y"] * (h - wy - 60) + math.sin(t * 1.3 + s["ph"]) * 5
@@ -486,33 +580,68 @@ class FishPage:
         for bxn, byn, sp in self.bubbles:
             by = wy + (h - wy) * ((byn - t * .05 * sp) % 1.0)
             bx = bxn * sw + math.sin(t + bxn * 9) * 4
-            cv.create_rectangle(bx, by, bx + 3, by + 3, fill=mix(th[5], "#ffffff", .5), outline="")
-        # the dock and the angler
+            r = 1.5 + sp * 1.5
+            cv.create_oval(bx - r, by - r, bx + r, by + r, outline=mix(th[5], "#ffffff", .6), fill=mix(th[5], "#ffffff", .2))
+        # the dock: a lit lamp post, planks, posts with ropes, a bucket and a tackle box
         dx1 = g["dx1"]
-        cv.create_rectangle(0, wy - 12, dx1, wy - 2, fill=th[7], outline="")
-        for k in range(int(dx1 // 24) + 1):
-            cv.create_rectangle(k * 24, wy - 12, k * 24 + 2, wy - 2, fill=mix(th[7], "#000000", .4), outline="")
+        wood = th[7]
         for px in (dx1 - 12, dx1 * .55, 14):
-            cv.create_rectangle(px, wy - 2, px + 8, wy + 60, fill=mix(th[7], "#000000", .5), outline="")
-        tip = self.draw_angler(cv, dx1 * .62, wy - 12, t)
+            cv.create_rectangle(px, wy - 2, px + 9, wy + 64, fill=mix(wood, "#000000", .55), outline="")
+            cv.create_rectangle(px, wy - 2, px + 3, wy + 64, fill=mix(wood, "#000000", .4), outline="")
+            cv.create_line(px - 2, wy + 12, px + 11, wy + 16, fill="#d8c8a0", width=2)
+        cv.create_rectangle(0, wy - 16, dx1 + 6, wy - 9, fill=mix(wood, "#ffffff", .15), outline="")      # the top of the planks
+        cv.create_rectangle(0, wy - 9, dx1 + 6, wy + 2, fill=wood, outline="")                           # the front
+        for k in range(int(dx1 // 26) + 2):
+            cv.create_line(k * 26, wy - 16, k * 26, wy - 9, fill=mix(wood, "#000000", .5))
+            cv.create_line(k * 26 + 9, wy - 9, k * 26 + 9, wy + 2, fill=mix(wood, "#000000", .35))
+        lx = dx1 * .3
+        cv.create_rectangle(lx - 1, wy - 62, lx + 2, wy - 16, fill="#2a2a32", outline="")
+        cv.create_rectangle(lx - 6, wy - 74, lx + 7, wy - 62, fill="#ffe27a" if night or key in ("storm", "sunset", "lava") else "#c8b878", outline="#2a2a32", width=2)
+        if night or key in ("storm", "sunset", "lava"):
+            for r, k in ((30, .08), (20, .14)):
+                cv.create_oval(lx - r, wy - 68 - r, lx + r, wy - 68 + r, fill=mix(th[4], "#ffe27a", k), outline="", stipple="gray50")
+        bkx = dx1 * .08
+        cv.create_polygon(bkx, wy - 16, bkx + 22, wy - 16, bkx + 19, wy - 34, bkx + 3, wy - 34, fill="#8a8a96", outline="#4a4a56")        # a bucket
+        cv.create_oval(bkx + 3, wy - 37, bkx + 19, wy - 31, fill="#2a3a4a", outline="#4a4a56")
+        cv.create_rectangle(bkx + 30, wy - 28, bkx + 62, wy - 16, fill="#c8483a", outline="#5a1a12", width=2)                           # a tackle box
+        cv.create_rectangle(bkx + 42, wy - 31, bkx + 50, wy - 28, fill="#5a1a12", outline="")
+        tip = self.draw_angler(cv, dx1 * .62, wy - 16, t)
         self.draw_line(cv, tip, t)
 
     def draw_angler(self, cv, x, y, t):
+        """The angler: boots, trousers, a jacket and scarf, a face, a hat with a brim, and a bendy rod with a reel (the rod bends while you reel)."""
         u = 4
         R = lambda gx, gy, w, hh, col: cv.create_rectangle(x + gx * u, y + gy * u, x + (gx + w) * u, y + (gy + hh) * u, fill=col, outline="")
-        R(-2, -3, 4, 3, "#3a4a7a"); R(-2, -6, 4, 3, "#4a6ab0")                                  # legs and body
-        R(-2, -9, 4, 3, "#e0b090"); R(-3, -10, 6, 2, "#c8483a"); R(-1, -9, 1, 1, "#2a2a2a")         # head with a red hat
-        R(1, -5, 3, 1, "#e0b090")                                                                # the arm
-        ex = x + 4 * u
-        ey = y - 5 * u
-        # the rod points up and out
-        tipx, tipy = ex + 74, ey - 62 + (math.sin(t * 2) * 1.5 if self.state == "waiting" else 0)
+        sway = math.sin(t * 1.6) * 0.5 if self.state in ("idle", "card", "waiting") else 0.0
+        cv.create_oval(x - 14, y - 3, x + 18, y + 3, fill=mix(self.theme()[7], "#000000", .35), outline="")                 # the shadow
+        R(-2, -2, 2, 2, "#2a2018"); R(0, -2, 2, 2, "#2a2018")                                         # boots
+        R(-2, -5, 2, 3, "#3a4a7a"); R(0, -5, 2, 3, "#34436e")                                         # trousers
+        R(-3, -10, 6, 5, "#d86a2a"); R(-3, -10, 6, 1, "#f08a4a"); R(-3, -6, 6, 1, "#a8481a")          # the jacket
+        R(-1, -10, 2, 5, "#e8c8a0"); R(-3, -11, 6, 1, "#f4e8d0")                                      # the front and the scarf
+        R(-4, -9, 1, 4, "#c85a20")                                                                    # the back arm
+        R(-2, -15, 4, 4, "#e8b890"); R(0, -14, 1, 1, "#2a2a2a"); R(-1, -12, 2, 1, "#b8604a")           # the face: an eye and a smile
+        R(-4, -17, 8, 2, "#c8483a"); R(-3, -18, 6, 1, "#d85a4a"); R(-5, -16, 10, 1, "#a8382a")          # the hat and its brim
+        R(2, -13, 1, 3, "#e8b890")                                                                    # (a nose that sticks out)
+        hx, hy = x + 3 * u, y - 8 * u
+        R(1, -9, 3, 1, "#d86a2a")                                                                     # the arm that holds the rod
+        ex, ey = hx + 4, hy - 2
+        tipx, tipy = ex + 74 + sway * 2, ey - 62 + (math.sin(t * 2) * 1.5 if self.state == "waiting" else 0)
+        bend = 0.0
         if self.state == "reel":
             tipy += 8 + math.sin(t * 14) * 3
+            bend = 18
         elif self.state == "bite":
             tipy += 10 + math.sin(t * 30) * 4
-        cv.create_line(ex, ey, tipx, tipy, fill="#7a4a22", width=3)
-        cv.create_line(ex, ey, ex + 18, ey - 15, fill="#a86a30", width=4)
+            bend = 26
+        mx, my = (ex + tipx) / 2 + bend * .4, (ey + tipy) / 2 + bend * .5
+        cv.create_line(ex - 8, ey + 5, ex, ey, mx, my, tipx, tipy, fill="#7a4a22", width=4, smooth=True)
+        cv.create_line(ex, ey, mx, my, tipx, tipy, fill="#a86a30", width=2, smooth=True)
+        cv.create_oval(ex + 2, ey - 2, ex + 12, ey + 8, fill="#c8c8d4", outline="#4a4a56", width=2)                         # the reel
+        cv.create_line(ex + 7, ey + 3, ex + 7 + math.cos(t * (18 if self.state == "reel" else 1)) * 4, ey + 3 + math.sin(t * (18 if self.state == "reel" else 1)) * 4, fill="#4a4a56", width=2)
+        for q in (.45, .7, .9):                                                          # the rings the line goes through
+            qx = ex + (tipx - ex) * q + bend * .4 * math.sin(q * math.pi) * .8
+            qy = ey + (tipy - ey) * q + bend * .5 * math.sin(q * math.pi) * .8
+            cv.create_oval(qx - 2, qy - 2, qx + 2, qy + 2, outline="#e8e8f0")
         return tipx, tipy
 
     def draw_line(self, cv, tip, t):
@@ -646,7 +775,9 @@ class FishPage:
         n, val = f.sellable()
         self.button(cv, px + pw - 190, y, px + pw - 10, y + 26, "Sell all  (%d fish, %s)" % (n, coin_text(val)), "sellall", None, n > 0, "#2d6a6a", 9)
         y += 36
-        top, bottom = y, h - 112
+        BCOLS = 3
+        BROWS = (len(sf.BAITS) + BCOLS - 1) // BCOLS
+        top, bottom = y, h - (36 + BROWS * 52 + 4)
         cv.create_rectangle(px + 6, top, px + pw - 6, bottom, fill="#0f1320", outline="#232a3e")
         rows = sorted(f.bag.items(), key=lambda kv: (-sf.tier_of(kv[0]), kv[0]))
         yy = top + 4 - self.scroll
@@ -670,17 +801,18 @@ class FishPage:
         # the baits
         by = bottom + 8
         cv.create_text(px + 12, by + 6, anchor="w", text="Baits (click to put one on the hook)", fill=GOLD, font=(FONT, 9, "bold"))
-        bw = (pw - 20) / 4.0
+        bw = (pw - 20) / float(BCOLS)
         for k, b in enumerate(sf.BAITS):
-            x0 = px + 10 + k * bw
+            x0 = px + 10 + (k % BCOLS) * bw
+            y0 = by + 16 + (k // BCOLS) * 52
             have = f.baits.get(b[0], 0)
             on = f.bait == b[0]
-            cv.create_rectangle(x0, by + 16, x0 + bw - 4, by + 84, fill="#2a3a5a" if on else "#171c2c", outline="#6a7aa8" if on else "#2e3550")
-            cv.create_image(x0 + (bw - 4) / 2, by + 36, image=self.icon("bait_" + b[0], 2, "color" if have or on else "locked"))
-            cv.create_text(x0 + (bw - 4) / 2, by + 62, text=b[1], fill="#ffffff" if have else "#6a7080", font=(FONT, 7, "bold"))
-            cv.create_text(x0 + (bw - 4) / 2, by + 75, text=("x%d" % have) if have else "none", fill="#7dffe0" if have else "#5a6070", font=(FONT, 8, "bold"))
+            cv.create_rectangle(x0, y0, x0 + bw - 4, y0 + 48, fill="#2a3a5a" if on else "#171c2c", outline="#6a7aa8" if on else "#2e3550")
+            cv.create_image(x0 + 22, y0 + 24, image=self.icon("bait_" + b[0], 2, "color" if have or on else "locked"))
+            cv.create_text(x0 + 44, y0 + 16, anchor="w", text=b[1], fill="#ffffff" if have else "#6a7080", font=(FONT, 7, "bold"))
+            cv.create_text(x0 + 44, y0 + 34, anchor="w", text=("x%d" % have) if have else "none", fill="#7dffe0" if have else "#5a6070", font=(FONT, 8, "bold"))
             if have and not (f.bait and f.bait_left > 0):
-                self.hits.append((x0, by + 16, x0 + bw - 4, by + 84, "bait", b[0]))
+                self.hits.append((x0, y0, x0 + bw - 4, y0 + 48, "bait", b[0]))
 
     # ---------------------------------------------------------------- the tree of upgrades
     def draw_tree(self, cv, w, h, y):
@@ -714,7 +846,7 @@ class FishPage:
             col = sf.BRANCH_COLORS[u[1]]
             req_ok = u[9] is None or f.lv(u[9][0]) >= u[9][1]
             maxed = lv >= u[6]
-            cost = sf.up_cost(u[0], lv)
+            cost = f.cost(u[0])
             can = f.can_upgrade(u[0])
             hov = self.hover == ("up", u[0])
             body = "#1c2438" if req_ok else "#12151f"
@@ -735,7 +867,47 @@ class FishPage:
                 cv.create_text((x0 + x1) / 2, y1 - 11, text="MAXED", fill=col, font=(FONT, 9, "bold"))
             elif req_ok:
                 self.button(cv, x0 + 6, y1 - 21, x1 - 6, y1 - 3, "Buy  \u00b7  %s coins" % coin_text(cost), "up", u[0], can, "#2d5a6a", 8)
-        return y + 4 * (ch + 22) + 10
+        return y + sf.TREE_ROWS * (ch + 22) + 10
+
+    # ---------------------------------------------------------------- the Ascension
+    def draw_asc(self, cv, w, h, y):
+        f = self.f
+        have, total = f.tree_progress()
+        cv.create_text(14, y + 4, anchor="w", text="Ascension: max every upgrade of the Fish tree, then start it again for Pearls and a permanent bonus.", fill=GOLD, font=(FONT, 11, "bold"))
+        y += 26
+        cv.create_rectangle(10, y, w - 10, y + 92, fill="#12202e", outline="#2e5a7a")
+        cv.create_text(22, y + 16, anchor="w", text="Ascensions: %d      Pearls: %d      Fish sell for %d%% more because of them" % (f.asc, f.pearls, round(sf.ASC_PRICE_BONUS * f.asc * 100)),
+                       fill="#ffffff", font=(FONT, 10, "bold"))
+        frac = have / float(max(1, total))
+        cv.create_rectangle(22, y + 34, w - 160, y + 50, fill="#0b0e14", outline="#2e3550")
+        cv.create_rectangle(22, y + 34, 22 + (w - 182) * frac, y + 50, fill="#4aa3ff", outline="")
+        cv.create_text(22, y + 66, anchor="w", text="Tree: %d of %d levels bought.  The next Ascension gives %d Pearls." % (have, total, f.pearl_gain()), fill="#c8d0e0", font=(FONT, 9))
+        can = f.can_ascend()
+        self.button(cv, w - 150, y + 26, w - 18, y + 62, "ASCEND" if can else "Not ready", "ascend", None, can, "#3a7a4a", 11)
+        if f.lv("auto5") > 0:
+            self.button(cv, w - 270, y + 66, w - 18, y + 86, "Auto-seller: " + ("ON" if f.autosell else "OFF"), "autosell", None, True, "#2d5a6a" if f.autosell else "#5a2a2a", 8)
+        y += 104
+        cv.create_text(14, y + 4, anchor="w", text="Pearl shop (Pearls are never lost)", fill=GOLD, font=(FONT, 11, "bold"))
+        y += 22
+        per = max(1, int((w - 20) // 330))
+        cw = (w - 20) / float(per) - 8
+        for k, pr in enumerate(sf.PEARLS):
+            x0 = 10 + (k % per) * (cw + 8)
+            y0 = y + (k // per) * 70
+            lv = f.pearl_lv.get(pr[0], 0)
+            maxed = lv >= pr[2]
+            price = None if maxed else sf.pearl_price(pr[0], lv)
+            can = price is not None and f.pearls >= price
+            cv.create_rectangle(x0, y0, x0 + cw, y0 + 64, fill="#1c2a3e" if can else "#151a28", outline="#7ad0ff" if (lv or can) else "#2e3550")
+            cv.create_text(x0 + 8, y0 + 13, anchor="w", text=pr[1], fill="#ffffff", font=(FONT, 10, "bold"))
+            cv.create_text(x0 + cw - 8, y0 + 13, anchor="e", text="%d/%d" % (lv, pr[2]), fill="#7ad0ff" if lv else "#6a7080", font=(FONT, 9, "bold"))
+            cv.create_text(x0 + 8, y0 + 38, anchor="w", text=sf.pearl_text(pr[0]), fill="#c8d0e0", font=(FONT, 8), width=cw - 120)
+            if maxed:
+                cv.create_text(x0 + cw - 10, y0 + 44, anchor="e", text="MAXED", fill="#7ad0ff", font=(FONT, 9, "bold"))
+            else:
+                self.button(cv, x0 + cw - 98, y0 + 30, x0 + cw - 6, y0 + 56, "%d Pearls" % price, "pearl", pr[0], can, "#2d5a8a", 9)
+        rows = (len(sf.PEARLS) + per - 1) // per
+        return y + rows * 70 + 10
 
     # ---------------------------------------------------------------- the shop: baits, themes, bobbers
     def draw_shop(self, cv, w, h, y):

@@ -85,10 +85,31 @@ FISH = (
     ("fish_of_fish", "The Fish of All Fish", "whale", "#ff4aa0", "#fff0a0", "#4affea", "#ffffff", "rainbow", 6, "All the other fish are just parts of this one.", {}),
     ("cosmic_kraken", "Cosmic kraken", "octopus", "#2a1a6a", "#6a4ae0", "#4affea", "#ff7ad9", "stars", 6, "Its arms reach to the next pond over, and the one after that.", {}),
 )
+# 36.3: sixteen more fish (appended, so the look and the value of the older ones stay as they were)
+BASE_FISH = len(FISH)
+FISH = FISH + (
+    ("crouton_carp", "Crouton carp", "std", "#d8b070", "#f4e0b0", "#a88040", "#8a6030", "chips", 1, "Crispy, and floats well in soup.", {}),
+    ("pond_pickle", "Pond pickle", "eel", "#6aa850", "#a8d080", "#4a7838", "#3a5a28", "spots", 1, "Green, long and slightly sour.", {}),
+    ("marshmallow_bass", "Marshmallow bass", "round", "#fff0f4", "#ffffff", "#ffc0d8", "#ff9ac0", "none", 2, "Soft, sweet and surprisingly good at hide and seek.", {"spikes": False}),
+    ("pixel_pike", "Pixel pike", "pike", "#4a8aff", "#c0d8ff", "#2a58c0", "#ffe14a", "glitch", 2, "Looks like it was drawn in eight colours, and it was.", {"snout": 2}),
+    ("lantern_ray", "Lantern ray", "ray", "#ffd890", "#fff4d0", "#c89a40", "#ff9a3a", "belly_dots", 2, "Carries its own little lamp, which it wants back.", {}),
+    ("opal_seahorse", "Opal seahorse", "seahorse", "#e8f0ff", "#ffffff", "#b0a0ff", "#ff9ad8", "rainbow", 3, "Changes colour with your mood, and yours is showing.", {}),
+    ("ember_lion", "Ember lionfish", "lion", "#ff5a2a", "#ffb070", "#ffd23f", "#ffd23f", "bands", 3, "Always looks like it just left an argument.", {}),
+    ("tidal_sword", "Tidal swordfish", "sword", "#3a8ae0", "#c0e0ff", "#1a5aa0", "#ffffff", "scales", 3, "Cuts through waves like a hot knife through, well, waves.", {}),
+    ("eclipse_whale", "Eclipse whale shark", "whale", "#1a1a30", "#ffd23f", "#0a0a1a", "#ffe14a", "rings", 4, "Swims in front of the sun and nobody minds.", {}),
+    ("thorn_angler", "Thornback angler", "angler", "#3a5a2a", "#6a9a4a", "#1a3010", "#9aff9a", "zig", 4, "The lamp is a flower. It bites anyway.", {}),
+    ("glacier_squid", "Glacier squid", "squid", "#a0e0ff", "#ffffff", "#5ab0e0", "#ffffff", "crystals", 4, "Leaves a trail of tiny ice cubes.", {}),
+    ("crown_koi", "Crown koi", "std", "#ffd23f", "#fff8d0", "#ff6a1a", "#ffffff", "scales", 5, "Rules the pond and has the hat to prove it.", {"rx": 9, "ry": 6, "long_fins": True, "tail": 7}),
+    ("nova_jelly", "Nova jellyfish", "jelly", "#ff9ad8", "#ffffff", "#ffe14a", "#ffffff", "stars", 5, "Explodes into glitter, but only in your net.", {"tent": 6, "rx": 8}),
+    ("leviathan_eel", "Leviathan eel", "eel", "#2a3a8a", "#6a7ad0", "#ffd23f", "#ffe14a", "rings", 5, "Long enough to be a coastline.", {"amp": 4}),
+    ("paradox_pike", "Paradox pike", "pike", "#ffffff", "#303040", "#8a5aff", "#ff4aa0", "glitch", 6, "Is caught before it bites.", {"snout": 3}),
+    ("world_fish", "The World Fish", "whale", "#2a8a5a", "#7aff9a", "#1a5a8a", "#ffe14a", "patches", 6, "It was the island you were fishing from.", {}),
+)
 FISH_COUNT = len(FISH)
 BY_ID = {f[0]: f for f in FISH}
 IDS = tuple(f[0] for f in FISH)
 IN_TIER = {t: [f[0] for f in FISH if f[8] == t] for t in range(1, 7)}
+IN_TIER_BASE = {t: [f[0] for f in FISH[:BASE_FISH] if f[8] == t] for t in range(1, 7)}
 
 
 def tier_of(fid):
@@ -134,8 +155,27 @@ UPGRADES = (
     ("auto1", "Machines", 0, "Auto-fisher", "auto", 1, 10, 500, 2.0, None, "A little robot fishes for you (catches a fish every {v} seconds, faster with every level)."),
     ("auto2", "Machines", 1, "Night net", "night", 0.10, 5, 2000, 2.4, ("auto1", 1), "While the Toolbox is closed, {p}% of the auto-fisher's catches still come in (up to 12 hours)."),
     ("auto3", "Machines", 2, "Second line", "lines", 1, 3, 10000, 3.5, ("auto1", 3), "The auto-fisher lands one more fish at a time."),
+    # 36.3: a fifth row of the tree
+    ("rod5", "Rod", 4, "Abyss rod", "luck", 0.80, 5, 60000, 2.8, ("rod4", 2), "{p}% more chance of rare fish."),
+    ("reel5", "Reel", 4, "Iron grip", "grip", 0.12, 8, 40000, 2.2, ("reel4", 2), "The catch fills {p}% faster."),
+    ("bait5", "Bait", 4, "Triple hook", "double", 0.03, 6, 50000, 2.4, ("bait4", 2), "{p}% chance to land two fish with one catch."),
+    ("trade6", "Trade", 4, "Stock whisperer", "price", 0.25, 10, 80000, 2.1, ("trade5", 2), "Fish sell for {p}% more."),
+    ("auto4", "Machines", 4, "Robot fleet", "lines", 1, 2, 150000, 4.0, ("auto3", 3), "The auto-fisher lands one more fish at a time."),
+    # 36.3: the Auto-seller, and two more rows
+    ("auto5", "Machines", 3, "Auto-seller", "autosell", 1, 1, 20000, 1.0, ("auto2", 2), "Sells the fish you catch by itself (the Epic and rarer fish stay in your bag). You can switch it off."),
+    ("rod6", "Rod", 5, "Leviathan rod", "luck", 1.20, 6, 400000, 2.9, ("rod5", 2), "{p}% more chance of rare fish."),
+    ("reel6", "Reel", 5, "Time dilation", "wait", 0.05, 6, 300000, 2.4, ("reel5", 2), "Fish bite {p}% sooner."),
+    ("bait6", "Bait", 5, "Chest magnet", "chest", 0.04, 6, 350000, 2.5, ("bait5", 2), "{p}% chance that a catch comes with a treasure chest."),
+    ("trade7", "Trade", 5, "Hedge fund", "price", 0.35, 10, 500000, 2.2, ("trade6", 2), "Fish sell for {p}% more."),
+    ("auto6", "Machines", 5, "Dream net", "night", 0.10, 5, 450000, 2.6, ("auto4", 1), "While the Toolbox is closed, {p}% more of the auto-fisher's catches still come in."),
+    ("rod7", "Rod", 6, "Ocean's blessing", "zone", 0.12, 5, 2500000, 3.0, ("rod6", 2), "The catch bar is {p}% longer in the minigame."),
+    ("reel7", "Reel", 6, "Giant's reach", "window", 0.30, 5, 2000000, 2.8, ("reel6", 2), "You have {v} seconds more to set the hook."),
+    ("bait7", "Bait", 6, "Deep chum", "chum", 0.50, 6, 2200000, 2.7, ("bait6", 2), "A free {p}% luck on every cast."),
+    ("trade8", "Trade", 6, "Tax haven", "xchg", 0.25, 10, 3000000, 2.3, ("trade7", 2), "Fish coins turn into {p}% more credits."),
+    ("auto7", "Machines", 6, "Kraken crew", "lines", 1, 2, 4000000, 5.0, ("auto6", 2), "The auto-fisher lands one more fish at a time."),
 )
 UP = {u[0]: u for u in UPGRADES}
+TREE_ROWS = 1 + max(u[2] for u in UPGRADES)
 BRANCHES = ("Rod", "Reel", "Bait", "Trade", "Machines")
 BRANCH_COLORS = {"Rod": "#ffb23a", "Reel": "#4aa3ff", "Bait": "#6fe08a", "Trade": "#ffd23f", "Machines": "#c78bff"}
 
@@ -162,6 +202,37 @@ def auto_interval(level, pb_speed=0.0):
     return AUTO_BASE * (0.84 ** (level - 1)) / (1.0 + pb_speed)
 
 
+# ================================================================ the Ascension (36.3): max every upgrade of the tree, then start again for Pearls
+# (id, name, max level, first price in Pearls, price growth, effect key, value per level, text)
+PEARLS = (
+    ("p_price", "Pearl merchant", 10, 2, 1.55, "price", 0.12, "Fish sell for {p}% more."),
+    ("p_luck", "Pearl lure", 10, 2, 1.55, "luck", 0.20, "{p}% more chance of rare fish."),
+    ("p_wait", "Pearl bell", 8, 3, 1.6, "wait", 0.015, "Fish bite {p}% sooner."),
+    ("p_double", "Twin pearls", 8, 4, 1.7, "double", 0.02, "{p}% chance to land two fish with one catch."),
+    ("p_chest", "Oyster vault", 8, 4, 1.7, "chest", 0.015, "{p}% chance that a catch comes with a treasure chest."),
+    ("p_auto", "Pearl engine", 10, 3, 1.6, "autospeed", 0.10, "The auto-fisher is {p}% faster."),
+    ("p_night", "Moon pearl", 5, 6, 1.9, "night", 0.05, "{p}% more of the night net's catches."),
+    ("p_cost", "Pearl discount", 10, 5, 1.7, "cost", 0.04, "The Fish tree is {p}% cheaper."),
+    ("p_gain", "Deep diver", 10, 6, 1.75, "pearls", 0.15, "{p}% more Pearls from every Ascension."),
+    ("p_start", "Treasure map", 10, 3, 1.6, "start", 5000, "You start every Ascension with {v} Fish coins."),
+    ("p_xchg", "Pearl exchange", 8, 4, 1.7, "xchg", 0.10, "Fish coins turn into {p}% more credits."),
+    ("p_grip", "Pearl grip", 8, 3, 1.6, "grip", 0.08, "The catch fills {p}% faster."),
+)
+PEARL = {p[0]: p for p in PEARLS}
+ASC_PRICE_BONUS = 0.25                                     # every Ascension: fish sell for this much more, for good
+ASC_START_PEARLS = 3
+
+
+def pearl_price(pid, level):
+    p = PEARL[pid]
+    return max(1, int(round(p[3] * p[4] ** level)))
+
+
+def pearl_text(pid):
+    p = PEARL[pid]
+    return p[7].format(p="%g" % round(p[6] * 100, 3), v=format(int(p[6]), ","))
+
+
 # ================================================================ baits, cosmetics
 # (id, name, price, casts, luck, colour)
 BAITS = (
@@ -169,6 +240,8 @@ BAITS = (
     ("glow", "Glow grub", 90, 10, 0.80, "#9aff9a"),
     ("golden", "Golden maggot", 900, 8, 2.00, "#ffd23f"),
     ("cosmic", "Cosmic krill", 12000, 6, 6.00, "#c78bff"),
+    ("star", "Starlight shrimp", 60000, 6, 12.00, "#fff0a0"),
+    ("void", "Void worm", 400000, 5, 24.00, "#a04cff"),
 )
 BAIT = {b[0]: b for b in BAITS}
 # (id, name, price, sky top, sky bottom, water top, water bottom, sand/dock colour, description)
@@ -180,6 +253,9 @@ THEMES = (
     ("candy", "Candy lagoon", 9000, "#ff9ad8", "#fff0a0", "#ff6ab8", "#7a2a90", "#f0c0a0", "The water is a little too sweet."),
     ("lava", "Lava lake", 40000, "#3a0a0a", "#ff6a1a", "#e8421a", "#5a0a0a", "#3a2a2a", "Do not drop your phone."),
     ("cosmos", "Cosmic pond", 250000, "#02020a", "#3a1a6a", "#2a2a8a", "#02020e", "#5a5a7a", "A pond at the edge of the universe."),
+    ("coral", "Coral reef", 1500, "#5ad0ff", "#fff0d0", "#2ad0c0", "#0a4a7a", "#e8b890", "So many colours that the fish are a bit jealous."),
+    ("storm", "Storm harbour", 20000, "#2a3040", "#6a7a90", "#3a5a78", "#0a1a2e", "#5a5048", "Thunder, waves and a very damp rod."),
+    ("sakura", "Cherry blossom lake", 90000, "#ffc0d8", "#fff4f8", "#6ab0d8", "#2a4a8a", "#c0a090", "Petals on the water and not a fish in a hurry."),
 )
 THEME = {t[0]: t for t in THEMES}
 # (id, name, price, colour 1, colour 2)
@@ -189,6 +265,9 @@ BOBBERS = (
     ("lantern", "Glow float", 800, "#9aff9a", "#2adc7a"),
     ("gold", "Golden float", 6000, "#ffd23f", "#fff2a0"),
     ("star", "Falling star", 30000, "#bfe8ff", "#ffffff"),
+    ("sushi", "Sushi roll", 2500, "#ffffff", "#2a2a2a"),
+    ("rainbow", "Rainbow float", 90000, "#ff6ad0", "#4affea"),
+    ("void", "Void orb", 400000, "#16002a", "#a04cff"),
 )
 BOBBER = {b[0]: b for b in BOBBERS}
 
@@ -204,6 +283,8 @@ STOCKS = (
     ("squid", "Squid Ink Inc", "INK", 75.0, 0.060, 0.015, "#c78bff"),
     ("pearl", "Pearl Diving Ltd", "PRL", 600.0, 0.045, 0.011, "#f4f0ff"),
     ("kraken", "Kraken Futures", "KRKN", 1500.0, 0.100, 0.022, "#ff5a7a"),
+    ("tide", "Tide & Sons", "TIDE", 220.0, 0.035, 0.012, "#7ad8ff"),
+    ("abyss", "Abyss Mining", "DEEP", 3500.0, 0.110, 0.024, "#8a5aff"),
 )
 STOCK = {s[0]: s for s in STOCKS}
 TICK = 5.0                                                  # seconds between two prices
@@ -428,6 +509,12 @@ class Fishing:
         self.streak = 0                                       # fish caught in a row without losing one (the minigame)
         self.best_streak = 0
         self.auto_acc = 0.0
+        self.asc = 0                                          # 36.3: the Ascensions done
+        self.pearls = 0
+        self.pearls_total = 0
+        self.pearl_lv = {}
+        self.autosell = True                                  # the Auto-seller (when the Auto-seller upgrade is bought) can be switched off
+        self.auto_sold = 0                                    # Fish coins the Auto-seller made
         self.events = []
         self.at = time.time()
 
@@ -437,7 +524,7 @@ class Fishing:
 
     def total(self, key):
         """The sum of (level x value) of all the upgrades with this effect key."""
-        return sum(self.lv(u[0]) * u[5] for u in UPGRADES if u[4] == key)
+        return sum(self.lv(u[0]) * u[5] for u in UPGRADES if u[4] == key) + sum(self.pearl_lv.get(p[0], 0) * p[6] for p in PEARLS if p[5] == key)
 
     def luck(self, pb=0.0):
         """Everything that makes rare fish likelier (the rod, the chum, the bait, the prestige web)."""
@@ -452,7 +539,14 @@ class Fishing:
         return HOOK_WINDOW + self.total("window")
 
     def price_mult(self, pb_coin=0.0):
-        return (1.0 + self.total("price")) * (1.0 + pb_coin)
+        return (1.0 + self.total("price")) * (1.0 + pb_coin) * (1.0 + ASC_PRICE_BONUS * self.asc)
+
+    def cost(self, uid):
+        """What the next level of a tree upgrade costs now (the Pearl discount counts)."""
+        return max(1, int(round(up_cost(uid, self.lv(uid)) * max(0.3, 1.0 - self.total("cost")))))
+
+    def autosell_on(self):
+        return self.lv("auto5") > 0 and self.autosell
 
     def fee(self):
         return max(0.002, BASE_FEE - self.total("fee"))
@@ -512,6 +606,9 @@ class Fishing:
             self.coins += chest
             self.coins_total += chest
         res = {"fish": fid, "size": size, "value": value, "new": new, "record": record, "chest": chest, "double": n == 2, "tier": tier_of(fid), "auto": auto}
+        if self.autosell_on() and tier_of(fid) < KEEP_FROM_TIER:
+            self.auto_sold += self.sell(fid)
+            res["sold"] = True
         return res
 
     def cast(self):
@@ -566,7 +663,7 @@ class Fishing:
         if not u:
             return False
         lv = self.lv(uid)
-        if lv >= u[6] or self.coins < up_cost(uid, lv):
+        if lv >= u[6] or self.coins < self.cost(uid):
             return False
         r = u[9]
         return r is None or self.lv(r[0]) >= r[1]
@@ -574,9 +671,47 @@ class Fishing:
     def upgrade(self, uid):
         if not self.can_upgrade(uid):
             return None
-        c = up_cost(uid, self.lv(uid))
+        c = self.cost(uid)
         self.coins -= c
         self.levels[uid] = self.lv(uid) + 1
+        return c
+
+    # ---- the Ascension
+    def tree_complete(self):
+        return all(self.lv(u[0]) >= u[6] for u in UPGRADES)
+
+    def tree_progress(self):
+        return sum(self.lv(u[0]) for u in UPGRADES), sum(u[6] for u in UPGRADES)
+
+    def pearl_gain(self):
+        return int(round((ASC_START_PEARLS + 2 * self.asc) * (1.0 + self.total("pearls"))))
+
+    def can_ascend(self):
+        return self.unlocked and self.tree_complete()
+
+    def ascend(self):
+        """Every upgrade of the tree is maxed: start the tree again for Pearls. Returns the Pearls (0 = nothing happened)."""
+        if not self.can_ascend():
+            return 0
+        g = self.pearl_gain()
+        self.pearls += g
+        self.pearls_total += g
+        self.asc += 1
+        self.levels = {}
+        self.coins = int(self.total("start"))
+        self.auto_acc = 0.0
+        return g
+
+    def can_buy_pearl(self, pid):
+        p = PEARL.get(pid)
+        return p is not None and self.pearl_lv.get(pid, 0) < p[2] and self.pearls >= pearl_price(pid, self.pearl_lv.get(pid, 0))
+
+    def buy_pearl(self, pid):
+        if not self.can_buy_pearl(pid):
+            return None
+        c = pearl_price(pid, self.pearl_lv.get(pid, 0))
+        self.pearls -= c
+        self.pearl_lv[pid] = self.pearl_lv.get(pid, 0) + 1
         return c
 
     def can_buy_bait(self, bid, n=1):
@@ -706,7 +841,7 @@ class Fishing:
 
     # ---- time
     def auto_gap(self, pb_speed=0.0):
-        return auto_interval(self.auto_level(), pb_speed)
+        return auto_interval(self.auto_level(), pb_speed + self.total("autospeed"))
 
     def tick(self, dt, pb=None, run_auto=True):
         """Advance everything: the market, the auto-fisher. Returns the auto-fisher's catches."""
@@ -758,7 +893,8 @@ class Fishing:
                 "best": dict(self.best), "bag": {k: list(v) for k, v in self.bag.items()}, "baits": dict(self.baits), "bait": self.bait,
                 "bait_left": self.bait_left, "themes": sorted(self.themes), "theme": self.theme, "bobbers": sorted(self.bobbers), "bobber": self.bobber,
                 "market": self.market.to_dict(), "casts": self.casts, "fish_total": self.fish_total, "sold_total": self.sold_total, "chests": self.chests,
-                "escaped": self.escaped, "exchanged": self.exchanged, "best_streak": self.best_streak, "at": time.time()}
+                "escaped": self.escaped, "exchanged": self.exchanged, "best_streak": self.best_streak, "asc": self.asc, "pearls": self.pearls,
+                "pearls_total": self.pearls_total, "pearl_lv": dict(self.pearl_lv), "autosell": self.autosell, "auto_sold": self.auto_sold, "at": time.time()}
 
     def load(self, d):
         if not isinstance(d, dict):
@@ -776,6 +912,9 @@ class Fishing:
             self.unlocked = d.get("unlocked") is True or self.unlocked
             self.coins, self.coins_total = whole("coins"), max(whole("coins_total"), whole("coins"))
             self.levels = {k: min(UP[k][6], v) for k, v in table("levels", UP, int).items()}
+            self.asc, self.pearls, self.pearls_total, self.auto_sold = whole("asc", 10 ** 4), whole("pearls"), whole("pearls_total"), whole("auto_sold")
+            self.pearl_lv = {k: min(PEARL[k][2], v) for k, v in table("pearl_lv", PEARL, int).items()}
+            self.autosell = d.get("autosell") is not False
             self.caught = table("caught", BY_ID, int)
             self.best = table("best", BY_ID, float)
             self.baits = table("baits", BAIT, int)
@@ -823,8 +962,8 @@ def other_node_coins(ring):
 _EXTRA = None
 
 
-def _fish_at(tier, i):
-    ids = IN_TIER[tier]
+def _fish_at(tier, i, new=False):
+    ids = (IN_TIER if new else IN_TIER_BASE)[tier]
     return ids[i % len(ids)]
 
 
@@ -834,12 +973,16 @@ def _build_extra():
     out = {"upgrade": {}, "giga": {}}
     fam_index = {}
     last = {}
+    for u in su.UPGRADES:                                    # (the families of 36.3 are numbered after the older ones, so the older ones keep what they needed)
+        if u["family"] not in su.NEW_FAMILY_KEYS:
+            fam_index.setdefault(u["family"], len(fam_index))
     for u in su.UPGRADES:
         fam_index.setdefault(u["family"], len(fam_index))
         last[u["family"]] = max(last.get(u["family"], 0), u["tier"])
     for u in su.UPGRADES:
         uid, fam, t = u["id"], u["family"], u["tier"]
         i = fam_index[fam]
+        new = fam in su.NEW_FAMILY_KEYS
         need = None
         if fam == "omega":
             need = {"coins": 120000, "fish": {_fish_at(5, 0): 1}}
@@ -847,19 +990,19 @@ def _build_extra():
             need = {"coins": {"sym_star": 0, "sym_horseshoe": 250, "sym_heart": 1500, "sym_crown": 9000}[uid]}
         elif fam.startswith("bey"):
             if t >= 8:
-                need = {"coins": 4000 * 3 ** (t - 8), "fish": {_fish_at(4, i + t): 1}}
+                need = {"coins": 4000 * 3 ** (t - 8), "fish": {_fish_at(4, i + t, new): 1}}
             elif t >= 5:
                 need = {"coins": 600 * 2 ** (t - 5)}
         elif u["kind"] == "gen":
             gn = int(fam[3:]) if fam[3:].isdigit() else 0                        # (the number of the generator, 0 = the first)
             if t == 8 and gn >= 3:
-                need = {"fish": {_fish_at(3, i): 1}}
+                need = {"fish": {_fish_at(3, i, new): 1}}
             if t == 8 and gn >= 6:
-                need = {"coins": 150 * 3 ** (gn - 6), "fish": {_fish_at(4, i): 1}}
+                need = {"coins": 150 * 3 ** (gn - 6), "fish": {_fish_at(4, i, new): 1}}
         elif fam in ("refill", "vertical", "hairtrigger") or last[fam] < 8:
             pass
         elif t == last[fam] and last[fam] >= 10:
-            need = {"coins": 3000 * (1 + (i % 5)), "fish": {_fish_at(4 if i % 2 else 3, i): 1}}
+            need = {"coins": 3000 * (1 + (i % 5)), "fish": {_fish_at(4 if i % 2 else 3, i, new): 1}}
         elif t == last[fam] - 1 and last[fam] >= 10:
             need = {"coins": 800 * (1 + (i % 5))}
         elif t == last[fam] - 2 and last[fam] >= 12:

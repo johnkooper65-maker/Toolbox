@@ -141,6 +141,35 @@ MECH_FAMILIES = (
     ("sevenspins", "Seven heaven", "seven", 5, 1e6, 2e13, "seven_spins", 1, "A winning pattern of sevens also gives {v} free spin(s)"),
     ("bellsecs", "Bell tip", "bell", 6, 5e5, 9e12, "bell_secs", 2, "Every winning pattern of bells also pays {v} seconds of your income"),
     ("afterbuy", "Shopper's luck", "bag", 6, 4e4, 6e15, "after_buy", 0.25, "After you buy an upgrade, your next win pays {p}% more"),
+    # 36.3: more rules of their own
+    ("tipjar", "Tip jar", "bag", 8, 2e4, 3e14, "lose_secs", 0.5, "A spin that wins nothing still pays {v} seconds of your income"),
+    ("bigwin", "Big winner", "star", 8, 5e5, 8e16, "big_win", 0.03, "A win of 25 times the bet or more pays {p}% more"),
+    ("diamsecs", "Diamond tip", "gem2", 6, 1e6, 2e14, "diamond_secs", 3, "Every winning pattern of diamonds also pays {v} seconds of your income"),
+    ("barsecs", "BAR tip", "bar", 6, 3e5, 5e13, "bar_secs", 2, "Every winning pattern of BARs also pays {v} seconds of your income"),
+    ("megajack", "Mega jackpot", "crown", 6, 1e8, 1e19, "jackpot_mult", 0.5, "A jackpot pays {v} times more (5 times at first)"),
+    ("tripleluck", "Triple luck", "dice", 5, 5e7, 5e18, "lucky_mult", 0.1, "A lucky double pays {p}% more than double"),
+    ("freelunch", "Free lunch", "ticket", 6, 2e6, 3e16, "free_win", 0.10, "Wins from free spins pay {p}% more"),
+    ("grandpay", "Grand payouts", "star", 8, 1e9, 5e25, "win_pct", 0.005, "Every win pays {p}% more"),
+    ("deposit", "Fixed deposit", "vault", 10, 1e10, 1e44, "interest", 0.0002, "Interest: {r}% of your credits every second"),
+    ("tokenvault", "Token vault", "magnet", 8, 1e12, 1e38, "token_pct", 0.05, "Ascending gives {p}% more Clover tokens"),
+    ("insureplan", "Insurance plan", "umbrella", 8, 1e9, 1e30, "cashback", 0.015, "{p}% more of a lost bet comes back"),
+    ("curator", "Curator", "book", 8, 1e10, 1e34, "collector", 0.0015, "Income +{p}% for every upgrade you own"),
+    ("assembly", "Assembly line", "factory", 8, 1e10, 1e36, "industry", 0.004, "Income +{p}% for every generator you own"),
+    ("turbo", "Turbocharger", "spiral", 8, 1e15, 1e45, "per_ascension", 0.01, "Income +{p}% for every time you ascended"),
+    ("tycoon", "Tycoon", "building", 8, 1e20, 1e40, "income_pct", 8.0, "Income +{p}%"),
+    ("conglom", "Conglomerate", "globe", 8, 1e41, 1e58, "income_pct", 30.0, "Income +{p}%"),
+    ("empire", "Empire", "galaxy", 6, 1e59, 3e71, "income_pct", 120.0, "Income +{p}%"),
+    # 36.3, second wave: more variety (income and offline lines, none of them touch the pay-out of the reels)
+    ("nightshift", "Night shift", "moon", 8, 5e11, 5e36, "offline_pct", 0.05, "While the Toolbox is closed you earn {p}% more"),
+    ("hoarder", "Hoarder", "bag", 8, 3e11, 3e37, "collector", 0.0012, "Income +{p}% for every upgrade you own"),
+    ("foreman", "Foreman", "cog", 8, 4e11, 4e38, "industry", 0.003, "Income +{p}% for every generator you own"),
+    ("veteran", "Veteran", "star", 8, 2e16, 2e46, "per_ascension", 0.008, "Income +{p}% for every time you ascended"),
+    ("megafranchise", "Mega-franchise", "building", 8, 5e22, 5e42, "income_pct", 5.0, "Income +{p}%"),
+    ("monopoly", "Monopoly", "vault", 6, 1e44, 1e57, "income_pct", 25.0, "Income +{p}%"),
+    ("hyperloop", "Hyperloop", "bolt", 6, 1e60, 5e70, "income_pct", 90.0, "Income +{p}%"),
+    ("savings2", "Savings plan", "vault", 8, 5e10, 5e40, "interest", 0.00015, "Interest: {r}% of your credits every second"),
+    ("seedmoney", "Seed money", "magnet", 8, 3e13, 3e40, "token_pct", 0.04, "Ascending gives {p}% more Clover tokens"),
+    ("buffer", "Safety net", "umbrella", 8, 5e10, 5e31, "cashback", 0.012, "{p}% more of a lost bet comes back"),
 )
 
 
@@ -157,7 +186,45 @@ GATED_FAMILIES = (
     ("gwater", "Sprinklers", "umbrella", 6, 2e7, 2e16, "garden_speed", 0.06, "The garden grows {p}% faster", "garden"),
     ("fbox", "Tackle box", "n_fish", 5, 5e7, 5e16, "fish_luck", 0.04, "Rare fish are {p}% more likely", "fish"),
     ("fmonger", "Fishmonger", "fcoin", 5, 1e8, 1e17, "fish_coin", 0.05, "Fish sell for {p}% more", "fish"),
+    # 36.3
+    ("gmut", "Pollen puffs", "sprout", 6, 3e7, 3e16, "garden_mut", 0.04, "Harvests have {p}% more chance of a seed of a rarer crop", "garden"),
+    ("gcold", "Cold frames", "snowflake", 6, 1e9, 1e18, "garden_yield", 0.06, "Harvests are {p}% bigger", "garden"),
+    ("glamps", "Sun lamps", "flame", 6, 5e9, 1e19, "garden_speed", 0.08, "The garden grows {p}% faster", "garden"),
+    ("fsonar", "Sonar", "n_fish", 6, 1e8, 1e18, "fish_speed", 0.05, "Fish bite {p}% sooner", "fish"),
+    ("ftape", "Ticker tape", "percent", 5, 2e8, 5e17, "fish_market", 0.04, "Stocks sell for {p}% more", "fish"),
+    ("frobo", "Robo upgrades", "cog", 6, 3e8, 2e18, "fish_auto", 0.06, "The auto-fisher is {p}% faster", "fish"),
+    ("fnight", "Night lanterns", "moon", 5, 5e8, 5e18, "fish_offline", 0.08, "The night net catches {p}% more while the Toolbox is closed", "fish"),
+    ("fdesk", "Exchange desk", "fcoin", 5, 1e9, 1e19, "fish_xchg", 0.08, "Fish coins turn into {p}% more credits", "fish"),
+    ("fmarket2", "Fish markets", "fcoin", 6, 2e9, 3e19, "fish_coin", 0.08, "Fish sell for {p}% more", "fish"),
+    ("flure", "Glow lures", "n_fish", 6, 4e9, 4e19, "fish_luck", 0.06, "Rare fish are {p}% more likely", "fish"),
+    ("cforge", "Hot forge", "flame", 6, 5e9, 5e18, "craft_speed", 0.10, "Crafting is {p}% faster", "craft"),
+    ("cscrap", "Scrap bin", "bag", 5, 1e10, 1e19, "craft_save", 0.02, "Trinkets need {p}% fewer materials (up to 60% in all)", "craft"),
+    ("cgem", "Gem setting", "gem", 6, 2e10, 2e20, "trinket_power", 0.04, "Worn trinkets are {p}% stronger", "craft"),
+    ("wstub", "Ticket stubs", "ticket", 8, 1e9, 1e22, "gacha_ticket", 0.15, "Wish tickets turn up {p}% more often", "gacha"),
+    ("orbfeed", "Orb feeder", "orb", 6, 5e9, 5e18, "pu_rate", 0.12, "Power-ups show up {p}% more often", "power"),
+    ("orbdrum", "Orb drum", "hourglass", 6, 8e9, 8e18, "pu_time", 0.10, "Power-ups last {p}% longer", "power"),
+    # 36.3, second wave: more farming and fishing
+    ("gcompost", "Compost tea", "sprout", 6, 4e9, 4e18, "garden_yield", 0.07, "Harvests are {p}% bigger", "garden"),
+    ("gseed", "Seed packets", "sprout", 6, 6e9, 6e18, "garden_mut", 0.05, "Harvests have {p}% more chance of a seed of a rarer crop", "garden"),
+    ("gbees", "Beehives", "flame", 6, 1e10, 1e19, "garden_speed", 0.09, "The garden grows {p}% faster", "garden"),
+    ("gdrip", "Drip lines", "umbrella", 6, 3e10, 3e19, "garden_yield", 0.08, "Harvests are {p}% bigger", "garden"),
+    ("gtractor", "Tractors", "cog", 6, 8e10, 8e19, "garden_speed", 0.10, "The garden grows {p}% faster", "garden"),
+    ("gglass", "Greenhouse glass", "snowflake", 6, 2e11, 2e20, "garden_yield", 0.10, "Harvests are {p}% bigger", "garden"),
+    ("fnets", "Wide nets", "fcoin", 6, 5e9, 5e18, "fish_coin", 0.09, "Fish sell for {p}% more", "fish"),
+    ("fcannon", "Chum cannons", "n_fish", 6, 8e9, 8e18, "fish_luck", 0.07, "Rare fish are {p}% more likely", "fish"),
+    ("fboats", "Faster boats", "bolt", 6, 1.5e10, 1.5e19, "fish_speed", 0.06, "Fish bite {p}% sooner", "fish"),
+    ("fcrew", "Deck crew", "cog", 6, 2.5e10, 2.5e19, "fish_auto", 0.08, "The auto-fisher is {p}% faster", "fish"),
+    ("fcold", "Cold storage", "snowflake", 5, 4e10, 4e19, "fish_market", 0.06, "Stocks sell for {p}% more", "fish"),
+    ("fbank", "Fish bank", "vault", 5, 6e10, 6e19, "fish_xchg", 0.09, "Fish coins turn into {p}% more credits", "fish"),
+    ("flight", "Lighthouse", "moon", 5, 1e11, 1e20, "fish_offline", 0.10, "The night net catches {p}% more while the Toolbox is closed", "fish"),
+    ("fsub", "Submarine", "orb", 6, 2e11, 2e20, "fish_luck", 0.09, "Rare fish are {p}% more likely", "fish"),
+    ("wcoins", "Wishing coins", "ticket", 6, 1e11, 1e23, "gacha_ticket", 0.18, "Wish tickets turn up {p}% more often", "gacha"),
+    ("cbench2", "Master bench", "n_craft", 6, 3e11, 3e20, "craft_speed", 0.12, "Crafting is {p}% faster", "craft"),
+    ("cpolish2", "Mirror finish", "gem", 6, 6e11, 6e20, "trinket_power", 0.05, "Worn trinkets are {p}% stronger", "craft"),
 )
+# the families of 36.3 (the first 7 of MECH_FAMILIES and the first 10 of GATED_FAMILIES are older): their garden materials are drawn from all crops, the older ones
+# keep the materials they always had
+NEW_FAMILY_KEYS = frozenset(f[0] for f in MECH_FAMILIES[7:]) | frozenset(f[0] for f in GATED_FAMILIES[10:])
 # the older Power-up upgrades only make sense with orbs, so they are gated too
 GATE_OF_FAMILY = {"puradar": "power", "pubattery": "power", "pucore": "power"}
 
@@ -175,7 +242,7 @@ def _describe(text, v):
     return text.format(v=fmt(v), p=("%g" % round(v * 100, 2)), r=("%g" % round(v * 100, 3)))
 
 
-GATE_TEXT = {"power": "a Powerups node is bought", "craft": "you have a Workbench", "garden": "the Greenhouse is open", "fish": "Fishing is open"}
+GATE_TEXT = {"power": "a Powerups node is bought", "craft": "you have a Workbench", "garden": "the Greenhouse is open", "fish": "Fishing is open", "gacha": "the Shrine is open"}
 
 
 def _build():
@@ -278,7 +345,9 @@ def bonus(owned):
          "free_spin": 0.0, "jackpot": 0.0, "discount": 0.0, "token_pct": 0.0, "pu_rate": 0.0, "pu_time": 0.0, "pu_power": 0.0, "collector": 0.0,
          "industry": 0.0, "refund": 0.0, "offline_pct": 0.0, "per_ascension": 0.0,
          "vertical": 0, "row_pct": 0.0, "diag_pct": 0.0, "col_pct": 0.0, "pity_pct": 0.0, "pity_early": 0, "seven_spins": 0, "bell_secs": 0.0, "after_buy": 0.0,
-         "craft_speed": 0.0, "craft_save": 0.0, "trinket_power": 0.0, "garden_yield": 0.0, "garden_speed": 0.0, "fish_luck": 0.0, "fish_coin": 0.0}
+         "craft_speed": 0.0, "craft_save": 0.0, "trinket_power": 0.0, "garden_yield": 0.0, "garden_speed": 0.0, "fish_luck": 0.0, "fish_coin": 0.0,
+         "lose_secs": 0.0, "big_win": 0.0, "diamond_secs": 0.0, "bar_secs": 0.0, "jackpot_mult": 0.0, "lucky_mult": 0.0, "free_win": 0.0,
+         "garden_mut": 0.0, "fish_speed": 0.0, "fish_market": 0.0, "fish_auto": 0.0, "fish_offline": 0.0, "fish_xchg": 0.0, "gacha_ticket": 0.0}
     for sym in ("star", "horseshoe", "heart", "crown", "ruby", "comet"):
         b["add_" + sym] = 0
     for uid in owned:
@@ -338,7 +407,15 @@ BRANCHES = (
     ("Powerups", "#ffb020", "powerup", (1, 1, 1, 1, 1, 1, 1, 1)),
     ("Crafting", "#d9a066", "craft", (1, 1, 1, 1, 1, 1, 1, 1)),
     ("Shrine", "#ffe08a", "gacha", (1, 1, 1, 1, 1, 1, 1, 1)),
+    # 36.3: six Mastery arms. They grow out of the last node of an older arm, are optional (The Threshold does not ask for them) and every node says what it does
+    ("Harvest", "#a8e060", "mastery", (0,) * 8),
+    ("Deep sea", "#2fb8ff", "mastery", (0,) * 8),
+    ("Artisan", "#e0a050", "mastery", (0,) * 8),
+    ("Wishes", "#fff0a0", "mastery", (0,) * 8),
+    ("Empire", "#ffc83a", "mastery", (0,) * 8),
+    ("Orb mastery", "#ff9a60", "mastery", (0,) * 8),
 )
+OLD_BRANCHES = 17                                           # the arms before 36.3
 RING_COST = (1, 2, 3, 5, 8, 13, 21, 34)                     # tokens for the nodes of ring 1..8
 RINGS = 8
 BRANCH_NAMES = tuple(b[0] for b in BRANCHES)
@@ -369,6 +446,28 @@ NODE_NAMES = {
     "Crafting": ("Workbench", "Sharp tools", "Smith's eye", "Spare parts", "Master forge", "Enchanting table", "Rune carving", "Legendary forge"),
     "Grid": ("Fourth row", "Fourth reel", "Fifth reel", "Fifth row", "Ruby symbol", "Sixth reel", "Seventh reel", "Comet symbol"),
 }
+# Mastery arms (36.3): per arm 8 nodes (name, effect key, value, extra effects). The arm opens when the last node of the arm it grows out of is owned.
+MASTERY = {
+    "Harvest": (("Compost heap", "garden_yield", 0.25, ()), ("Pollen drift", "garden_mut", 0.05, ()), ("Warm frames", "garden_speed", 0.30, ()),
+                ("Terraces", "garden_plots", 2, ()), ("Bumper crops", "garden_yield", 0.50, ()), ("Wild seeds", "garden_mut", 0.10, ()),
+                ("Endless summer", "garden_speed", 0.60, ()), ("Horn of plenty", "garden_yield", 1.00, (("garden_mut", 0.10),))),
+    "Deep sea": (("Trawler", "fish_luck", 0.30, ()), ("Fish stalls", "fish_coin", 0.30, ()), ("Sonar ping", "fish_speed", 0.15, ()),
+                 ("Robo shoal", "fish_auto", 0.30, ()), ("Ticker feed", "fish_market", 0.10, ()), ("Offshore account", "fish_xchg", 0.25, ()),
+                 ("Lantern fleet", "fish_offline", 0.30, ()), ("Kraken pact", "fish_luck", 1.00, (("fish_coin", 0.50),))),
+    "Artisan": (("Quick hands", "craft_speed", 0.50, ()), ("Scrap hoarding", "craft_save", 0.10, ()), ("Fine polish", "trinket_power", 0.15, ()),
+                ("Fourth hook", "trinket_slots", 1, ()), ("Assembly bench", "craft_speed", 1.00, ()), ("Hidden pocket", "craft_save", 0.15, ()),
+                ("Fifth hook", "trinket_slots", 1, ()), ("Masterwork", "trinket_power", 0.50, (("craft_speed", 0.50),))),
+    "Wishes": (("Wish jar", "gacha_ticket", 0.50, ()), ("Lucky star", "gacha_rate", 0.25, ()), ("Echo of grace", "gacha_power", 0.25, ()),
+               ("Free wish", "gacha_free", 0.05, ()), ("Fate thread", "gacha_pity", 8, ()), ("Heavy stars", "gacha_ticket", 1.00, ()),
+               ("Second chance", "gacha_free", 0.10, ()), ("Constellation", "gacha_power", 0.50, (("gacha_rate", 0.25),))),
+    "Empire": (("Branch office", "income_pct", 3.0, ()), ("Sweet deals", "win_pct", 0.01, ()), ("Savings plan", "interest", 0.0004, ()),
+               ("Head hunters", "token_pct", 0.25, ()), ("Holding company", "income_pct", 6.0, ()), ("Big bets", "jackpot", 0.01, ()),
+               ("Free ride", "free_spin", 0.02, ()), ("World trade", "income_pct", 15.0, (("win_pct", 0.015),))),
+    "Orb mastery": (("Orb magnet", "pu_rate", 0.30, ()), ("Long glow", "pu_time", 0.30, ()), ("Hard hit", "pu_power", 0.20, ()),
+                    ("Orb storm", "pu_rate", 0.50, ()), ("Slow burn", "pu_time", 0.50, ()), ("Heavy hit", "pu_power", 0.30, ()),
+                    ("Orb swarm", "pu_rate", 0.80, ()), ("Orb crown", "pu_power", 0.60, (("pu_time", 0.50),))),
+}
+NODE_NAMES.update({arm: tuple(n[0] for n in nodes) for arm, nodes in MASTERY.items()})
 GARDEN_EFFECTS = {1: ("garden", 1), 2: ("garden_plots", 3), 3: ("garden_speed", 0.25), 4: ("garden_mut", 0.08), 5: ("garden_plots", 3),
                   6: ("garden_speed", 0.5), 7: ("garden_yield", 0.5), 8: ("garden_speed", 1.0)}
 # Fishing (36.2): the licence opens the Fishing tab for good, the Stock exchange opens the market, the Currency swap opens the exchange of Fish coins for credits
@@ -387,7 +486,7 @@ CRAFT_EXTRA = {8: (("trinket_power", 0.25),)}
 GACHA_EFFECTS = {1: ("gacha", 1), 2: ("gacha_ticket", 0.5), 3: ("gacha_slot", 2), 4: ("gacha_pity", 10), 5: ("gacha_power", 0.25), 6: ("gacha_slot", 3),
                  7: ("gacha_rate", 0.5), 8: ("gacha_free", 0.10)}
 GACHA_EXTRA = {8: (("gacha_power", 0.25),)}
-PERMANENT = ("n12_1", "n13_1")                              # nodes that a Transcend does not take away: the Greenhouse and the Fishing licence
+PERMANENT = ("n12_1", "n13_1") + tuple("n17_%d" % r for r in range(1, 9))      # 36.3: the whole Harvest Mastery arm stays too (permanent farming upgrades)                              # nodes that a Transcend does not take away: the Greenhouse and the Fishing licence
 GRID_EFFECTS = {1: "grid_rows", 2: "grid_cols", 3: "grid_cols", 4: "grid_rows", 5: "add_ruby", 6: "grid_cols", 7: "grid_cols", 8: "add_comet"}
 TRANSCEND_NODE = "xfinal"
 TRANSCEND_COST = 100
@@ -415,6 +514,9 @@ def _node_effect(b, ring):
         return CRAFT_EFFECTS[ring]
     if key == "gacha":
         return GACHA_EFFECTS[ring]
+    if key == "mastery":
+        _n, k, v, _x = MASTERY[BRANCHES[b][0]][ring - 1]
+        return (k, v)
     if key == "grid":                                       # a taller grid, more reels, and two more symbols
         return (GRID_EFFECTS[ring], 1)
     if key == "spark":                                      # odd rings: free spins, even rings: jackpot chance
@@ -524,6 +626,8 @@ def _node_text(b, ring, eff):
         return "Fish coins turn into %g%% more credits." % round(v * 100, 2)
     if k == "fish_offline":
         return "The night net catches %g%% more while the Toolbox is closed." % round(v * 100, 2)
+    if k == "trinket_slots":
+        return "One more place to wear a trinket."
     if k == "grid_rows":
         return "The grid gets one more row, and with it new patterns."
     if k == "grid_cols":
@@ -571,6 +675,7 @@ GROWS_FROM = {
     "Winnings": ("Fortune", 2), "Interest": ("Fortune", 4), "Luck": ("Winnings", 3), "Head start": ("Interest", 3), "Spark": ("Luck", 4),
     "Crafting": ("Garden", 2), "Shrine": ("Crafting", 3), "Grid": ("Garden", 4), "Ascension": ("Garden", 6),
     "Automation": ("Fishing", 2), "Trade": ("Fishing", 4), "Powerups": ("Automation", 3), "Surge": ("Powerups", 3), "Machine": ("Fishing", 6),
+    "Harvest": ("Garden", 8), "Deep sea": ("Fishing", 8), "Artisan": ("Crafting", 8), "Wishes": ("Shrine", 8), "Empire": ("Fortune", 8), "Orb mastery": ("Powerups", 8),
 }
 STEP = 68.0                                                 # the distance between two depths of the web
 FIRST = 84.0                                                # the distance of the first depth from the core
@@ -602,10 +707,16 @@ def _build_web():
                 name = NODE_NAMES[nm][ring - 1]
             nid = "n%d_%d" % (b, ring)
             extra = {"Fishing": FISH_EXTRA, "Powerups": POWER_EXTRA, "Crafting": CRAFT_EXTRA, "Shrine": GACHA_EXTRA}.get(nm, {}).get(ring, ())
+            if nm in MASTERY:
+                extra = MASTERY[nm][ring - 1][3]
             coins = sfi.node_coins(ring) if nm == "Fishing" else sfi.other_node_coins(ring)
             nodes[nid] = {"id": nid, "name": name, "branch": b, "ring": ring, "x": 0.0, "y": 0.0,
                           "cost": RING_COST[ring - 1], "effect": eff, "desc": _node_text(b, ring, eff), "links": [prev],
-                          "color": color, "coins": coins, "permanent": nid in PERMANENT, "extra": tuple(extra)}
+                          "color": color, "coins": coins, "permanent": nid in PERMANENT, "extra": tuple(extra), "optional": nm in MASTERY}
+            if nm in MASTERY and extra:
+                nodes[nid]["desc"] += " " + " ".join(_node_text(b, ring, e) for e in extra)
+            if nm in MASTERY:
+                nodes[nid]["desc"] += " (A Mastery node: The Threshold does not need it.)"
             parent[nid] = prev
             if nm == "Fishing" and ring == 6:
                 nodes[nid]["desc"] = "Opens the exchange: one Fish coin turns into 0.01% of your credits (50% more with this node)."
@@ -696,7 +807,7 @@ def node_edges():
 
 def void_open(owned):
     """True when every node of the web (but The Threshold) is owned: the core is a void then, and The Threshold sits in it."""
-    return all(n in owned for n in NODES if n not in (CENTER, TRANSCEND_NODE))
+    return all(n in owned for n in NODES if n not in (CENTER, TRANSCEND_NODE) and not NODES[n].get("optional"))
 
 
 def can_reach(owned, nid):
@@ -715,7 +826,7 @@ def prestige_bonus(owned):
          "fish_luck": 0.0, "fish_speed": 0.0, "fish_coin": 0.0, "fish_market": 0.0, "fish_auto": 0.0, "fish_xchg": 0.0, "fish_offline": 0.0,
          "fish_open": 0, "fish_stocks": 0, "fish_exchange": 0, "pu_kinds": set(), "craft": 0, "craft_speed": 0.0, "craft_tier": 0, "craft_save": 0.0,
          "trinket_power": 0.0, "breed_speed": 0.0, "gacha": 0, "gacha_slots": 1, "gacha_ticket": 0.0, "gacha_pity": 0, "gacha_power": 0.0, "gacha_rate": 0.0,
-         "gacha_free": 0.0}
+         "gacha_free": 0.0, "trinket_slots": 0}
     for sym in ("star", "horseshoe", "heart", "crown"):
         b["add_" + sym] = 0
     levers = []

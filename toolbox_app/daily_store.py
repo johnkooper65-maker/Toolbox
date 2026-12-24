@@ -205,12 +205,21 @@ def logo_rgb_on():
     return de.has(state(), "logo_rgb") and bool(style()["logo_rgb"])
 
 
+def trail_usable():
+    """Any trail that can be used: the Daily challenge's first trail, or any other one (the slot machine's, say) that was won without it."""
+    return bool(de.available(de.TRAILS, state()))
+
+
 def trail_on():
-    return de.has(state(), "trail") and bool(style()["trail"])
+    return trail_usable() and bool(style()["trail"])
 
 
 def trail_style():
-    key = de.pick(de.TRAILS, style()["trail_style"], state(), "sparkle")
+    st = state()
+    have = de.available(de.TRAILS, st)
+    key = style()["trail_style"]
+    if key not in have:                                    # (36.2: the trail of the slot machine works without the Daily challenge's first reward)
+        key = "sparkle" if "sparkle" in have else (have[0] if have else "sparkle")
     return key, de.TRAILS[key]
 
 

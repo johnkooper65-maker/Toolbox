@@ -7,7 +7,8 @@ import time
 
 from toolbox_app import slots_garden as sg
 
-MAX_WORN = 3
+MAX_WORN = 3                                                       # places for worn trinkets at the start (36.3: the Artisan arm of the prestige web gives two more)
+WORN_CAP = 5
 TIER_NAMES = {1: "Common", 2: "Uncommon", 3: "Rare", 4: "Epic", 5: "Legendary"}
 TIER_COLORS = {1: "#c8d0dc", 2: "#7dff8a", 3: "#5ec8ff", 4: "#c58bff", 5: "#ffb23a"}
 CRAFT_SECONDS = {1: 60, 2: 240, 3: 900, 4: 2700, 5: 7200}          # at normal speed
@@ -50,6 +51,51 @@ TRINKETS = (
     ("fate_dice", "Fate dice", 5, "dice2", "#ff6bd0", {"pity_early": 1, "pity_pct": 0.50, "streak": 0.01}, "The luck boost starts after one dead spin and is 50% stronger, and every win in a row adds 1% to the next."),
     ("clover_crown", "Crown of clover", 5, "crown", "#7dff8a", {"token_pct": 0.25, "win_pct": 0.10, "per_ascension": 0.005}, "10% more on every win, 25% more Clover tokens, and income +0.5% for every ascension."),
 )
+OLD_TRINKETS = 30                                                  # the first 30 keep the garden materials they always needed (36.3 added 20 more)
+TRINKETS = TRINKETS + (
+    ("tip_cup", "Tip cup", 1, "jar", "#d9a066", {"lose_secs": 0.25}, "A spin that wins nothing still pays 0.25 seconds of your income."),
+    ("gardeners_thimble", "Gardener's thimble", 1, "ring", "#7bd66b", {"garden_mut": 0.02}, "Harvests have 2% more chance of a seed of a rarer crop."),
+    ("fishing_float", "Fishing float", 1, "net", "#6fc0ff", {"fish_speed": 0.05}, "Fish bite 5% sooner."),
+    ("ticket_stub", "Ticket stub", 1, "book", "#ff9ad0", {"gacha_ticket": 0.10}, "Wish tickets turn up 10% more often."),
+    ("salty_nut", "Salty bar nut", 2, "seed", "#c8a070", {"bar_secs": 0.5}, "Every winning pattern of BARs also pays 0.5 seconds of your income."),
+    ("minnow_charm", "Minnow charm", 2, "hook", "#9ad0ff", {"fish_market": 0.05, "fish_coin": 0.05}, "Stocks sell for 5% more and fish sell for 5% more."),
+    ("mossy_stone", "Mossy stone", 2, "cube", "#7ab870", {"garden_speed": 0.15}, "The garden grows 15% faster."),
+    ("grease_pot", "Grease pot", 2, "jar", "#a0a0b0", {"craft_speed": 0.15}, "Crafting is 15% faster."),
+    ("free_pass", "Free pass", 2, "pen", "#e8d070", {"free_win": 0.10}, "Wins from free spins pay 10% more."),
+    ("diamond_dust", "Diamond dust", 3, "lens", "#aef0ff", {"diamond_secs": 1.0}, "Every winning pattern of diamonds also pays 1 second of your income."),
+    ("iron_horseshoe", "Iron horseshoe", 3, "magnet", "#c0c8d8", {"big_win": 0.10, "win_pct": 0.03}, "Wins of 25 times the bet or more pay 10% more, and every win pays 3% more."),
+    ("lucky_sock", "Lucky sock", 3, "glove", "#e8e0c0", {"fish_luck": 0.20, "fish_speed": 0.10}, "Rare fish are 20% more likely and fish bite 10% sooner."),
+    ("seed_pouch", "Seed pouch", 3, "jar", "#c8a060", {"garden_mut": 0.05, "garden_yield": 0.10}, "Harvests are 10% bigger and have 5% more chance of a rarer seed."),
+    ("tiny_anvil", "Tiny anvil", 3, "cube", "#8a96a6", {"craft_save": 0.10, "craft_speed": 0.10}, "Crafting uses 10% fewer materials and is 10% faster."),
+    ("gamblers_gambit", "Gambler's gambit", 4, "coin", "#ff6b6b", {"lucky_mult": 0.5, "lucky": 0.03}, "A lucky double pays 50% more than double, and has 3% more chance to happen."),
+    ("wishing_wand", "Wishing wand", 4, "feather", "#ffe08a", {"gacha_ticket": 0.35}, "Wish tickets turn up 35% more often."),
+    ("captains_compass", "Captain's compass", 4, "compass", "#4aa3ff", {"fish_coin": 0.35, "fish_luck": 0.20, "fish_speed": 0.10}, "Fish sell for 35% more, rare fish are 20% more likely and fish bite 10% sooner."),
+    ("greenhouse_lantern", "Greenhouse lantern", 4, "lens", "#9aff9a", {"garden_speed": 0.30, "garden_yield": 0.20, "garden_mut": 0.06}, "The garden grows 30% faster, harvests are 20% bigger and have 6% more chance of a rarer seed."),
+    ("chaos_orb", "Chaos orb", 5, "eye", "#ff4aa0", {"big_win": 0.40, "jackpot": 0.01, "pity_pct": -0.30}, "Wins of 25 times the bet or more pay 40% more, and a win has 1% more chance to pay 5 times as much, but the soft pity luck boost is 30% weaker."),
+    ("tycoons_ledger", "Tycoon's ledger", 5, "book", "#ffd23f", {"collector": 0.0012, "industry": 0.003, "discount": -0.05}, "Income +0.12% for every upgrade you own and +0.3% for every generator, but upgrades cost 5% more."),
+)
+TRINKETS = TRINKETS + (
+    ("brass_knuckle", "Brass knuckle", 1, "glove", "#d0b060", {"big_win": 0.08}, "Wins of 25 times the bet or more pay 8% more."),
+    ("wheat_sheaf", "Wheat sheaf", 1, "seed", "#e8d070", {"garden_yield": 0.08}, "Harvests are 8% bigger."),
+    ("old_bobber", "Old bobber", 1, "net", "#ff8a6a", {"fish_coin": 0.08}, "Fish sell for 8% more."),
+    ("brass_watch", "Brass watch", 1, "watch", "#c0c8d8", {"income_pct": 0.06}, "Income +6%."),
+    ("snow_globe", "Snow globe", 2, "lens", "#bfe8ff", {"garden_speed": 0.12, "garden_yield": 0.06}, "The garden grows 12% faster and harvests are 6% bigger."),
+    ("harbour_bell", "Harbour bell", 2, "bell", "#ffd070", {"fish_auto": 0.15}, "The auto-fisher is 15% faster."),
+    ("wish_whistle", "Wish whistle", 2, "whistle", "#ff9ad0", {"gacha_ticket": 0.18}, "Wish tickets turn up 18% more often."),
+    ("tinkers_tape", "Tinker's tape", 2, "pen", "#a0a0b0", {"craft_save": 0.04, "craft_speed": 0.08}, "Trinkets need 4% fewer materials and crafting is 8% faster."),
+    ("golden_molar", "Golden molar", 3, "tooth", "#ffd23f", {"jackpot_mult": 0.5, "lucky_mult": 0.1}, "Jackpots pay half a bet more, lucky doubles pay 10% more."),
+    ("tide_chart", "Tide chart", 3, "book", "#7ad0ff", {"fish_luck": 0.20, "fish_offline": 0.10}, "Rare fish are 20% likelier and the night net catches 10% more."),
+    ("scarecrows_hat", "Scarecrow's hat", 3, "crown", "#d0a060", {"garden_mut": 0.05, "garden_speed": 0.10}, "Rarer seeds 5% likelier and the garden grows 10% faster."),
+    ("loaded_dice", "Loaded dice", 3, "die", "#ff6a6a", {"free_win": 0.20, "win_pct": 0.04}, "Free spins pay 20% more and every win pays 4% more."),
+    ("vault_key", "Vault key", 4, "locket", "#ffe14a", {"interest": 0.00005, "token_pct": 0.05}, "A little interest every second and 5% more Clover tokens."),
+    ("kraken_tooth", "Kraken tooth", 4, "tooth", "#8a6aff", {"fish_coin": 0.30, "fish_auto": 0.20}, "Fish sell for 30% more and the auto-fisher is 20% faster."),
+    ("golden_trowel", "Golden trowel", 4, "pen", "#ffd23f", {"garden_yield": 0.30, "garden_speed": 0.15}, "Harvests are 30% bigger and the garden grows 15% faster."),
+    ("orb_lamp", "Orb lamp", 4, "lens", "#ff9a60", {"pu_rate": 0.25, "pu_time": 0.15}, "Power-ups show up 25% more often and last 15% longer."),
+    ("mint_press", "Mint press", 5, "coin", "#ffd23f", {"income_pct": 0.50, "win_pct": 0.05}, "Income +50% and every win pays 5% more."),
+    ("worlds_seed", "World's seed", 5, "seed", "#3adf8a", {"garden_yield": 0.50, "garden_mut": 0.10, "garden_speed": 0.20}, "Harvests are 50% bigger, rarer seeds 10% likelier and the garden grows 20% faster."),
+    ("abyss_lantern", "Abyss lantern", 5, "lens", "#4aa3ff", {"fish_luck": 0.50, "fish_coin": 0.25, "fish_offline": 0.20}, "Rare fish are 50% likelier, fish sell for 25% more and the night net catches 20% more."),
+    ("fortunes_wheel", "Fortune's wheel", 5, "chip", "#ff4aa0", {"big_win": 0.30, "jackpot": 0.01, "lucky": 0.02}, "Big wins pay 30% more, jackpots and lucky doubles come a little more often."),
+)
 TRINKET = {t[0]: t for t in TRINKETS}
 IDS = tuple(t[0] for t in TRINKETS)
 INDEX = {tid: i for i, tid in enumerate(IDS)}
@@ -68,9 +114,9 @@ def recipe(tid):
     """{"mats": {crop id: count}, "coins": Fish coins} to craft a trinket (before the savings of the Spare parts node)."""
     i = INDEX[tid]
     t = tier_of(tid)
-    ids = sg.by_tier(t)
+    ids = sg.by_tier(t) if i >= OLD_TRINKETS else sg.by_tier_base(t)
     main = ids[(i * 5 + 1) % len(ids)]
-    low = sg.by_tier(max(1, t - 1))
+    low = sg.by_tier(max(1, t - 1)) if i >= OLD_TRINKETS else sg.by_tier_base(max(1, t - 1))
     side = low[(i * 3 + 2) % len(low)]
     if side == main:
         side = low[(low.index(side) + 1) % len(low)]
@@ -95,7 +141,8 @@ class Crafting:
     def __init__(self):
         self.unlocked = False                        # the Workbench was bought once (kept for ever, like the garden)
         self.crafted = set()
-        self.worn = []                               # the ids of the trinkets that are worn (at most MAX_WORN)
+        self.worn = []                               # the ids of the trinkets that are worn (at most max_worn)
+        self.max_worn = MAX_WORN                     # set from the prestige web (3 to WORN_CAP)
         self.job = None                              # None or {"id", "left", "total"}
         self.events = []                             # strings for the screen
         self.made = 0
@@ -132,7 +179,7 @@ class Crafting:
             self.job = None
             self.crafted.add(tid)
             self.made += 1
-            if len(self.worn) < MAX_WORN:
+            if len(self.worn) < self.max_worn:
                 self.worn.append(tid)                # (the first ones are put on by themselves)
             self.events.append("Crafted: %s" % TRINKET[tid][1])
             return tid
@@ -148,7 +195,7 @@ class Crafting:
     # ---- wearing
     def wear(self, tid):
         """Put a trinket on. Returns True when it is worn now (false when the three places are taken, or it is not made yet)."""
-        if tid not in self.crafted or tid in self.worn or len(self.worn) >= MAX_WORN:
+        if tid not in self.crafted or tid in self.worn or len(self.worn) >= self.max_worn:
             return False
         self.worn.append(tid)
         return True
@@ -189,7 +236,7 @@ class Crafting:
         self.worn = []
         if isinstance(w, list):
             for x in w:
-                if x in self.crafted and x not in self.worn and len(self.worn) < MAX_WORN:
+                if x in self.crafted and x not in self.worn and len(self.worn) < WORN_CAP:
                     self.worn.append(x)
         j = data.get("job")
         self.job = None

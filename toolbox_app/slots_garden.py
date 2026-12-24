@@ -65,6 +65,26 @@ CROPS = (
     ("multiverse", "Multiverse vine", "Parallel worlds", 6, 21000, 1, 1, "orb", "#8a5aff", "#5affd8", "#6a5ac8", "Every leaf is from a slightly different garden."),
     ("goldcookie", "Golden cookie tree", "Golden cookies", 6, 22000, 1, 1, "cookie", "#ffd23f", "#fff0a0", "#e8c84a", "The reason for the whole garden, some say."),
 )
+# 36.3: sixteen more crops (the older 50 stay as they were, and everything that was worked out from them keeps its materials: see BASE_IDS)
+BASE_IDS = tuple(c[0] for c in CROPS)
+CROPS = CROPS + (
+    ("topaz", "Topaz thistle", "Topaz", 2, 175, 2, 4, "gem", "#ffb84a", "#fff0c0", "#7ab84a", "Sun in a very small, very pointy cup."),
+    ("opal", "Opal orchid", "Opal", 2, 185, 2, 4, "orb", "#e8f4ff", "#ff9ad8", "#6ac8a0", "Changes colour when you stop looking."),
+    ("bronze", "Bronze bell-bush", "Bronze", 2, 165, 2, 4, "ingot", "#c8803a", "#f0b878", "#5ab070", "Rings once a week, always at breakfast."),
+    ("peppermint", "Peppermint pinwheel", "Peppermint", 2, 180, 2, 4, "cookie", "#ff5a6a", "#ffffff", "#7ac86a", "Cools your hands and warms your heart."),
+    ("onyx", "Onyx ivy", "Onyx", 3, 590, 2, 3, "shard", "#14141c", "#6a6a8a", "#3a6a5a", "Grows exactly as dark as it is shy."),
+    ("moonstone", "Moonstone mallow", "Moonstone", 3, 630, 2, 3, "orb", "#dce8ff", "#9ab0ff", "#6ab0b0", "Only opens when the tide is in."),
+    ("cobalt", "Cobalt cattail", "Cobalt", 3, 570, 2, 3, "ingot", "#2a5aff", "#a8c0ff", "#4a9a8a", "Blue as a very deep thought."),
+    ("rosequartz", "Rose quartz rose", "Rose quartz", 3, 610, 2, 3, "crystal", "#ffb0c8", "#ffffff", "#6aa86a", "Smells like a postcard."),
+    ("aurora", "Aurora aster", "Aurora ribbons", 4, 1850, 1, 3, "swirl", "#4affb8", "#ff7ad9", "#4a8ab8", "Wears the northern lights as a hat."),
+    ("echo", "Echo fern", "Echoes", 4, 1700, 1, 3, "clock", "#a0c8ff", "#ffffff", "#5a7ab8", "Grows twice, a little later."),
+    ("magma", "Magma marigold", "Magma", 4, 1950, 1, 3, "flame", "#e8421a", "#ffd23f", "#8a4a2a", "Warms the soil, and the neighbours' nerves."),
+    ("comet", "Comet cactus", "Comet dust", 5, 6100, 1, 2, "star", "#bfe8ff", "#ff9a3a", "#5aa88a", "Leaves a tail wherever it goes. It does not go anywhere."),
+    ("chronos", "Chronos clover", "Time loops", 5, 6900, 1, 2, "clock", "#e8c8ff", "#5aa8ff", "#7ab86a", "Four leaves, four Tuesdays."),
+    ("celestial", "Celestial lily", "Heavenly light", 5, 7200, 1, 2, "star", "#fff4c0", "#ffd23f", "#c8d86a", "Opens when somebody wishes on it."),
+    ("omniscient", "Omniscient orchid", "Knowledge", 6, 20500, 1, 1, "infinity", "#c8a8ff", "#ffffff", "#5a5ac8", "It already knows what you will plant next."),
+    ("worldtree", "World tree seedling", "World tree sap", 6, 23000, 1, 1, "star", "#7aff8a", "#ffe14a", "#2a9a4a", "Every garden is a branch of it."),
+)
 CROP = {c[0]: c for c in CROPS}
 CROP_IDS = tuple(c[0] for c in CROPS)
 TIER_NAMES = {1: "Common", 2: "Uncommon", 3: "Rare", 4: "Epic", 5: "Legendary", 6: "Mythic"}
@@ -87,6 +107,11 @@ def by_tier(t):
     return [c[0] for c in CROPS if c[3] == t]
 
 
+def by_tier_base(t):
+    """The crops of a tier that the garden had before 36.3 (what things worked out in older versions use, so that their materials stay the same)."""
+    return [c for c in BASE_IDS if CROP[c][3] == t]
+
+
 # what two crops make (a recipe is a pair, in any order): the child is always one tier above one of its parents
 RECIPES = {
     frozenset(("copper", "iron")): "silver", frozenset(("glass", "coal")): "quartz", frozenset(("cookie", "glass")): "amber",
@@ -105,6 +130,12 @@ RECIPES = {
     frozenset(("platinum", "sapphire")): "storm", frozenset(("pearl", "obsidian")): "ghost", frozenset(("diamond", "mythril")): "nebula",
     frozenset(("lava", "plasma")): "phoenix", frozenset(("lava", "neutron")): "dragon", frozenset(("platinum", "time")): "philosopher",
     frozenset(("phoenix", "starlight")): "bigbang", frozenset(("dragon", "philosopher")): "multiverse",
+    # 36.3
+    frozenset(("clay", "sugar")): "topaz", frozenset(("salt", "sugar")): "opal", frozenset(("copper", "tin")): "bronze", frozenset(("sugar", "tin")): "peppermint",
+    frozenset(("jade", "honey")): "onyx", frozenset(("pearl", "quartz")): "moonstone", frozenset(("sapphire", "silver")): "cobalt", frozenset(("ruby", "pearl")): "rosequartz",
+    frozenset(("moonstone", "diamond")): "aurora", frozenset(("cobalt", "gold")): "echo", frozenset(("lava", "sunstone")): "magma",
+    frozenset(("aurora", "neutron")): "comet", frozenset(("echo", "time")): "chronos", frozenset(("aurora", "dream")): "celestial",
+    frozenset(("comet", "chronos")): "omniscient", frozenset(("celestial", "dragon")): "worldtree",
 }
 CHILD_RECIPE = {v: tuple(sorted(k)) for k, v in RECIPES.items()}
 
@@ -131,9 +162,13 @@ FERTS = (
     ("lucky", "Lucky compost", 20, "The harvest always gives a seed back, and often two."),
     ("mutagen", "Mutagen", 60, "The harvest has a big chance of a seed of a rarer crop."),
     ("instant", "Instant-grow", 120, "The plant is ready at once."),
+    ("turbo", "Turbo-grow", 40, "The plant grows four times as fast."),
+    ("jumbo", "Jumbo soil", 75, "Three times the harvest."),
+    ("seedy", "Seed magnet", 45, "The harvest always gives two seeds back."),
 )
 FERT = {f[0]: f for f in FERTS}
-FERT_COLORS = {"quick": "#7dff8a", "rich": "#ffb23a", "lucky": "#5ec8ff", "mutagen": "#c58bff", "instant": "#ffe14a"}
+FERT_COLORS = {"quick": "#7dff8a", "rich": "#ffb23a", "lucky": "#5ec8ff", "mutagen": "#c58bff", "instant": "#ffe14a", "turbo": "#ff7a3a", "jumbo": "#ff6bd0",
+               "seedy": "#9ad0ff"}
 
 SEED_PRICE = {1: 6, 2: 45}                                # what a seed costs in sprouts, by tier
 SHOP_SEEDS = ("copper", "iron", "cookie", "coal", "glass", "tin", "salt", "sugar", "clay")      # 36.2: the trader sells only the nine first-tier crops (every rarer crop is found by crossbreeding)
@@ -149,8 +184,43 @@ UPGRADES = (
     ("sprinkler", "Sprinklers", [150, 400, 1000], "Everything grows 10% faster (three times)."),
     ("harvester", "Auto-harvester", [500], "Ripe plants are picked by themselves."),
     ("planter", "Auto-planter", [800], "A harvested plot is planted again with the same crop, when you have the seed."),
+    # 36.3
+    ("seller", "Auto-seller", [350, 1500], "Sells the materials you have too many of by itself (you choose how many it keeps). Level 2 gets 20% more sprouts."),
+    ("scarecrow", "Scarecrow", [200, 600, 1500, 4000], "Harvests are 10% bigger (four times)."),
+    ("compost", "Compost heap", [300, 900, 2500], "Every harvest also gives 2 sprouts per level."),
+    ("seedbank", "Seed bank", [500, 1500, 5000], "6% more chance of a seed of the same crop on every harvest (three times)."),
+    ("hotbed", "Hotbed", [1000, 3000, 9000], "The benches work 20% faster (three times)."),
 )
 UPGRADE = {u[0]: u for u in UPGRADES}
+
+# ---- 36.3: the Heirlooms: permanent farming upgrades (they are never taken away: not by an Ascend, not by a Transcend)
+# (id, name, max level, first price in sprouts, price growth, effect key, value per level, text)
+HEIRLOOMS = (
+    ("h_roots", "Deep roots", 4, 2500, 3.0, "plots", 1, "One more plot per level."),
+    ("h_sun", "Everlasting sun", 10, 800, 1.7, "speed", 0.08, "Everything grows {p}% faster."),
+    ("h_fat", "Fat harvest", 10, 900, 1.75, "yield", 0.12, "Harvests are {p}% bigger."),
+    ("h_stall", "Market stall", 10, 700, 1.7, "sell", 0.10, "Materials sell for {p}% more sprouts."),
+    ("h_heir", "Seed heir", 8, 1200, 1.8, "seed", 0.05, "{p}% more chance of a seed of the same crop on a harvest."),
+    ("h_genes", "Wild genes", 10, 1500, 1.8, "mut", 0.02, "{p}% more chance of a seed of a rarer crop."),
+    ("h_bench", "Ancient bench", 8, 2000, 1.9, "bench", 0.15, "The benches work {p}% faster."),
+    ("h_pocket", "Pocket sprouts", 10, 600, 1.65, "sprouts", 4, "{v} sprouts for every harvest."),
+    ("h_twice", "Twice as nice", 10, 3000, 2.0, "double", 0.03, "{p}% chance that a harvest counts twice."),
+    ("h_cheap", "Cheap seeds", 6, 1000, 2.0, "cheap", 0.05, "Seeds and fertilizer cost {p}% less."),
+    ("h_keeper", "Golden can", 5, 5000, 2.5, "speed", 0.05, "Everything grows {p}% faster."),
+    ("h_fairy", "Fertilizer fairy", 8, 2500, 1.9, "fairy", 0.04, "{p}% chance that a fertilizer is not used up."),
+)
+HEIR = {h[0]: h for h in HEIRLOOMS}
+KEEP_CHOICES = (0, 10, 25, 50, 100, 250, 1000)
+
+
+def heir_price(hid, level):
+    h = HEIR[hid]
+    return int(round(h[3] * h[4] ** level))
+
+
+def heir_text(hid):
+    h = HEIR[hid]
+    return h[7].format(p="%g" % round(h[6] * 100, 3), v="%g" % h[6])
 
 # ---- skins of the garden: (id, name, price, text)
 SKINS = (
@@ -165,8 +235,8 @@ SKIN = {s[0]: s for s in SKINS}
 
 
 # ------------------------------------------------------------------------------------------------ what the materials are needed for
-def _crop_at(tier_no, i):
-    ids = by_tier(tier_no)
+def _crop_at(tier_no, i, new=False):
+    ids = by_tier(tier_no) if new else by_tier_base(tier_no)
     return ids[i % len(ids)]
 
 
@@ -179,6 +249,9 @@ def _build_costs():
     for u in su.UPGRADES:
         last[u["family"]] = max(last.get(u["family"], 0), u["tier"])
     fam_index = {}
+    for u in su.UPGRADES:                                    # (the families of 36.3 come after the older ones, so that the older ones keep their materials)
+        if u["family"] not in su.NEW_FAMILY_KEYS:
+            fam_index.setdefault(u["family"], len(fam_index))
     for u in su.UPGRADES:
         fam_index.setdefault(u["family"], len(fam_index))
     def tier_for(cost):                                     # the dearer the upgrade, the rarer the material
@@ -186,9 +259,10 @@ def _build_costs():
 
     def mat(u, i, extra=0):
         t = tier_for(u["cost"])
-        m = {_crop_at(t, i + extra): 1 + (t + 1) // 2}
+        new = u["family"] in su.NEW_FAMILY_KEYS
+        m = {_crop_at(t, i + extra, new): 1 + (t + 1) // 2}
         if t >= 3:                                           # the really strong ones also want a second, different material
-            m[_crop_at(t - 1, i + extra + 3)] = 1 + t // 2
+            m[_crop_at(t - 1, i + extra + 3, new)] = 1 + t // 2
         return m
     for u in su.UPGRADES:
         fam, t, uid = u["family"], u["tier"], u["id"]
@@ -213,7 +287,8 @@ def _build_costs():
         if nid == su.TRANSCEND_NODE:
             nodes[nid] = {"singularity": 1, "reality": 1, "infinity": 1}
         elif br >= 0 and ring in (7, 8):
-            nodes[nid] = {_crop_at(3 if ring == 7 else 4, br): 2 + (ring - 7), _crop_at(2, br + ring): 3}
+            new = br >= su.OLD_BRANCHES                       # (the arms of 36.3 draw from all the crops)
+            nodes[nid] = {_crop_at(3 if ring == 7 else 4, br, new): 2 + (ring - 7), _crop_at(2, br + ring, new): 3}
     mats = (({"gold": 3}), ({"sunstone": 3}), ({"meteorite": 3}), ({"emerald": 3}), ({"void": 2}), ({"time": 2}), ({"plasma": 2}), ({"dark": 2}),
             ({"aether": 1, "antimatter": 1}), ({"singularity": 1, "goldcookie": 1}))
     for g, m in zip(meta.GIGA_IDS, mats):
@@ -252,7 +327,10 @@ class Garden:
         self.mats = {}
         self.plots = [None] * MAX_PLOTS                       # None or {"crop", "grown", "need", "ferts": [...]}
         self.bench = [None, None]                             # None or {"a", "b", "child", "left", "total"}
-        self.levels = {"beds": 0, "bench": 0, "sprinkler": 0, "harvester": 0, "planter": 0}
+        self.levels = {u[0]: 0 for u in UPGRADES}
+        self.heir = {h[0]: 0 for h in HEIRLOOMS}               # 36.3: the permanent upgrades
+        self.keep = 25                                        # the Auto-seller keeps this many of every material
+        self.auto_sold = 0                                    # sprouts the Auto-seller made
         self.skins = {"meadow"}
         self.skin = "meadow"
         self.codex = {"copper", "cookie"}                     # the crops seen so far (seeds had, or materials harvested)
@@ -266,14 +344,18 @@ class Garden:
         self.at = time.time()
 
     # ---- numbers (the machine passes in what the prestige web adds)
+    def hv(self, key):
+        """What the Heirlooms add for an effect key."""
+        return sum(self.heir.get(h[0], 0) * h[6] for h in HEIRLOOMS if h[5] == key)
+
     def plot_count(self, extra=0):
-        return min(MAX_PLOTS, BASE_PLOTS + int(extra) + 2 * self.levels["beds"])
+        return min(MAX_PLOTS, BASE_PLOTS + int(extra) + 2 * self.levels["beds"] + int(self.hv("plots")))
 
     def bench_count(self):
         return 1 + self.levels["bench"]
 
     def speed(self, bonus=0.0):
-        return 1.0 + bonus + 0.10 * self.levels["sprinkler"]
+        return 1.0 + bonus + 0.10 * self.levels["sprinkler"] + self.hv("speed")
 
     # ---- planting and harvesting
     def free_plot(self, n_plots):
@@ -306,9 +388,10 @@ class Garden:
         p = self.plots[i] if 0 <= i < n_plots else None
         if p is None or fid not in FERT or self.ferts.get(fid, 0) <= 0 or p["grown"] >= p["need"] or fid in p["ferts"]:
             return False
-        self.ferts[fid] -= 1
-        if self.ferts[fid] <= 0:
-            del self.ferts[fid]
+        if self.rng.random() >= self.hv("fairy"):
+            self.ferts[fid] -= 1
+            if self.ferts[fid] <= 0:
+                del self.ferts[fid]
         p["ferts"].append(fid)
         if fid == "instant":
             p["grown"] = p["need"]
@@ -316,7 +399,7 @@ class Garden:
 
     def bench_speed(self, bonus=0.0, breed=0.0):
         """How fast the crossbreeding benches work: the growth speed times the crossbreeding speed (the Patient seed blessings and the like)."""
-        return max(0.05, self.speed(bonus) * max(0.1, 1.0 + breed))
+        return max(0.05, self.speed(bonus) * max(0.1, 1.0 + breed) * (1.0 + 0.20 * self.levels["hotbed"] + self.hv("bench")))
 
     def tick(self, dt, bonus=0.0, n_plots=BASE_PLOTS, breed=0.0):
         """Let everything grow for dt seconds (and the bench work). `bonus` is the speed the prestige web adds (0.25 = 25% faster)."""
@@ -324,7 +407,7 @@ class Garden:
         for i in range(min(n_plots, MAX_PLOTS)):
             p = self.plots[i]
             if p is not None and p["grown"] < p["need"]:
-                p["grown"] = min(p["need"], p["grown"] + dt * sp * (2.0 if "quick" in p["ferts"] else 1.0))
+                p["grown"] = min(p["need"], p["grown"] + dt * sp * (2.0 if "quick" in p["ferts"] else 1.0) * (4.0 if "turbo" in p["ferts"] else 1.0))
         for k in range(self.bench_count()):
             b = self.bench[k]
             if b is not None and b["left"] > 0:
@@ -343,15 +426,19 @@ class Garden:
         cid = p["crop"]
         lo, hi = CROP[cid][5], CROP[cid][6]
         amount = self.rng.randint(lo, hi)
-        mult = (2.0 if "rich" in p["ferts"] else 1.0) * (1.0 + yield_bonus)
+        mult = (2.0 if "rich" in p["ferts"] else 1.0) * (3.0 if "jumbo" in p["ferts"] else 1.0) * (1.0 + yield_bonus + 0.10 * self.levels["scarecrow"] + self.hv("yield"))
+        if self.rng.random() < self.hv("double"):
+            mult *= 2.0
         amount = max(1, int(round(amount * mult)))
         self.mats[cid] = self.mats.get(cid, 0) + amount
         got = {}
         lucky = "lucky" in p["ferts"]
-        if lucky or self.rng.random() < DROP_SEED:
+        if lucky or self.rng.random() < DROP_SEED + 0.06 * self.levels["seedbank"] + self.hv("seed"):
             n = 1 + (1 if lucky and self.rng.random() < .5 else 0)
             got[cid] = got.get(cid, 0) + n
-        chance = BASE_MUTATION + mut_bonus + (0.30 if "mutagen" in p["ferts"] else 0.0)
+        if "seedy" in p["ferts"]:
+            got[cid] = max(got.get(cid, 0), 2)
+        chance = BASE_MUTATION + mut_bonus + self.hv("mut") + (0.30 if "mutagen" in p["ferts"] else 0.0)
         t = tier(cid)
         if t < 6 and self.rng.random() < chance:
             up = self.rng.choice(by_tier(t + 1))
@@ -361,6 +448,9 @@ class Garden:
             self.codex.add(c)
         self.codex.add(cid)
         self.plots[i] = None
+        flat = 2 * self.levels["compost"] + int(self.hv("sprouts"))
+        if flat:
+            self.sprouts += flat
         self.harvested += amount
         self.best_tier = max(self.best_tier, t)
         res = {"crop": cid, "amount": amount, "seeds": got, "plot": i}
@@ -386,7 +476,20 @@ class Garden:
                 cid = self.last_plant.get(i)
                 if self.plots[i] is None and cid and self.seeds.get(cid, 0) > 0:
                     self.plant(i, cid, n_plots)
+        if self.levels["seller"]:
+            self.auto_sell()
         return out
+
+    def auto_sell(self):
+        """The Auto-seller: sells every material above the amount it keeps (the rarest are sold first when the keeper's eye is on). Returns the sprouts made."""
+        keep = max(0, int(self.keep))
+        total = 0
+        for cid in sorted(self.mats, key=lambda c: -tier(c)):
+            extra = self.mats.get(cid, 0) - keep
+            if extra > 0:
+                total += self.sell(cid, extra, auto=True)
+        self.auto_sold += total
+        return total
 
     # ---- crossbreeding
     def child_of(self, a, b, mutation=0.0):
@@ -434,20 +537,25 @@ class Garden:
         return {"crop": child, "seeds": 2, "new": new}
 
     # ---- the shop and the market
-    def sell(self, cid, n=1):
+    def sell_mult(self):
+        return (1.0 + self.hv("sell")) * (1.2 if self.levels["seller"] >= 2 else 1.0)
+
+    def sell(self, cid, n=1, auto=False):
         n = min(int(n), self.mats.get(cid, 0))
         if n <= 0:
             return 0
         self.mats[cid] -= n
         if self.mats[cid] <= 0:
             del self.mats[cid]
-        gain = n * sell_price(cid)
+        gain = int(round(n * sell_price(cid) * self.sell_mult()))
         self.sprouts += gain
         self.sold += gain
         return gain
 
     def buy_seed(self, cid):
         price = SEED_PRICE.get(tier(cid)) if cid in SHOP_SEEDS else None
+        if price is not None:
+            price = max(1, int(round(price * max(0.4, 1.0 - self.hv("cheap")))))
         if price is None or self.sprouts < price:
             return None
         self.sprouts -= price
@@ -457,11 +565,24 @@ class Garden:
 
     def buy_fert(self, fid):
         f = FERT.get(fid)
-        if f is None or self.sprouts < f[2]:
+        price = None if f is None else max(1, int(round(f[2] * max(0.4, 1.0 - self.hv("cheap")))))
+        if f is None or self.sprouts < price:
             return None
-        self.sprouts -= f[2]
+        self.sprouts -= price
         self.ferts[fid] = self.ferts.get(fid, 0) + 1
-        return f[2]
+        return price
+
+    def can_buy_heir(self, hid):
+        h = HEIR.get(hid)
+        return h is not None and self.heir.get(hid, 0) < h[2] and self.sprouts >= heir_price(hid, self.heir.get(hid, 0))
+
+    def buy_heir(self, hid):
+        if not self.can_buy_heir(hid):
+            return None
+        c = heir_price(hid, self.heir.get(hid, 0))
+        self.sprouts -= c
+        self.heir[hid] = self.heir.get(hid, 0) + 1
+        return c
 
     def next_price(self, uid):
         u = UPGRADE.get(uid)
@@ -507,7 +628,7 @@ class Garden:
     def to_dict(self):
         return {"unlocked": self.unlocked, "sprouts": self.sprouts, "seeds": dict(self.seeds), "ferts": dict(self.ferts), "mats": dict(self.mats),
                 "plots": [dict(p, ferts=list(p["ferts"])) if p else None for p in self.plots], "bench": [dict(b) if b else None for b in self.bench],
-                "levels": dict(self.levels), "skins": sorted(self.skins), "skin": self.skin, "codex": sorted(self.codex), "found": sorted(self.found),
+                "levels": dict(self.levels), "heir": dict(self.heir), "keep": self.keep, "auto_sold": self.auto_sold, "skins": sorted(self.skins), "skin": self.skin, "codex": sorted(self.codex), "found": sorted(self.found),
                 "harvested": self.harvested, "bred": self.bred, "sold": self.sold, "best_tier": self.best_tier,
                 "last_plant": {str(k): v for k, v in self.last_plant.items()}, "at": time.time()}
 
@@ -529,6 +650,11 @@ class Garden:
         lv = data.get("levels")
         for k in self.levels:
             self.levels[k] = min(len(UPGRADE[k][2]), num(lv.get(k, 0), 99)) if isinstance(lv, dict) else 0
+        hl = data.get("heir")
+        self.heir = {h[0]: (min(h[2], num(hl.get(h[0], 0), 99)) if isinstance(hl, dict) else 0) for h in HEIRLOOMS}
+        kp = data.get("keep")
+        self.keep = int(kp) if isinstance(kp, int) and not isinstance(kp, bool) and kp in KEEP_CHOICES else 25
+        self.auto_sold = num(data.get("auto_sold"))
         plots = data.get("plots")
         self.plots = [None] * MAX_PLOTS
         if isinstance(plots, list):
